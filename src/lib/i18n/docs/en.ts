@@ -710,6 +710,14 @@ Header: Authorization = Bearer {{accessToken}}`,
   ],
   changelog: [
     {
+      date: 'Aug 25, 2026 · 0.20.4',
+      title: 'Orkestrai 0.20.4: pointer cursor on every button',
+      summary: 'Buttons across the app now show a hand cursor on hover instead of the browser default arrow.',
+      items: [
+        'Fixed buttons app-wide looking non-interactive: browsers give `<button>` a plain arrow cursor by default (only `<a>` gets a pointer for free), and nothing in the app corrected that.',
+      ],
+    },
+    {
       date: 'Aug 25, 2026 · 0.20.1',
       title: 'Orkestrai 0.20.1: safe Codex MCP configuration',
       summary: 'Codex keeps the automatic workspace bridge without surrendering control of its global dotfile or Git visibility.',

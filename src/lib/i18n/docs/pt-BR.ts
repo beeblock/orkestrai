@@ -714,6 +714,14 @@ Header: Authorization = Bearer {{accessToken}}`,
   ],
   changelog: [
     {
+      date: '25 ago 2026 · 0.20.4',
+      title: 'Orkestrai 0.20.4: cursor de mão em todo botão',
+      summary: 'Os botões do app agora mostram o cursor de mão ao passar o mouse, em vez da seta padrão do navegador.',
+      items: [
+        'Corrigido botões parecendo não clicáveis em todo o app: o navegador dá cursor de seta padrão pro `<button>` (só o `<a>` ganha a mãozinha de graça), e nada no app corrigia isso.',
+      ],
+    },
+    {
       date: '25 ago 2026 · 0.20.1',
       title: 'Orkestrai 0.20.1: configuração MCP segura no Codex',
       summary: 'O Codex mantém a ponte automática do workspace sem abrir mão do controle sobre o dotfile global ou a visibilidade no Git.',

@@ -710,6 +710,14 @@ Header: Authorization = Bearer {{accessToken}}`,
   ],
   changelog: [
     {
+      date: '25 ago 2026 · 0.20.4',
+      title: 'Orkestrai 0.20.4: cursor de mano en cada botón',
+      summary: 'Los botones de la app ahora muestran el cursor de mano al pasar el mouse, en vez de la flecha predeterminada del navegador.',
+      items: [
+        'Corregido que los botones en toda la app parecían no interactivos: el navegador le da al `<button>` una flecha por defecto (solo el `<a>` gana la manito gratis), y nada en la app corregía eso.',
+      ],
+    },
+    {
       date: '25 ago 2026 · 0.20.1',
       title: 'Orkestrai 0.20.1: configuración MCP segura en Codex',
       summary: 'Codex mantiene el puente automático del workspace sin perder el control de su dotfile global ni la visibilidad en Git.',

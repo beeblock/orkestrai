@@ -21,6 +21,12 @@ html {
   border-radius: 4px;
 }
 
+/* Browsers dao cursor:default a <button> (so <a> ganha pointer de graca) */
+button:not(:disabled),
+[role='button']:not([aria-disabled='true']) {
+  cursor: pointer;
+}
+
 /* Numeros tabulares em dados numericos */
 .tabular,
 code,

@@ -5,6 +5,15 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
+## 0.20.4 - 2026-08-25
+
+### Fixed
+
+- Buttons across the app now show a pointer cursor on hover. Browsers give
+  `<button>` a plain arrow cursor by default (only `<a>` gets a pointer for
+  free), and nothing in the app's global styles corrected that, so most
+  buttons looked non-interactive until clicked.
+
 ## 0.20.1 - 2026-08-25
 
 ### Fixed
