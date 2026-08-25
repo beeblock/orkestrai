@@ -42,7 +42,7 @@ export const DOCS_PT: DocsCatalog = {
     {
       id: 'roles',
       title: 'Roles (papéis do time)',
-      body: `Roles são conjuntos de instruções salvos em .orkestrai/roles/<slug>/role.json — viajam com o repositório. No painel Roles, a aba Catálogo oferece funções completas de liderança, produto, arquitetura, frontend, backend, Svelar, QA, segurança, acessibilidade, documentação, release e performance; instale com + e personalize na aba No workspace. Nos presets, Claude recebe a role como system prompt, Codex como instrução de developer e Kimi pelo arquivo de agente antes da primeira mensagem; outros providers recebem apenas uma referência curta ao AGENTS.md da role, sem colar o prompt longo no terminal. O líder também pode reatribuir roles via orkestrai reassign.`,
+      body: `Roles são conjuntos de instruções salvos em .orkestrai/roles/<slug>/role.json — viajam com o repositório. No painel Roles, a aba Catálogo oferece funções completas de liderança, produto, arquitetura, frontend, backend, Svelar, QA, segurança, acessibilidade, documentação, release e performance; instale com + e personalize na aba No workspace. Nos presets, Claude recebe a role como system prompt, Codex como instrução de developer e Kimi pelo arquivo de agente antes da primeira mensagem; outros providers recebem apenas uma referência curta ao AGENTS.md da role, sem colar o prompt longo no terminal. O líder também pode reatribuir roles via orkestrai reassign. "Descobrir em outra pasta..." escolhe qualquer diretório e importa os role.json encontrados dentro de .orkestrai/roles/ ali, permitindo reusar uma role feita num projeto a partir de outro sem parentesco.`,
     },
     {
       id: 'times',
@@ -713,6 +713,14 @@ Header: Authorization = Bearer {{accessToken}}`,
     },
   ],
   changelog: [
+    {
+      date: '25 ago 2026 · 0.21.0',
+      title: 'Orkestrai 0.21.0: descubra Roles de qualquer pasta',
+      summary: 'Reuse uma Role feita em um projeto a partir de outro sem parentesco, sem copiar arquivo na mão.',
+      items: [
+        'Adicionado o botão "Descobrir em outra pasta..." ao lado do discover do repositório já existente em Roles: escolha qualquer pasta num diálogo nativo e o Orkestrai importa toda `role.json` encontrada dentro de `.orkestrai/roles/` ali.',
+      ],
+    },
     {
       date: '25 ago 2026 · 0.20.1',
       title: 'Orkestrai 0.20.1: configuração MCP segura no Codex',

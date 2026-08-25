@@ -293,7 +293,9 @@ export class WorkspaceController extends Controller {
 
   async discoverRoles(event: any) {
     try {
-      return this.json({ data: await roleService.discover(event.params.id) });
+      const body = await event.request.json().catch(() => ({}));
+      const fromDir = typeof body.fromDir === 'string' && body.fromDir.trim() ? body.fromDir.trim() : undefined;
+      return this.json({ data: await roleService.discover(event.params.id, fromDir) });
     } catch (error) {
       return this.errorResponse(error, 'Falha ao descobrir responsabilidades.');
     }
