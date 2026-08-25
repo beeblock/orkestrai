@@ -714,6 +714,15 @@ Header: Authorization = Bearer {{accessToken}}`,
   ],
   changelog: [
     {
+      date: '25 ago 2026 · 0.20.3',
+      title: 'Orkestrai 0.20.3: mensagem correta ao trocar de Perfil de provider',
+      summary: 'Trocar só o perfil de um terminal não avisa mais que o provider mudou, e a view de terminal focado agora aplica o perfil escolhido de verdade.',
+      items: [
+        'Corrigido o submenu "Trocar perfil" mostrando "Provider alterado para <nome>" quando só o perfil mudou e o provider continuou o mesmo; agora mostra "Perfil alterado para <nome>".',
+        'Corrigido a view de terminal focado/maximizado descartando o perfil escolhido ao trocar de provider por lá, o que fazia a troca nunca chegar no backend.',
+      ],
+    },
+    {
       date: '25 ago 2026 · 0.20.1',
       title: 'Orkestrai 0.20.1: configuração MCP segura no Codex',
       summary: 'O Codex mantém a ponte automática do workspace sem abrir mão do controle sobre o dotfile global ou a visibilidade no Git.',

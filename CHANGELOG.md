@@ -5,6 +5,17 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
+## 0.20.3 - 2026-08-25
+
+### Fixed
+
+- Switching a terminal's Provider Profile (the "Switch profile" submenu) no
+  longer shows "Provider changed to <name>" — the toast now reads "Profile
+  changed to <name>" when only the profile changed, since the provider
+  itself stayed the same. The focused/maximized terminal view also dropped
+  the selected profile entirely when switching provider there; it now sends
+  it to the backend like the regular canvas node does.
+
 ## 0.20.1 - 2026-08-25
 
 ### Fixed
