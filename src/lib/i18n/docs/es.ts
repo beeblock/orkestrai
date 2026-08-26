@@ -692,7 +692,7 @@ Header: Authorization = Bearer {{accessToken}}`,
     {
       id: 'provider-profiles',
       title: 'Separar cuentas personales y de trabajo de los providers',
-      body: 'Abre la Central de Providers, expande Claude, Codex, Kimi, GitHub Copilot, Cursor, Cline u OpenCode y agrega un Perfil con nombre que apunte al directorio o los directorios de configuración de esa cuenta, según la documentación de la CLI. Luego selecciona el Perfil en el menú de la terminal o enruta trabajo nuevo hacia él desde el nodo Uso. Orkestrai guarda en la base solo la referencia del Perfil y las rutas; las credenciales permanecen en los archivos de la propia CLI y se resuelven en el servidor únicamente al iniciar la PTY. No se puede eliminar un Perfil usado por una terminal o regla de ruteo. Antigravity y Devin quedan deshabilitados aquí hasta contar con un override de cuenta de CLI seguro, documentado y verificable en todas las plataformas.',
+      body: 'Abre la Central de Providers, expande Claude, Codex, Kimi, GitHub Copilot, Cursor, Cline u OpenCode y agrega un Perfil con nombre que apunte al directorio o los directorios de configuración de esa cuenta, según la documentación de la CLI. Elígelo en el diálogo de Nuevo agente al crearlo, o después en el menú de la terminal, o enruta trabajo nuevo hacia él desde el nodo Uso. Orkestrai guarda en la base solo la referencia del Perfil y las rutas; las credenciales permanecen en los archivos de la propia CLI y se resuelven en el servidor únicamente al iniciar la PTY. No se puede eliminar un Perfil usado por una terminal o regla de ruteo. Antigravity y Devin quedan deshabilitados aquí hasta contar con un override de cuenta de CLI seguro, documentado y verificable en todas las plataformas.',
       tags: ['Perfiles de provider', 'múltiples cuentas', 'aislamiento de credenciales'],
     },
     {
@@ -709,6 +709,14 @@ Header: Authorization = Bearer {{accessToken}}`,
     },
   ],
   changelog: [
+    {
+      date: '26 ago 2026 · 0.22.0',
+      title: 'Orkestrai 0.22.0: elige un Perfil de provider al crear un agente',
+      summary: 'El diálogo de Nuevo agente ahora deja elegir un Perfil de una vez, en vez de cambiarlo después.',
+      items: [
+        'Agregado un campo Perfil en el diálogo de Nuevo agente para providers con Perfiles de multi-cuenta configurados.',
+      ],
+    },
     {
       date: '25 ago 2026 · 0.20.1',
       title: 'Orkestrai 0.20.1: configuración MCP segura en Codex',

@@ -692,7 +692,7 @@ Header: Authorization = Bearer {{accessToken}}`,
     {
       id: 'provider-profiles',
       title: 'Keep work and personal provider accounts separate',
-      body: 'Open Provider Center, expand Claude, Codex, Kimi, GitHub Copilot, Cursor, Cline, or OpenCode, and add a named Profile that points to the account-specific config directory or directories documented by that CLI. Then select the Profile from the terminal menu or route new work to it through the Usage node. Orkestrai stores only the Profile reference and directory paths in its database; credentials remain in the provider-owned files and are resolved server-side only when the PTY starts. A Profile in use by a terminal or routing rule cannot be deleted. Antigravity and Devin remain unavailable here because no safe, documented cross-platform CLI account override has been verified.',
+      body: 'Open Provider Center, expand Claude, Codex, Kimi, GitHub Copilot, Cursor, Cline, or OpenCode, and add a named Profile that points to the account-specific config directory or directories documented by that CLI. Pick it in the New agent dialog when creating the agent, or select it later from the terminal menu, or route new work to it through the Usage node. Orkestrai stores only the Profile reference and directory paths in its database; credentials remain in the provider-owned files and are resolved server-side only when the PTY starts. A Profile in use by a terminal or routing rule cannot be deleted. Antigravity and Devin remain unavailable here because no safe, documented cross-platform CLI account override has been verified.',
       tags: ['Provider Profiles', 'multiple accounts', 'credential isolation'],
     },
     {
@@ -709,6 +709,14 @@ Header: Authorization = Bearer {{accessToken}}`,
     },
   ],
   changelog: [
+    {
+      date: 'Aug 26, 2026 · 0.22.0',
+      title: 'Orkestrai 0.22.0: pick a Provider Profile when creating an agent',
+      summary: 'The New agent dialog now lets you choose a Profile right away, instead of switching it afterward.',
+      items: [
+        'Added a Profile field to the New agent dialog for providers with multi-account Provider Profiles configured.',
+      ],
+    },
     {
       date: 'Aug 25, 2026 · 0.20.1',
       title: 'Orkestrai 0.20.1: safe Codex MCP configuration',

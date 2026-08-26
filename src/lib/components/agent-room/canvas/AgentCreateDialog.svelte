@@ -10,7 +10,7 @@
   import { Label } from '$lib/components/ui/label';
   import ModelCombobox from './ModelCombobox.svelte';
   import { createAgentNodeSchema } from '$lib/modules/agent-room/contracts/schemas/schemas.js';
-  import type { AgentProviderInfo, Workspace, WorkspaceExecutionRuntime } from '$lib/modules/agent-room/domain/types.js';
+  import type { AgentProviderInfo, ProviderProfile, Workspace, WorkspaceExecutionRuntime } from '$lib/modules/agent-room/domain/types.js';
   import { workspaceExecutionRuntime } from '$lib/modules/agent-room/domain/runtime.js';
   import * as m from '$lib/paraglide/messages.js';
 
@@ -20,6 +20,7 @@
     effort: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra' | null;
     leader: boolean;
     executionRuntime: WorkspaceExecutionRuntime | null;
+    profileId: string | null;
   };
 
   type Props = {
@@ -39,6 +40,9 @@
   let wslWorkingDir = $state('');
   let runtimeProvider = $state<AgentProviderInfo | null>(null);
   let runtimeChecking = $state(false);
+  let profileId = $state('');
+  let profiles = $state<ProviderProfile[]>([]);
+  let profilesLoadedForProvider: string | null = null;
   let wsl = $state<{ supported: boolean; distributions: Array<{ name: string }>; inferred: { distribution: string; linuxWorkingDir: string } | null; error: string | null }>({
     supported: false,
     distributions: [],
@@ -69,6 +73,19 @@
     return efforts.map((value) => ({ value, label: EFFORT_LABELS[value] ?? value }));
   });
   const supportsEffort = $derived(effortOptions.length > 0);
+  const supportsProfiles = $derived(Boolean(selectedProvider?.profileStrategy && selectedProvider.profileStrategy.kind !== 'unsupported'));
+
+  async function loadProfiles(providerId: string) {
+    if (profilesLoadedForProvider === providerId) return;
+    profilesLoadedForProvider = providerId;
+    try {
+      const response = await fetch(`/api/agent-room/provider-profiles?providerId=${encodeURIComponent(providerId)}`);
+      const payload = await response.json();
+      profiles = payload.data ?? [];
+    } catch {
+      profiles = [];
+    }
+  }
 
   const schema = createAgentNodeSchema as unknown as Parameters<typeof zod>[0];
 
@@ -87,6 +104,7 @@
           : runtimeMode === 'native'
             ? { kind: 'native' }
             : { kind: 'wsl', distribution: wslDistribution, linuxWorkingDir: wslWorkingDir.trim() },
+        profileId: profileId || null,
       });
     },
   });
@@ -107,6 +125,8 @@
       runtimeProvider = provider;
       wslDistribution = defaultRuntime.kind === 'wsl' ? defaultRuntime.distribution : '';
       wslWorkingDir = defaultRuntime.kind === 'wsl' ? defaultRuntime.linuxWorkingDir : '';
+      profileId = '';
+      if (provider) void loadProfiles(provider.id);
       if (workspace) void loadWslAvailability(workspace.workingDir);
     }
     lastOpen = open;
@@ -230,6 +250,26 @@
             </Form.Control>
             <Form.FieldErrors />
           </Form.Field>
+        {/if}
+
+        {#if provider && supportsProfiles}
+          <div class="space-y-2">
+            <span class="text-sm font-medium leading-none">{m['dlg.profile_label']()}</span>
+            <Select.Root type="single" value={profileId || '__default__'} onValueChange={(value: string) => (profileId = value === '__default__' ? '' : value)}>
+              <Select.Trigger class="w-full">
+                {profileId ? (profiles.find((item) => item.id === profileId)?.name ?? profileId) : m['term.profile_default']()}
+              </Select.Trigger>
+              <Select.Content>
+                <Select.Item value="__default__" label={m['term.profile_default']()} />
+                {#each profiles as profileOption (profileOption.id)}
+                  <Select.Item value={profileOption.id} label={profileOption.name} />
+                {/each}
+              </Select.Content>
+            </Select.Root>
+            {#if !profiles.length}
+              <p class="text-xs text-muted-foreground">{m['term.profile_empty']()}</p>
+            {/if}
+          </div>
         {/if}
 
         {#if provider}
