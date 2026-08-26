@@ -710,6 +710,14 @@ Header: Authorization = Bearer {{accessToken}}`,
   ],
   changelog: [
     {
+      date: '26 ago 2026 · 0.20.5',
+      title: 'Orkestrai 0.20.5: los paneles ya no quedan bajo la barra de título de Windows',
+      summary: 'Paneles como la Central de Atención ya no se abren debajo de los botones de minimizar, maximizar y cerrar en Windows.',
+      items: [
+        'Los paneles laterales ahora empiezan debajo de la franja de 36px de la barra de título de Windows, en vez del borde superior de la ventana, igual que el resto de la app.',
+      ],
+    },
+    {
       date: '25 ago 2026 · 0.20.1',
       title: 'Orkestrai 0.20.1: configuración MCP segura en Codex',
       summary: 'Codex mantiene el puente automático del workspace sin perder el control de su dotfile global ni la visibilidad en Git.',

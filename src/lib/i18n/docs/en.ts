@@ -710,6 +710,14 @@ Header: Authorization = Bearer {{accessToken}}`,
   ],
   changelog: [
     {
+      date: 'Aug 26, 2026 · 0.20.5',
+      title: 'Orkestrai 0.20.5: side panels clear the Windows title bar',
+      summary: 'Panels like the Attention Center no longer open underneath the minimize, maximize, and close buttons on Windows.',
+      items: [
+        'Side panels now start below the 36px Windows title bar strip instead of the very top of the window, matching where the rest of the app already begins.',
+      ],
+    },
+    {
       date: 'Aug 25, 2026 · 0.20.1',
       title: 'Orkestrai 0.20.1: safe Codex MCP configuration',
       summary: 'Codex keeps the automatic workspace bridge without surrendering control of its global dotfile or Git visibility.',
