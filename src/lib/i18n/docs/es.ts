@@ -710,6 +710,14 @@ Header: Authorization = Bearer {{accessToken}}`,
   ],
   changelog: [
     {
+      date: '26 ago 2026 · 0.20.2',
+      title: 'Orkestrai 0.20.2: instalación silenciosa de la actualización',
+      summary: 'Instalar una actualización en Windows y Linux ya no abre la ventana del instalador.',
+      items: [
+        'La app se cierra, reinstala en segundo plano de forma silenciosa y vuelve a abrirse sola; el aviso de actualización que ya ves hoy no cambia, solo el paso de instalación es silencioso ahora.',
+      ],
+    },
+    {
       date: '25 ago 2026 · 0.20.1',
       title: 'Orkestrai 0.20.1: configuración MCP segura en Codex',
       summary: 'Codex mantiene el puente automático del workspace sin perder el control de su dotfile global ni la visibilidad en Git.',

@@ -5,6 +5,15 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
+## 0.20.2 - 2026-08-26
+
+### Fixed
+
+- Installing an update on Windows and Linux no longer opens the installer
+  wizard window. The app now quits and reinstalls silently in the background
+  and relaunches on its own, matching the update notice you already see
+  today; only the install step changed.
+
 ## 0.20.1 - 2026-08-25
 
 ### Fixed

@@ -805,7 +805,8 @@ ipcMain.handle('orkestrai:update-check', async () => {
 ipcMain.handle('orkestrai:update-state', () => latestUpdateState);
 
 ipcMain.handle('orkestrai:update-install', () => {
-  if (automaticUpdateInstallSupported) autoUpdater?.quitAndInstall();
+  // Silent + force relaunch: sem a tela do instalador NSIS, só fecha e volta na versão nova.
+  if (automaticUpdateInstallSupported) autoUpdater?.quitAndInstall(true, true);
 });
 
 ipcMain.handle('orkestrai:app-version', () => app.getVersion());
