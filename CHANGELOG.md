@@ -5,6 +5,17 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
+## 0.20.2 - 2026-08-26
+
+### Fixed
+
+- The Usage panel on Canvas and the Usage footer in Workbench no longer crash
+  with a duplicate-key rendering error when a provider has one or more
+  additional Provider Profiles configured. Both now key each usage row by its
+  unique routing id (provider plus profile) instead of the bare provider id,
+  matching the Usage canvas node, and show the profile name next to the
+  provider so multiple accounts of the same provider are distinguishable.
+
 ## 0.20.1 - 2026-08-25
 
 ### Fixed

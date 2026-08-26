@@ -710,6 +710,15 @@ Header: Authorization = Bearer {{accessToken}}`,
   ],
   changelog: [
     {
+      date: '26 ago 2026 · 0.20.2',
+      title: 'Orkestrai 0.20.2: corregido el fallo de Usage con Perfiles de Provider',
+      summary: 'El panel de Usage y el pie de página de Workbench ya no fallan cuando un provider tiene un Perfil de Provider adicional configurado.',
+      items: [
+        'Ambas superficies ahora identifican cada fila de uso por su id único de enrutamiento (provider más perfil), igual que el nodo de Usage del canvas, en vez del id simple del provider, que colisionaba entre cuentas.',
+        'El nombre del provider mostrado en Usage ahora incluye el nombre del perfil cuando la fila pertenece a un Perfil de Provider, para distinguir varias cuentas del mismo provider.',
+      ],
+    },
+    {
       date: '25 ago 2026 · 0.20.1',
       title: 'Orkestrai 0.20.1: configuración MCP segura en Codex',
       summary: 'Codex mantiene el puente automático del workspace sin perder el control de su dotfile global ni la visibilidad en Git.',
