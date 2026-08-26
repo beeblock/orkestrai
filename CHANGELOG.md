@@ -5,6 +5,14 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
+## 0.20.6 - 2026-08-26
+
+### Fixed
+
+- The terminal's theme submenu no longer spills past the bottom of the
+  screen when the list of ANSI themes is taller than it can fit; it now
+  scrolls inside its own boundary like the other menu submenus.
+
 ## 0.20.1 - 2026-08-25
 
 ### Fixed

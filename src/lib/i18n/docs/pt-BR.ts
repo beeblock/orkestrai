@@ -714,6 +714,14 @@ Header: Authorization = Bearer {{accessToken}}`,
   ],
   changelog: [
     {
+      date: '26 ago 2026 · 0.20.6',
+      title: 'Orkestrai 0.20.6: submenu de tema rola em vez de transbordar',
+      summary: 'O seletor de tema do terminal não transborda mais pra fora da tela quando a lista é maior do que cabe.',
+      items: [
+        'O submenu de tema agora rola dentro do próprio limite em vez de transbordar pra fora do menu, igual aos outros submenus do terminal.',
+      ],
+    },
+    {
       date: '25 ago 2026 · 0.20.1',
       title: 'Orkestrai 0.20.1: configuração MCP segura no Codex',
       summary: 'O Codex mantém a ponte automática do workspace sem abrir mão do controle sobre o dotfile global ou a visibilidade no Git.',

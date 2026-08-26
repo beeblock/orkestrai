@@ -710,6 +710,14 @@ Header: Authorization = Bearer {{accessToken}}`,
   ],
   changelog: [
     {
+      date: 'Aug 26, 2026 · 0.20.6',
+      title: 'Orkestrai 0.20.6: theme submenu scrolls instead of overflowing',
+      summary: 'The terminal theme picker no longer spills past the screen when the list is too tall.',
+      items: [
+        'The theme submenu now scrolls inside its own boundary instead of overflowing past the menu, matching the other terminal submenus.',
+      ],
+    },
+    {
       date: 'Aug 25, 2026 · 0.20.1',
       title: 'Orkestrai 0.20.1: safe Codex MCP configuration',
       summary: 'Codex keeps the automatic workspace bridge without surrendering control of its global dotfile or Git visibility.',
