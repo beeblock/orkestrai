@@ -716,12 +716,13 @@ Header: Authorization = Bearer {{accessToken}}`,
   ],
   changelog: [
     {
-      date: 'Aug 25, 2026 · 0.21.0',
-      title: 'Orkestrai 0.21.0: discover Roles from any folder',
-      summary: 'Reuse a Role built in one project from an unrelated one, without copying files by hand.',
+      date: 'Aug 26, 2026 · 0.21.0',
+      title: 'Orkestrai 0.21.0: portable Roles and corrected Windows panels',
+      summary: 'Reuse Roles across projects while desktop side panels stay inside the usable Windows area.',
       items: [
         'Added a "Discover from another folder..." button next to Roles\' existing repository discovery: pick any folder in a native dialog and Orkestrai imports every `role.json` found under its `.orkestrai/roles/` directory.',
         'Imported role files are size- and count-bounded, validated before persistence, confined to the selected project, and never overwrite an existing workspace role.',
+        'Side panels now start below the 36px Windows title bar strip instead of the very top of the window, matching where the rest of the app already begins.',
       ],
     },
     {

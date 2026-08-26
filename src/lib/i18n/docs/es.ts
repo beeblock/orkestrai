@@ -716,12 +716,13 @@ Header: Authorization = Bearer {{accessToken}}`,
   ],
   changelog: [
     {
-      date: '25 ago 2026 · 0.21.0',
-      title: 'Orkestrai 0.21.0: descubre Roles desde cualquier carpeta',
-      summary: 'Reutiliza un Role creado en un proyecto desde otro sin relación, sin copiar archivos a mano.',
+      date: '26 ago 2026 · 0.21.0',
+      title: 'Orkestrai 0.21.0: Roles portátiles y paneles corregidos en Windows',
+      summary: 'Reutiliza Roles entre proyectos mientras los paneles respetan el área útil de Windows.',
       items: [
         'Agregado el botón "Descubrir en otra carpeta..." junto al discover del repositorio ya existente en Roles: elige cualquier carpeta en un diálogo nativo y Orkestrai importa cada `role.json` encontrada dentro de `.orkestrai/roles/` ahí.',
         'Los archivos de rol importados tienen límites de tamaño y cantidad, se validan antes de persistir, quedan confinados al proyecto seleccionado y nunca sobrescriben un rol existente en el workspace.',
+        'Los paneles laterales ahora empiezan debajo de la franja de 36px de la barra de título de Windows, en vez del borde superior de la ventana, igual que el resto de la app.',
       ],
     },
     {

@@ -720,12 +720,13 @@ Header: Authorization = Bearer {{accessToken}}`,
   ],
   changelog: [
     {
-      date: '25 ago 2026 · 0.21.0',
-      title: 'Orkestrai 0.21.0: descubra Roles de qualquer pasta',
-      summary: 'Reuse uma Role feita em um projeto a partir de outro sem parentesco, sem copiar arquivo na mão.',
+      date: '26 ago 2026 · 0.21.0',
+      title: 'Orkestrai 0.21.0: Roles portáteis e painéis corrigidos no Windows',
+      summary: 'Reuse Roles entre projetos enquanto os painéis do desktop respeitam a área útil do Windows.',
       items: [
         'Adicionado o botão "Descobrir em outra pasta..." ao lado do discover do repositório já existente em Roles: escolha qualquer pasta num diálogo nativo e o Orkestrai importa toda `role.json` encontrada dentro de `.orkestrai/roles/` ali.',
         'Arquivos de role importados têm limites de tamanho e quantidade, são validados antes da persistência, ficam confinados ao projeto selecionado e nunca sobrescrevem uma role existente no workspace.',
+        'Os painéis laterais agora começam abaixo da faixa de 36px da barra de título do Windows, em vez do topo absoluto da janela, igual ao resto do app.',
       ],
     },
     {

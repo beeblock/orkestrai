@@ -5,7 +5,7 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
-## 0.21.0 - 2026-08-25
+## 0.21.0 - 2026-08-26
 
 ### Added
 
@@ -17,6 +17,13 @@ pt-BR, English, and Spanish translations.
   hand.
 - Imported role files are bounded and validated before persistence, stay inside
   the selected project, and never overwrite an existing workspace role.
+
+### Fixed
+
+- Side panels such as the Attention Center no longer open underneath the
+  Windows title bar's minimize, maximize, and close buttons. They now start
+  below that 36px strip instead of the very top of the window, matching
+  where the rest of the app's content already begins.
 
 ## 0.20.1 - 2026-08-25
 
