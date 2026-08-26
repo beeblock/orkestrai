@@ -5,6 +5,15 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
+## 0.23.0 - 2026-08-26
+
+### Added
+
+- The "New workspace" dialog now has a Folder field, so a workspace can be
+  filed into an existing sidebar folder right when it's created instead of
+  dragging it there afterward. A plus icon on each folder's header also
+  opens the dialog with that folder already selected as the destination.
+
 ## 0.20.1 - 2026-08-25
 
 ### Fixed
