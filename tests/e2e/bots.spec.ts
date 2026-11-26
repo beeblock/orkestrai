@@ -125,10 +125,19 @@ test('create a native bot, collaborate in a group and keep the development conve
     const stored = nodes.find((item: any) => item.id === bot.id);
     const patched = await request.patch(`${base}/nodes/${bot.id}`, { data: { payload: { ...stored.payload, env: { PATH: `${bin}:${process.env.PATH}` } } } });
     expect(patched.ok(), await patched.text()).toBe(true);
+    // A native bot is ready before its first model turn. Reopening the mode
+    // must not leave the wake event displayed as an endless startup loader.
+    const awake = await request.post(`${base}/nodes/${bot.id}/runtime`, { data: { action: 'wake' } });
+    expect(awake.ok(), await awake.text()).toBe(true);
+    const botRow = page.locator('.bot-row').filter({ hasText: 'Personal helper' });
+    await expect(botRow).toContainText(labels['control_center.state_idle']);
+    await page.reload();
+    await expect(botRow).toContainText(labels['control_center.state_idle']);
     const directChat = page.getByTestId('agent-chat-face');
     await directChat.getByRole('textbox').fill('Prepare my direct report.');
     await directChat.getByRole('button', { name: labels['composer.send'], exact: true }).click();
     await expect(directChat).toContainText('BOT_UI_GROUP_OK', { timeout: 20_000 });
+    await expect(botRow).toContainText(labels['control_center.state_idle']);
     await expect(directChat.getByRole('link', { name: 'Report', exact: true })).toHaveAttribute('href', `${base}/fs/raw?path=report.pdf`);
     const beforeRename = (await (await request.get(`${base}/nodes`)).json()).data.find((item: any) => item.id === bot.id);
     expect(beforeRename.payload.sessionId).toBeTruthy();

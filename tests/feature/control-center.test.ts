@@ -17,6 +17,24 @@ describe('ControlCenterService', () => {
   useSvelarTest({ refreshDatabase: true });
   afterEach(() => vi.restoreAllMocks());
 
+  it('uses native completion instead of an older terminal transcript and retains explicit blockers', async () => {
+    const service = new ControlCenterService();
+    const workspace = await workspaceRepository.createWorkspace({ name: 'native bot status', workingDir: '/tmp' });
+    const node = await workspaceRepository.createNode({ workspaceId: workspace.id, type: 'terminal', payload: { provider: 'codex', sessionId: 'native-bot' } });
+    const session = { id: 'native-bot', workspaceId: workspace.id, nodeId: node.id, provider: 'codex', transport: 'structured',
+      agentSessionId: 'old-conversation', cwd: '/tmp', runtimeKey: 'native', waiting: true, exited: false,
+      createdAt: new Date().toISOString(), lastActivityAt: new Date().toISOString() };
+    vi.spyOn(ptySessionManager, 'get').mockReturnValue(session as never);
+    const boundary = vi.spyOn(transcript, 'latestTurnBoundary').mockResolvedValue({ ready: false, startedAt: 1, finishedAt: null });
+    await service.recordActivity({ workspaceId: workspace.id, nodeId: node.id, state: 'working' });
+    await service.recordLifecycleActivity({ workspaceId: workspace.id, nodeId: node.id, state: 'idle', metadata: { sessionId: session.id } });
+    expect((await service.snapshot(workspace.id)).agents[0].state).toBe('idle');
+    expect(boundary).not.toHaveBeenCalled();
+    await service.recordActivity({ workspaceId: workspace.id, nodeId: node.id, state: 'blocked', action: 'Explicit owner restriction' });
+    await service.recordLifecycleActivity({ workspaceId: workspace.id, nodeId: node.id, state: 'idle', metadata: { sessionId: session.id } });
+    expect((await service.snapshot(workspace.id)).agents[0].state).toBe('blocked');
+  });
+
   it('bounds transcript reconciliation to four reads and drains the remaining agents fairly', async () => {
     const service = new ControlCenterService();
     const workspace = await workspaceRepository.createWorkspace({ name: 'large quiet team', workingDir: '/tmp' });

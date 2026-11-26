@@ -17,6 +17,8 @@ pt-BR, English, and Spanish translations.
 
 - Initialize the bot provider when its catalog arrives after the creation dialog opens, without resetting the owner’s existing choices. Prevent an empty provider from leaving Save disabled.
 
+- Keep native bot presence aligned with session readiness: waking an idle or already running bot no longer leaves it stuck in Starting, and native completion does not fall back to an older terminal transcript. Preserve explicit blockers and terminal-agent startup behavior.
+
 ## 0.55.1 - 2026-11-26
 
 ### Fixed

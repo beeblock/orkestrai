@@ -14,6 +14,8 @@ import { workspaceRepository } from '$lib/modules/agent-room/infrastructure/repo
 import { ptySessionManager } from '$lib/modules/agent-room/infrastructure/pty/PtySessionManager.ts';
 import { routineService } from '$lib/modules/agent-room/application/services/RoutineService.js';
 import { agentInboxService } from '$lib/modules/agent-room/application/services/AgentInboxService.js';
+import { agentSessionService } from '$lib/modules/agent-room/application/services/AgentSessionService.js';
+import { StructuredAgentProcess } from '$lib/modules/agent-room/infrastructure/pty/StructuredAgentProcess.ts';
 
 async function setup() {
   const workspace = await workspaceRepository.createWorkspace({ name: 'agent runtime', workingDir: '/tmp' });
@@ -136,6 +138,32 @@ describe('AgentRuntimeService', () => {
     await expect(agentRuntimeService.status(workspace.id, node.id)).resolves.toMatchObject({
       mode: 'interactive', idleMinutes: 30, concurrency: 1, usageLimit: 95, state: 'sleeping',
     });
+  });
+
+  it('keeps native bots idle after waking and does not reset a running turn when waking again', async () => {
+    const { workspace, node } = await setup();
+    let finish!: (value: string) => void;
+    const process = new StructuredAgentProcess({ run: async turn => {
+      turn.accepted('native-conversation', 'native-turn');
+      return new Promise<string>(resolve => { finish = resolve; });
+    }, close: vi.fn() });
+    const session = ptySessionManager.create({ command: 'codex', cwd: '/tmp', workspaceId: workspace.id,
+      nodeId: node.id, provider: 'codex', structuredProcess: process });
+    await workspaceRepository.updateNode(node.id, { payload: { command: 'codex', provider: 'codex',
+      personalBot: true, agentTransport: 'structured', agentRuntimeMode: 'on_demand', sessionId: session.id } });
+    await vi.waitFor(async () => expect(await controlCenterService.currentState(workspace.id, node.id)).toBe('idle'));
+    const ensure = vi.spyOn(agentSessionService, 'ensure').mockResolvedValue({ nodeId: node.id, sessionId: session.id, state: 'started' });
+    await agentRuntimeService.wake(workspace.id, node.id);
+    expect((await controlCenterService.snapshot(workspace.id)).agents[0].state).toBe('idle');
+    expect(ptySessionManager.canAcceptAutomaticMessage(session.id)).toBe(true);
+    ensure.mockResolvedValue({ nodeId: node.id, sessionId: session.id, state: 'existing' });
+    const receipt = await ptySessionManager.submitStructured(session.id, 'Test request', 'owner', uuidv7());
+    await vi.waitFor(async () => expect(await controlCenterService.currentState(workspace.id, node.id)).toBe('working'));
+    await agentRuntimeService.wake(workspace.id, node.id);
+    expect((await controlCenterService.snapshot(workspace.id)).agents[0].state).toBe('working');
+    finish('Verified answer'); await receipt.completion;
+    await vi.waitFor(async () => expect(await controlCenterService.currentState(workspace.id, node.id)).toBe('idle'));
+    expect(ptySessionManager.canAcceptAutomaticMessage(session.id)).toBe(true);
   });
 
   it('continues supervising both workspace leaders while one persistent agent is stalled starting', async () => {

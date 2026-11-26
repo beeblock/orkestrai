@@ -170,6 +170,9 @@ export class ControlCenterService {
     const session = ptySessionManager.get(sessionId);
     if (!session || session.exited || session.workspaceId !== input.workspaceId || session.nodeId !== input.nodeId) return null;
     if (!session.waiting) return null;
+    // A native turn reports its own completion. A saved terminal transcript
+    // can be older, incomplete or absent and must not override that receipt.
+    if (session.transport === 'structured') return 'idle';
     if (!session.provider || !session.agentSessionId || !hasAgentAdapter(session.provider)
       || !OBSERVED_TURN_STORAGES.has(getAgentAdapter(session.provider).sessionStorage ?? '')) return 'idle';
     const roots = ptySessionManager.transcriptStorageRoots(session.id);

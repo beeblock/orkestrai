@@ -157,18 +157,24 @@ export class AgentRuntimeService {
           agentRuntimeLastError: null,
         },
       });
-      await controlCenterService.recordActivity({
-        workspaceId,
-        nodeId,
-        state: 'starting',
-        action: manual ? 'runtime:manual_wake' : 'runtime:auto_wake',
-        category: 'system',
-        verb: 'started',
-        objectType: 'agent_runtime',
-        objectId: nodeId,
-        sourceType: 'agent_runtime',
-        sourceId: nodeId,
-      });
+      // Native sessions publish readiness immediately and each turn owns its
+      // busy/idle events. Waking one must not overwrite that with "starting".
+      // Reusing an existing terminal likewise does not start a new process.
+      const session = ptySessionManager.get(ensured.sessionId);
+      if (ensured.state !== 'existing' && session?.transport !== 'structured') {
+        await controlCenterService.recordActivity({
+          workspaceId,
+          nodeId,
+          state: 'starting',
+          action: manual ? 'runtime:manual_wake' : 'runtime:auto_wake',
+          category: 'system',
+          verb: 'started',
+          objectType: 'agent_runtime',
+          objectId: nodeId,
+          sourceType: 'agent_runtime',
+          sourceId: nodeId,
+        });
+      }
     } catch (error) {
       const fresh = await workspaceRepository.getNode(nodeId);
       await workspaceRepository.updateNode(nodeId, {
