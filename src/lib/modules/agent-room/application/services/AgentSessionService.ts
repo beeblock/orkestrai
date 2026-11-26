@@ -272,6 +272,7 @@ export class AgentSessionService {
     const bridgeEnv = Object.fromEntries(Object.entries(sessionEnv).filter(([key]) => key.startsWith('ORKESTRAI_')));
     const structuredProcess = transport === 'structured' ? adapter!.createStructuredProcess!({
       workspaceId, nodeId: target.id,
+      personalBot: Boolean((payload as TerminalNodePayload).personalBot),
       cwd: trackingCwd, hostCwd: cwd, workspaceRoot: workspace.workingDir, runtime, env: sessionEnv,
       model: payload.model, effort: payload.effort,
       instructions: [(payload as TerminalNodePayload).botInstructions ?? '', structuredRole?.prompt ?? '',

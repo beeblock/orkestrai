@@ -12,6 +12,8 @@ export type StructuredAgentOptions = {
   model?: string | null;
   effort?: string | null;
   instructions: string;
+  /** Use the bot's conversational identity rather than a coding-assistant preset. */
+  personalBot?: boolean;
   /** Server-only refresh of a personal bot's owner rules/persona/reference data. */
   loadOwnerInstructions?: () => Promise<string>;
   launchArgs: string[];

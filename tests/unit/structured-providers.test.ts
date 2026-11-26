@@ -19,8 +19,10 @@ function setup() {
 }
 
 describe('structured provider transports', () => {
-  it('uses Codex JSON-RPC, isolates conversation keys, resumes and correlates exact turns', async () => {
+  it.each([false, true])('uses Codex JSON-RPC, isolates conversation keys and preserves the authoritative bot persona (bot=%s)', async personalBot => {
     const { options, sessions } = setup();
+    options.personalBot = personalBot;
+    sessions.set('owner', 'saved-owner');
     const requests: any[] = [];
     const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null });
     let threads = 0;
@@ -50,7 +52,13 @@ describe('structured provider transports', () => {
     await expect(turn('binding:a')).resolves.toBe('answer 2');
     await expect(turn('owner')).resolves.toBe('answer 3');
     expect(sessions.size).toBe(2);
-    expect(requests.filter(item => item.method === 'thread/start')).toHaveLength(2);
+    expect(requests.filter(item => item.method === 'thread/start')).toHaveLength(1);
+    expect(requests.filter(item => item.method === 'thread/resume')).toHaveLength(1);
+    for (const request of requests.filter(item => ['thread/start', 'thread/resume'].includes(item.method))) {
+      expect(request.params.developerInstructions).toBe(personalBot ? '' : options.instructions);
+      if (personalBot) expect(request.params.baseInstructions).toBe(options.instructions);
+      else expect(request.params).not.toHaveProperty('baseInstructions');
+    }
     expect(requests.filter(item => item.method === 'turn/start').every(item => item.params.input[0].text === 'hello\nsecond line')).toBe(true);
     expect(accepted).toHaveBeenCalledTimes(3);
     expect(output).not.toHaveBeenCalledWith('PRIVATE OLD REPLY');
@@ -59,8 +67,9 @@ describe('structured provider transports', () => {
     await driver.close();
   });
 
-  it('uses the Claude SDK with the selected profile, native MCP tools and saved sessions', async () => {
+  it.each([false, true])('uses the Claude SDK with the selected profile, native tools and authoritative bot persona (bot=%s)', async personalBot => {
     const { options, sessions } = setup();
+    options.personalBot = personalBot;
     options.bridgeMcp.env = { ORKESTRAI_AGENT_TOKEN: 'PRIVATE_MCP_SENTINEL', ELECTRON_RUN_AS_NODE: '1' };
     const close = vi.fn();
     const query = vi.fn(() => Object.assign((async function* () {
@@ -81,6 +90,7 @@ describe('structured provider transports', () => {
     expect(accepted).toHaveBeenCalledTimes(2);
     expect(close).toHaveBeenCalledTimes(2);
     const sdkOptions = (query.mock.calls as unknown as Array<[any]>)[0][0].options;
+    expect(sdkOptions.systemPrompt).toEqual(personalBot ? options.instructions : { type: 'preset', preset: 'claude_code', append: options.instructions });
     expect(sdkOptions.mcpServersDelivery).toBe('argv');
     expect(JSON.stringify(sdkOptions.mcpServers)).not.toContain(options.bridgeMcp.env.ORKESTRAI_AGENT_TOKEN);
     expect(sdkOptions.mcpServers.orkestrai.env ?? {}).not.toHaveProperty('ORKESTRAI_AGENT_TOKEN');

@@ -5,6 +5,29 @@ import { tmpdir } from 'node:os';
 
 const copy = JSON.parse(await readFile(new URL('../../messages/pt-BR.json', import.meta.url), 'utf8'));
 
+test('fills the initial provider when the owner opens Create bot before provider discovery finishes', async ({ page, request }) => {
+  const root = await mkdtemp(join(tmpdir(), 'orkestrai-bot-delayed-provider-'));
+  const workspace = (await (await request.post('/api/agent-room/workspaces', { data: { name: 'Delayed provider QA', workingDir: root } })).json()).data;
+  const base = `/api/agent-room/workspaces/${workspace.id}`;
+  const snapshot = (await (await request.get(`${base}/bots`)).json()).data;
+  let release!: () => void, first = true;
+  const discovery = new Promise<void>(resolve => { release = resolve; });
+  try {
+    await page.route(`**${base}/bots`, async route => {
+      if (route.request().method() !== 'GET') return route.continue();
+      if (first) { first = false; await discovery; }
+      return route.fulfill({ json: { data: snapshot } });
+    });
+    await page.route(`**${base}/bots?providerId=*`, route => route.fulfill({ json: { data: { installed: true, models: [], efforts: [] } } }));
+    await page.goto(`/bots?workspace=${workspace.id}`);
+    await page.getByRole('button', { name: copy['bots.create'], exact: true }).first().click();
+    const editor = page.getByTestId('bot-editor'); await expect(editor).toBeVisible();
+    release();
+    await expect(editor.getByRole('combobox', { name: copy['bots.provider'], exact: true })).toContainText(snapshot.providers[0].displayName, { timeout: 4_000 });
+    await expect(editor.getByRole('button', { name: copy['bots.save'], exact: true })).toBeEnabled();
+  } finally { release(); await request.delete(base); await rm(root, { recursive: true, force: true }); }
+});
+
 test('presets fill editable purpose, personality and rules while preserving the owner’s name and provider', async ({ page, request }) => {
   const root = await mkdtemp(join(tmpdir(), 'orkestrai-bot-presets-'));
   const workspace = (await (await request.post('/api/agent-room/workspaces', { data: { name: 'Preset creation QA', workingDir: root } })).json()).data;

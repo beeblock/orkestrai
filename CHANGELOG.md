@@ -11,6 +11,12 @@ pt-BR, English, and Spanish translations.
 
 - Relay Canvas progress, blockers, results and native workspace attachments through a selected personal bot to an explicitly enabled external chat. Keep a durable notification identity and status across retries/restarts, reject ambiguous destinations, and recheck pauses and grants before dispatch without spending a model turn on forwarding. Expose the same controls through the native UI, CLI and MCP, with a guided use case.
 
+### Fixed
+
+- Apply the configured personal-bot identity, personality and tone as the base instructions for Codex App Server and Claude Agent SDK, including resumed conversations. Preserve ordinary development-agent presets, private tool access and safety boundaries instead of letting a generic coding persona dominate the bot profile.
+
+- Initialize the bot provider when its catalog arrives after the creation dialog opens, without resetting the owner’s existing choices. Prevent an empty provider from leaving Save disabled.
+
 ## 0.55.1 - 2026-11-26
 
 ### Fixed

@@ -109,8 +109,11 @@ export class CodexStructuredDriver implements StructuredAgentDriver {
     if (turn.signal.aborted) throw new Error('STRUCTURED_TURN_CANCELLED');
     let sessionId = this.options.session(turn.conversationKey);
     const configuration = { cwd: this.options.cwd, approvalPolicy: 'never', sandbox: this.options.publicWorker ? 'read-only' : 'danger-full-access',
-      developerInstructions: this.options.instructions, ...(this.options.model ? { model: this.options.model } : {}),
-      ...(this.options.publicWorker ? { ephemeral: true, baseInstructions: this.options.instructions } : {}),
+      // Private bots already carry the complete policy/persona in their base
+      // instructions. Do not send the same rules and knowledge twice.
+      developerInstructions: this.options.personalBot && !this.options.publicWorker ? '' : this.options.instructions, ...(this.options.model ? { model: this.options.model } : {}),
+      ...(this.options.personalBot || this.options.publicWorker ? { baseInstructions: this.options.instructions } : {}),
+      ...(this.options.publicWorker ? { ephemeral: true } : {}),
       ...(this.options.effort ? { config: { model_reasoning_effort: this.options.effort } } : {}) };
     if (!sessionId || !this.loaded.has(sessionId)) {
       const result = await this.request(sessionId ? 'thread/resume' : 'thread/start',

@@ -78,6 +78,11 @@
   // on the scalar provider value so editing a name cannot reload metadata and
   // disable Save between pointerdown and click.
   const providerId = $derived($data.provider);
+  $effect(() => {
+    const initial = providers[0]?.id;
+    if (!initial) return;
+    untrack(() => { if (!$data.provider) $data.provider = bot?.provider ?? initial; });
+  });
   const provider = $derived(providers.find(item => item.id === providerId));
   const selectedModel = $derived(models.find(item => item.value === $data.model));
   const efforts = $derived(selectedModel?.efforts ?? providerEfforts);
