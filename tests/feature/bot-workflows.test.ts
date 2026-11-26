@@ -18,6 +18,14 @@ import { botSafetyService } from '$lib/modules/agent-room/application/services/B
 import { personalBotService } from '$lib/modules/agent-room/application/services/PersonalBotService.js';
 import { PersonalBotCommandDto } from '$lib/modules/agent-room/application/dto/PersonalBotCommandDto.js';
 import { workspaceService } from '$lib/modules/agent-room/application/services/WorkspaceService.js';
+import { channelBindingService } from '$lib/modules/agent-room/application/services/ChannelBindingService.js';
+import { botConnectionRepository } from '$lib/modules/agent-room/infrastructure/repositories/BotConnectionRepository.js';
+import { botOwnerMessageService } from '$lib/modules/agent-room/application/services/BotOwnerMessageService.js';
+import { desktopSecretService } from '$lib/modules/agent-room/infrastructure/secrets/DesktopSecretService.js';
+import { workspaceAttachmentService } from '$lib/modules/agent-room/application/services/WorkspaceAttachmentService.js';
+import { WorkspaceAttachmentDto } from '$lib/modules/agent-room/application/dto/WorkspaceAttachmentDto.js';
+import { BotExternalDeliveryService, botExternalDeliveryService } from '$lib/modules/agent-room/application/services/BotExternalDeliveryService.js';
+import { whatsappBotService } from '$lib/modules/agent-room/application/services/WhatsAppBotService.js';
 
 const roots: string[] = [];
 describe('durable owner bot sequences', () => {
@@ -73,6 +81,38 @@ describe('durable owner bot sequences', () => {
     expect(await taskBoardService.list(f.workspace.id)).toHaveLength(1);
     expect(await controlCenterRepository.inboxEnvelopes(f.workers[0].id, ['queued'])).toHaveLength(1);
     expect((await channelRepository.list(f.workspace.id, `dm:${f.bot.id}`)).filter(row => row.authorKind === 'agent')).toHaveLength(1);
+  });
+
+  it('takes an owner WhatsApp PDF to Canvas agents and returns a real PDF as a reply to that exact chat after restart', async () => {
+    const f = await fixture(), secrets = new Map<string, string>();
+    vi.spyOn(desktopSecretService, 'get').mockImplementation(async key => secrets.get(key) ?? null);
+    vi.spyOn(desktopSecretService, 'set').mockImplementation(async (key, value) => { secrets.set(key, value); });
+    vi.spyOn(botExternalDeliveryService, 'flush').mockResolvedValue(undefined);
+    const connection = await botConnectionRepository.create(f.workspace.id, 'Owner phone');
+    const binding = await channelBindingService.create(f.workspace.id, { nodeId: f.bot.id, integrationId: connection.id, externalChatId: '5511999999999@s.whatsapp.net', allowedSenders: [], replyPrefixes: ['#jarvis'] });
+    const attachment = await workspaceAttachmentService.create(f.workspace.id, WorkspaceAttachmentDto.fromFile(new File(['%PDF-1.4\nrequested changes'], 'changes.pdf', { type: 'application/pdf' })));
+    const key = { id: uuidv7(), fromMe: true, remoteJid: binding.externalChatId };
+    const scope = botSafetyService.bindingScope(binding);
+    const ownerProof = await botOwnerMessageService.issue(binding, scope, key, binding.externalChatId);
+    const source = await channelService.postExternal(f.workspace.id, f.bot.id, { body: '#jarvis /bug implement these changes', via: 'whatsapp', bindingId: binding.id, expectedBindingScope: scope,
+      sender: 'Owner', senderId: binding.externalChatId, externalId: `${binding.externalChatId}:${key.id}`, ownerProof: ownerProof!, attachments: [attachment] });
+    await f.service.sweep();
+    const first = (await botWorkflowRepository.find(source.id))!;
+    expect((await taskBoardService.readOptional(f.workspace.id, first.steps[0].taskId!))?.description).toContain(attachment.path);
+    await finish(f, source.id, 0);
+    const restored = new BotWorkflowService(); await restored.sweep();
+    const pdf = Buffer.from('%PDF-1.4\nimplemented and validated');
+    await writeFile(join(f.workspace.workingDir, 'result.pdf'), pdf);
+    await finish(f, source.id, 1, '[Validated report](result.pdf)');
+    await restored.sweep(); await restored.sweep();
+    const send = vi.fn(async (_chat: string, _payload: unknown, options: { messageId: string }) => ({ key: { id: options.messageId } }));
+    vi.spyOn(whatsappBotService as any, 'open').mockResolvedValue({ state: 'connected', stopped: false, socket: { sendMessage: send } });
+    await new BotExternalDeliveryService().flush(); await new BotExternalDeliveryService().flush();
+    const documents = send.mock.calls.filter(call => (call[1] as any).document);
+    expect(documents).toHaveLength(1); expect((documents[0][1] as any).document.equals(pdf)).toBe(true);
+    expect(send.mock.calls.every(call => call[0] === binding.externalChatId && (call[2] as any).quoted?.key.id === key.id)).toBe(true);
+    expect((await botWorkflowRepository.find(source.id))?.state).toBe('completed');
+    expect(await taskBoardService.list(f.workspace.id)).toHaveLength(2);
   });
   it('requires owner authentication before a queued phone workflow can touch the Canvas', async () => {
     const f = await fixture();

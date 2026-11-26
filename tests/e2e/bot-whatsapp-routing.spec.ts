@@ -80,6 +80,14 @@ test('reuses one linked account for two bots in a group and edits their reply ru
     expect(bindings[1].replyPrefixes).toEqual(['@Suporte']);
     expect(ruleUpdates).toHaveLength(2);
     for (const update of ruleUpdates) expect(update).not.toHaveProperty('enabled');
+    const notifications = profile.getByRole('switch', { name: labels['bots.canvas_notifications'], exact: true });
+    await expect(notifications).not.toBeChecked();
+    await notifications.click();
+    await expect(notifications).toBeChecked();
+    expect(ruleUpdates.at(-1)).toEqual({ canvasNotifications: true });
+    expect(bindings[0].canvasNotifications).toBe(true);
+    expect(bindings[1].canvasNotifications ?? false).toBe(false);
+    expect(bindings[0].replyPrefixes).toEqual(['@Comercial']);
   } finally { await request.delete(base); await rm(root, { recursive: true, force: true }); }
 });
 

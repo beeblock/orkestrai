@@ -133,9 +133,9 @@ export class BridgeController extends Controller {
       if (!actor) return this.json({ error: 'BOT_AGENT_IDENTITY_REQUIRED' }, 403);
       if (event.request.method === 'GET') return this.json({ data: await personalBotService.list(workspace.id) });
       const raw = z.object({ taskId: z.string().uuid().optional(), input: z.unknown() }).strict().parse(await event.request.json());
-      const dto = PersonalBotCommandDto.from(workspace.id, raw.input, actor);
-      if (!['group_post', 'group_send', 'preset_list', 'owner_senders'].includes(dto.input.command)) {
-        const task = raw.taskId ? (await taskBoardService.list(workspace.id)).find(item => item.id === raw.taskId) : null;
+      const dto = PersonalBotCommandDto.from(workspace.id, raw.input, actor, raw.taskId ?? null);
+      if (!['group_post', 'group_send', 'preset_list', 'owner_senders', 'notify', 'notification_status'].includes(dto.input.command)) {
+        const task = raw.taskId ? await taskBoardService.readOptional(workspace.id, raw.taskId) : null;
         if (!task || task.assigneeNodeId !== actor || task.status !== 'doing') return this.json({ error: 'BOT_ASSIGNED_TASK_REQUIRED' }, 403);
       }
       return this.json({ data: await personalBotService.execute(dto) });

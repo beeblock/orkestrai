@@ -28,6 +28,8 @@ export function mapBinding(model: AgentChannelBinding): ChannelBinding {
     allowedSenders: parseSenders(model.getAttribute('allowed_senders_json')),
     replyPrefixes: parseSenders(model.getAttribute('reply_prefixes_json')),
     enabled: Boolean(model.getAttribute('enabled')),
+    canvasNotifications: Boolean(model.getAttribute('canvas_notifications')),
+    canvasNotificationRevision: Number(model.getAttribute('canvas_notification_revision') ?? 0),
     lastError: model.getAttribute('last_error') ?? null,
     lastInboundAt: inbound ? toIso(inbound) : null,
     createdAt: toIso(model.getAttribute('created_at')),
@@ -72,9 +74,11 @@ export class ChannelBindingRepository {
     return model && model.getAttribute('workspace_id') === workspaceId ? mapBinding(model) : null;
   }
 
-  async update(id: string, values: { enabled?: boolean; allowedSenders?: string[]; replyPrefixes?: string[]; cursor?: string | null; lastError?: string | null; lastInboundAt?: string }): Promise<void> {
+  async update(id: string, values: { enabled?: boolean; canvasNotifications?: boolean; canvasNotificationRevision?: number; allowedSenders?: string[]; replyPrefixes?: string[]; cursor?: string | null; lastError?: string | null; lastInboundAt?: string }): Promise<void> {
     await AgentChannelBinding.query().where('id', id).update({
       ...(values.enabled !== undefined ? { enabled: values.enabled } : {}),
+      ...(values.canvasNotifications !== undefined ? { canvas_notifications: values.canvasNotifications } : {}),
+      ...(values.canvasNotificationRevision !== undefined ? { canvas_notification_revision: values.canvasNotificationRevision } : {}),
       ...(values.allowedSenders !== undefined ? { allowed_senders_json: JSON.stringify(values.allowedSenders) } : {}),
       ...(values.replyPrefixes !== undefined ? { reply_prefixes_json: JSON.stringify(values.replyPrefixes) } : {}),
       ...(values.cursor !== undefined ? { cursor: values.cursor } : {}),

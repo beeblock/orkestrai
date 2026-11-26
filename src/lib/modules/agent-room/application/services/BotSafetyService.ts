@@ -114,6 +114,10 @@ export class BotSafetyService {
     return approval;
   }
 
+  validateOutboundBody(body: string) {
+    if (credentials.test(body)) throw new Error('BOT_PUBLIC_OUTPUT_BLOCKED');
+  }
+
   async begin(workspaceId: string, nodeId: string, bindingId: string, messageId: string, signal?: AbortSignal): Promise<PublicBotTurn> {
     const node = await workspaceRepository.getNode(nodeId);
     const payload = node?.payload as (TerminalNodePayload & { botSafety?: unknown }) | undefined;

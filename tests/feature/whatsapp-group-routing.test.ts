@@ -192,7 +192,7 @@ describe('multiple personal bots in one linked WhatsApp group', () => {
     const taskId = uuidv7();
     vi.spyOn(bridgeService, 'resolveWorkspaceByToken').mockResolvedValue(f.workspace);
     vi.spyOn(ptySessionManager, 'resolveBridgeAgent').mockReturnValue(actor.id);
-    vi.spyOn(taskBoardService, 'list').mockResolvedValue([{ id: taskId, assigneeNodeId: actor.id, status: 'doing' }] as never);
+    vi.spyOn(taskBoardService, 'readOptional').mockResolvedValue({ id: taskId, assigneeNodeId: actor.id, status: 'doing' } as never);
     const controller = new BridgeController();
     const event = { request: new Request('http://localhost/api/agent-room/bridge/bots', { method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer fixture', 'x-orkestrai-agent-token': 'live-fixture' },

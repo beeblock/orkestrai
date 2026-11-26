@@ -42,6 +42,8 @@ export const botGroupSettingsSchema = z.object({
 }).strict().refine(value => value.memberIds.includes(value.coordinatorId), { message: 'The coordinator must be a group member.', path: ['coordinatorId'] });
 
 export const personalBotCommandSchema = z.discriminatedUnion('command', [
+  z.object({ command: z.literal('notify'), nodeId: z.string().uuid(), bindingId: z.string().uuid().optional(), messageId: z.string().uuid(), body: z.string().trim().min(1).max(7_800) }).strict(),
+  z.object({ command: z.literal('notification_status'), messageId: z.string().uuid() }).strict(),
   z.object({ command: z.literal('workflow_cancel'), nodeId: z.string().uuid(), sourceId: z.string().uuid() }).strict(),
   z.object({ command: z.literal('history_delete'), channel: z.string().regex(/^(?:dm|botgroup):[a-f0-9-]{36}$/i), messageId: z.string().uuid() }).strict(),
   z.object({ command: z.literal('history_clear'), channel: z.string().regex(/^(?:dm|botgroup):[a-f0-9-]{36}$/i), throughMessageId: z.string().uuid() }).strict(),

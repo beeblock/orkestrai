@@ -69,6 +69,7 @@ export const createChannelBindingSchema = z.object({
 
 export const updateChannelBindingSchema = z.object({
   enabled: z.boolean().optional(),
+  canvasNotifications: z.boolean().optional(),
   allowedSenders: allowedChannelSendersSchema.optional(),
   replyPrefixes: channelReplyPrefixesSchema.optional(),
 });

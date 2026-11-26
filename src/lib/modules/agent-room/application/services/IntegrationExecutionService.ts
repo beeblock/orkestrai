@@ -19,6 +19,8 @@ type ExecutionContext = {
   actorType: 'agent' | 'automation' | 'user' | 'integration' | 'system';
   actorId?: string | null;
   runId?: string | null;
+  /** Trusted in-process guard; never part of persisted integration inputs. */
+  beforeDispatch?: () => Promise<void>;
 };
 
 type StoredGoogleCredential = {
@@ -163,8 +165,9 @@ export class IntegrationExecutionService {
             // Resolve credentials/files first. Persist uncertainty immediately
             // before publication, never while still waiting for a local gate.
             await AgentIntegrationEvent.query().where('id', eventId).update({ status: 'dispatching', updated_at: new Date() });
-            dispatched = true;
           }
+          await context.beforeDispatch?.();
+          if (action.mutation) dispatched = true;
         };
         let output: Record<string, unknown>;
         try { output = await this.executeUnchecked(workspaceId, integration, action.id, input, context, beforeDispatch); }

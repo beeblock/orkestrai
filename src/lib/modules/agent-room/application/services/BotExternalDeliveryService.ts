@@ -56,14 +56,21 @@ export class BotExternalDeliveryService {
       if (!message || !binding?.enabled || binding.nodeId !== delivery.nodeId || message.authorNodeId !== delivery.nodeId || message.meta.bindingId !== binding.id) {
         await botDeliveryRepository.settle(delivery, 'cancelled'); return;
       }
+      const notificationGuard = message.meta.canvasNotification ? async () => {
+        const current = await channelBindingRepository.find(delivery!.workspaceId, binding.id);
+        if (!current) throw new Error('BOT_PUBLIC_GRANT_REVOKED');
+        await (await import('./BotNotificationService.js')).botNotificationService.approved(message, current);
+      } : undefined;
       if (!await this.routineAllowed(delivery, message, binding)) {
         await botDeliveryRepository.settle(delivery, 'cancelled'); return;
       }
       let approvedArtifacts: BotArtifact[] = [];
       try {
-        if (!message.replyToId) throw new Error('BOT_PUBLIC_REPLY_UNAPPROVED');
         const { botSafetyService } = await import('./BotSafetyService.js');
-        const approval = await botSafetyService.approved(delivery.workspaceId, delivery.nodeId, message.replyToId, message.body, message.id);
+        const approval = message.meta.canvasNotification
+          ? await (await import('./BotNotificationService.js')).botNotificationService.approved(message, binding)
+          : message.replyToId ? await botSafetyService.approved(delivery.workspaceId, delivery.nodeId, message.replyToId, message.body, message.id)
+          : (() => { throw new Error('BOT_PUBLIC_REPLY_UNAPPROVED'); })();
         approvedArtifacts = Array.isArray(approval.artifacts) ? approval.artifacts as BotArtifact[] : [];
       } catch (error) {
         // A temporary SQLite/read failure is not a security rejection and must
@@ -97,8 +104,10 @@ export class BotExternalDeliveryService {
       if (binding.kind === 'whatsapp') {
         const { whatsappBotService } = await import('./WhatsAppBotService.js');
         dispatchStarted = true;
-        const source = await channelRepository.find(delivery.workspaceId, message.replyToId!);
-        await whatsappBotService.send(delivery.workspaceId, delivery.nodeId, binding.id, message.body, delivery.id, artifacts, source ?? undefined);
+        const source = message.replyToId ? await channelRepository.find(delivery.workspaceId, message.replyToId) : null;
+        const args = [delivery.workspaceId, delivery.nodeId, binding.id, message.body, delivery.id, artifacts, source ?? undefined] as const;
+        if (notificationGuard) await whatsappBotService.send(...args, notificationGuard);
+        else await whatsappBotService.send(...args);
       } else {
         let index = 0;
         for (const part of channelTextChunks(botArtifactText(message.body, artifacts))) {
@@ -106,7 +115,7 @@ export class BotExternalDeliveryService {
             integrationId: binding.integrationId, action: `${binding.kind}.send_message`,
             input: binding.kind === 'telegram' ? { chatId: binding.externalChatId, text: part } : { channel: binding.externalChatId, text: part },
             idempotencyKey: `bot-reply:${delivery.id}:text:${index++}`,
-          }, { actorType: 'agent', actorId: delivery.nodeId });
+          }, { actorType: 'agent', actorId: delivery.nodeId, ...(notificationGuard ? { beforeDispatch: notificationGuard } : {}) });
         }
         index = 0;
         for (const artifact of artifacts) {
@@ -114,7 +123,7 @@ export class BotExternalDeliveryService {
           await integrationExecutionService.execute(delivery.workspaceId, { integrationId: binding.integrationId, action,
             input: { ...(binding.kind === 'telegram' ? { chatId: binding.externalChatId } : { channel: binding.externalChatId }), path: artifact.path, filename: artifact.name, sha256: artifact.sha256 },
             idempotencyKey: `bot-reply:${delivery.id}:file:${index++}`,
-          }, { actorType: 'agent', actorId: delivery.nodeId });
+          }, { actorType: 'agent', actorId: delivery.nodeId, ...(notificationGuard ? { beforeDispatch: notificationGuard } : {}) });
         }
       }
       await botDeliveryRepository.settle(delivery, 'accepted');
@@ -122,6 +131,9 @@ export class BotExternalDeliveryService {
     } catch (error) {
       if (delivery) {
         const message = error instanceof Error ? error.message : '';
+        if (message === 'BOT_PUBLIC_GRANT_REVOKED') {
+          await botDeliveryRepository.settle(delivery, 'cancelled'); return;
+        }
         const binding = await channelBindingRepository.find(delivery.workspaceId, delivery.bindingId).catch(() => null);
         const beforeWhatsAppDispatch = ['WHATSAPP_NOT_CONNECTED', 'BOT_ARTIFACT_CHANGED', 'BOT_ARTIFACT_INVALID', 'BOT_CONNECTION_UNAVAILABLE'].includes(message);
         const uncertain = binding?.kind === 'whatsapp' && dispatchStarted && !beforeWhatsAppDispatch || /uncertain|in progress|another.*key/i.test(message);

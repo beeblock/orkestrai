@@ -63,11 +63,13 @@ export class ChannelBindingService {
     return binding;
   }
 
-  async setEnabled(workspaceId: string, id: string, enabled: boolean | undefined, rules: Pick<UpdateChannelBindingInput, 'allowedSenders' | 'replyPrefixes'> = {}): Promise<ChannelBinding> {
+  async setEnabled(workspaceId: string, id: string, enabled: boolean | undefined, rules: Pick<UpdateChannelBindingInput, 'allowedSenders' | 'replyPrefixes' | 'canvasNotifications'> = {}): Promise<ChannelBinding> {
     await Connection.transaction(async () => {
       const binding = await channelBindingRepository.find(workspaceId, id);
       if (!binding) throw new Error('Conexão não encontrada.');
       const changes = {
+        ...(rules.canvasNotifications !== undefined && rules.canvasNotifications !== Boolean(binding.canvasNotifications)
+          ? { canvasNotifications: rules.canvasNotifications, canvasNotificationRevision: (binding.canvasNotificationRevision ?? 0) + 1 } : {}),
         ...(rules.allowedSenders !== undefined ? { allowedSenders: binding.kind === 'whatsapp'
           ? validatedWhatsAppRouteSenders(rules.allowedSenders) : [...new Set(rules.allowedSenders.map(value => value.trim()))] } : {}),
         ...(rules.replyPrefixes !== undefined ? { replyPrefixes: rules.replyPrefixes } : {}),
@@ -82,8 +84,11 @@ export class ChannelBindingService {
       }
       await channelBindingRepository.update(id, { enabled: nextEnabled, ...changes, lastError: null });
     });
-    await channelBridgeService.refresh();
-    return (await channelBindingRepository.find(workspaceId, id))!;
+    // An outbound-only grant does not reconnect a phone or read its vault.
+    if (enabled !== undefined || rules.allowedSenders !== undefined || rules.replyPrefixes !== undefined) await channelBridgeService.refresh();
+    const updated = (await channelBindingRepository.find(workspaceId, id))!;
+    (globalThis as { __orkestraiBroadcast?: (frame: Record<string, unknown>) => void }).__orkestraiBroadcast?.({ type: 'workspaceChanged', workspaceId });
+    return updated;
   }
 
   async remove(workspaceId: string, id: string): Promise<boolean> {

@@ -71,6 +71,11 @@ export class PersonalBotService {
     if (!workspace) throw new Error('WORKSPACE_NOT_FOUND');
     if (workspace.suspendedAt) throw new Error('WORKSPACE_SUSPENDED');
     switch (input.command) {
+      case 'notify':
+      case 'notification_status': {
+        const { botNotificationService } = await import('./BotNotificationService.js');
+        return input.command === 'notify' ? botNotificationService.enqueue(dto) : botNotificationService.status(workspaceId, dto.actorNodeId, input.messageId);
+      }
       case 'workflow_cancel': {
         await this.requireBot(workspaceId, input.nodeId);
         if (dto.actorNodeId && dto.actorNodeId !== input.nodeId) throw new Error('BOT_ACTOR_MISMATCH');
@@ -258,7 +263,7 @@ export class PersonalBotService {
         await this.requireBot(workspaceId, binding.nodeId);
         const result = input.command === 'disconnect' ? { removed: await channelBindingService.remove(workspaceId, binding.id) }
           : await channelBindingService.setEnabled(workspaceId, binding.id, input.enabled, input);
-        this.changed(workspaceId);
+        if (input.command === 'disconnect') this.changed(workspaceId);
         return result;
       }
       case 'whatsapp_start': {

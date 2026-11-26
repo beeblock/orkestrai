@@ -113,6 +113,9 @@ export type ChannelBinding = {
   externalChatId: string;
   allowedSenders: string[];
   replyPrefixes?: string[];
+  /** Explicit outbound destination for messages relayed from the Canvas. */
+  canvasNotifications?: boolean;
+  canvasNotificationRevision?: number;
   enabled: boolean;
   lastError: string | null;
   lastInboundAt: string | null;

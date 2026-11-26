@@ -65,6 +65,23 @@ describe('Integration SDK', () => {
     expect(calls).toBe(1);
     expect((await f.service.listEvents(f.workspace.id))[0]).toMatchObject({ deliveryState: 'accepted' });
   });
+  it('checks a native bot route after the durable dispatch checkpoint but before the network effect', async () => {
+    let calls = 0, checks = 0, revoked = true;
+    const f = await webhookFixture({ request: async () => { calls++; return { ok: true, status: 202, json: {} }; } });
+    const context = { ...f.context, beforeDispatch: async () => {
+      checks++;
+      const event = await AgentIntegrationEvent.query().where('integration_id', f.integrationId).first();
+      expect(event?.getAttribute('status')).toBe('dispatching');
+      if (revoked) throw new Error('BOT_PUBLIC_GRANT_REVOKED');
+    } };
+    await expect(f.service.execute(f.workspace.id, f.request, context)).rejects.toThrow('before publication');
+    expect(calls).toBe(0); expect(checks).toBe(1);
+    expect((await f.service.listEvents(f.workspace.id))[0]).toMatchObject({ status: 'failed', deliveryState: 'not_submitted' });
+    revoked = false;
+    await expect(f.service.execute(f.workspace.id, f.request, context)).resolves.toMatchObject({ receipt: { state: 'accepted' } });
+    expect(calls).toBe(1); expect(checks).toBe(2);
+    expect(JSON.stringify(await f.service.listEvents(f.workspace.id))).not.toContain('beforeDispatch');
+  });
 
   it('allows only one concurrent sender for a given key', async () => {
     let started!: () => void, finish!: () => void, calls = 0;

@@ -526,7 +526,7 @@ export class WhatsAppBotService {
   async disconnectWorkspace(workspaceId: string) {
     for (const connection of await botConnectionRepository.list(workspaceId)) await this.disconnect(workspaceId, connection.id);
   }
-  async send(workspaceId: string, nodeId: string, bindingId: string, body: string, messageId: string, artifacts: BotArtifact[] = [], source?: import('../../domain/channels.js').ChannelMessage) {
+  async send(workspaceId: string, nodeId: string, bindingId: string, body: string, messageId: string, artifacts: BotArtifact[] = [], source?: import('../../domain/channels.js').ChannelMessage, beforeDispatch?: () => Promise<void>) {
     const binding = await channelBindingRepository.find(workspaceId, bindingId);
     if (!binding?.enabled || binding.kind !== 'whatsapp' || binding.nodeId !== nodeId || !validJid(binding.externalChatId)) throw new Error('BOT_CONNECTION_UNAVAILABLE');
     const connection = await this.require(workspaceId, binding.integrationId), link = await this.open(connection);
@@ -560,6 +560,7 @@ export class WhatsAppBotService {
       const ids: string[] = [];
       if (text) {
         const id = whatsAppOutputId(binding.id, messageId, 'text');
+        await beforeDispatch?.();
         const sent = await link.socket!.sendMessage(binding.externalChatId, { text: text.slice(0, 60_000) }, { messageId: id, ...(quoted ? { quoted } : {}) });
         if (!sent?.key.id) throw new Error('WHATSAPP_DELIVERY_UNCONFIRMED');
         ids.push(sent.key.id);
@@ -570,6 +571,7 @@ export class WhatsAppBotService {
         const payload = file.image && file.mimeType !== 'image/gif'
           ? { image: file.bytes, mimetype: file.mimeType, caption: file.name }
           : { document: file.bytes, mimetype: file.mimeType, fileName: file.name };
+        await beforeDispatch?.();
         const receipt = await link.socket!.sendMessage(binding.externalChatId, payload, { messageId: fileId, ...(quoted ? { quoted } : {}) });
         if (!receipt?.key.id) throw new Error('WHATSAPP_DELIVERY_UNCONFIRMED');
         ids.push(receipt.key.id);

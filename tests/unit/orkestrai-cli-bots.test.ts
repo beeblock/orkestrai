@@ -37,6 +37,19 @@ describe('personal bot CLI/MCP parity', () => {
     await executeMcpTool({ bridge, findFreePort: async () => 0, selfAgent: null }, 'bot_command', body);
     expect(bridge).toHaveBeenCalledWith('POST', '/api/agent-room/bridge/bots', body);
   });
+  it('relays Canvas notifications with a stable identity through CLI/MCP and reads their status without a task', async () => {
+    const input = { nodeId: 'bot-id', bindingId: 'route-id', messageId: 'stable-message-id', body: 'Validated result. [Report](report.pdf)' };
+    expect(await run(['bot', 'notify', '--task', 'task-id', '--input', JSON.stringify(input)], options())).toBe(0);
+    const body = requests.at(-1).body;
+    expect(body).toEqual({ taskId: 'task-id', input: { command: 'notify', ...input } });
+    const bridge = vi.fn().mockResolvedValue({});
+    await executeMcpTool({ bridge, findFreePort: async () => 0, selfAgent: 'sender-id' }, 'bot_command', body);
+    expect(bridge).toHaveBeenCalledWith('POST', '/api/agent-room/bridge/bots', body);
+    expect(await run(['bot', 'notify', '--input', JSON.stringify(input)], options())).toBe(0);
+    expect(requests.at(-1).body).toEqual({ input: { command: 'notify', ...input } });
+    expect(await run(['bot', 'notification_status', '--input', JSON.stringify({ messageId: input.messageId })], options())).toBe(0);
+    expect(requests.at(-1).body).toEqual({ input: { command: 'notification_status', messageId: input.messageId } });
+  });
   it('reads the localized preset catalog through CLI and MCP without a configuration task', async () => {
     expect(await run(['bot', 'preset_list'], options())).toBe(0);
     expect(requests.at(-1).body).toEqual({ input: { command: 'preset_list' } });

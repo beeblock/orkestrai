@@ -7,6 +7,10 @@ pt-BR, English, and Spanish translations.
 
 ## Unreleased
 
+### Added
+
+- Relay Canvas progress, blockers, results and native workspace attachments through a selected personal bot to an explicitly enabled external chat. Keep a durable notification identity and status across retries/restarts, reject ambiguous destinations, and recheck pauses and grants before dispatch without spending a model turn on forwarding. Expose the same controls through the native UI, CLI and MCP, with a guided use case.
+
 ## 0.55.1 - 2026-11-26
 
 ### Fixed

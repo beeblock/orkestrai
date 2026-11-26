@@ -6466,5 +6466,7 @@
   "bots.failure_connection": "La conexión con el modelo se interrumpió antes de completar esta solicitud. Se conservó el pedido. Revisa la conexión del bot en Orkestrai antes de reintentar.",
   "bots.failure_safety": "No pude completar esta solicitud con los permisos y reglas de este canal. El dueño puede revisar la protección del bot en Orkestrai.",
   "bots.failure_generic": "No pude completar esta solicitud. Se conservó en Orkestrai para revisar el fallo. No consideres el trabajo entregado.",
-  "bots.workflow_invalid": "Usa un comando que empiece con /, elige los agentes y completa los criterios de cada etapa."
+  "bots.workflow_invalid": "Usa un comando que empiece con /, elige los agentes y completa los criterios de cada etapa.",
+  "bots.canvas_notifications": "Recibir avisos del Canvas en este chat",
+  "bots.canvas_notifications_hint": "El líder y los agentes pueden enviar avances, bloqueos y archivos mediante este bot sin esperar otro mensaje tuyo."
 }

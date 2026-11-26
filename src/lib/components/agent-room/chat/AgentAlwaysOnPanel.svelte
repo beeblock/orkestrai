@@ -67,6 +67,16 @@
     finally { saving = false; }
   }
 
+  async function toggleCanvasNotifications(binding: ChannelBinding, canvasNotifications: boolean) {
+    if (saving) return;
+    saving = true;
+    try {
+      const updated = await api<ChannelBinding>(`${base}/channel-bindings/${binding.id}`, { method: 'PATCH', body: JSON.stringify({ canvasNotifications }) });
+      bindings = bindings.map(item => item.id === updated.id ? updated : item);
+    } catch (error) { toast.error(connectionError(error)); }
+    finally { saving = false; }
+  }
+
   async function discover() {
     if (!integrationId || finding) return;
     const id = integrationId, node = nodeId, workspace = workspaceId;
@@ -214,6 +224,15 @@
       {#if botEvents}<Button size="icon-sm" variant="ghost" disabled={saving} aria-label={m['bots.edit_route']()} title={m['bots.edit_route']()} onclick={() => editBinding(binding)}><Pencil size={13} /></Button>{/if}
       <Button size="icon-sm" variant="ghost" disabled={saving} aria-label={m['always_on.remove']()} title={m['always_on.remove']()} onclick={() => void remove(binding)}><Trash2 size={13} /></Button>
     </div>
+    {#if botEvents}
+      <div class="flex min-w-0 items-start justify-between gap-3 rounded-lg border border-[var(--app-border)] p-3">
+        <div class="min-w-0 space-y-1">
+          <label for={`canvas-notifications-${binding.id}`} class="text-xs font-medium">{m['bots.canvas_notifications']()}</label>
+          <p class="hint">{m['bots.canvas_notifications_hint']()}</p>
+        </div>
+        <Switch id={`canvas-notifications-${binding.id}`} checked={binding.canvasNotifications ?? false} disabled={saving} onCheckedChange={(value: boolean) => void toggleCanvasNotifications(binding, value)} aria-label={m['bots.canvas_notifications']()} />
+      </div>
+    {/if}
     {#if editingBindingId === binding.id}
       <form class="grid gap-2 rounded-lg border border-[var(--app-border)] p-3" aria-label={m['bots.edit_route']()} onsubmit={event => { event.preventDefault(); void saveBinding(binding); }}>
         <label class="grid gap-1 text-xs">{m['bots.allowed_senders']()}<Input bind:value={editSenders} maxlength={6000} disabled={saving} /></label>
