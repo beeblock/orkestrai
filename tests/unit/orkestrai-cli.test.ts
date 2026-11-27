@@ -261,6 +261,18 @@ describe('orkestrai CLI', () => {
     const lines = [];
     return { lines, out: (line) => lines.push(String(line)) };
   }
+  it('lists and starts a configured workflow with live bot identity and no setup task', async () => {
+    const input = { nodeId: '00000000-0000-7000-8000-000000000001', workflowId: '00000000-0000-7000-8000-000000000002' };
+    const { out } = capture();
+    expect(await run(['bot', 'workflow_start', '--input', JSON.stringify(input)], { cwd, out,
+      env: { ORKESTRAI_NODE_ID: input.nodeId, ORKESTRAI_AGENT_TOKEN: 'native-bot-token' } })).toBe(0);
+    expect(requests.at(-1)).toMatchObject({ url: '/api/agent-room/bridge/bots', agentToken: 'native-bot-token', body: { input: { command: 'workflow_start', ...input } } });
+    expect(requests.at(-1)!.body).not.toHaveProperty('taskId');
+    const bridge = vi.fn().mockResolvedValue({ started: true });
+    await executeMcpTool({ bridge, selfAgent: input.nodeId }, 'bot_command', { input: { command: 'workflow_start', ...input } });
+    expect(bridge).toHaveBeenCalledWith('POST', '/api/agent-room/bridge/bots', { input: { command: 'workflow_start', ...input } });
+  });
+
   it('routes a native bot schedule through CLI and MCP with an exact source and no setup task', async () => {
     const sourceMessageId = '00000000-0000-7000-8000-000000000003';
     const definition = { name: 'Hourly rate', prompt: 'Fetch the current rate and source.', trigger: 'interval', intervalMinutes: 60, delivery: 'current_chat' };

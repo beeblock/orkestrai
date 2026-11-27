@@ -3,6 +3,7 @@ export const USE_CASE_TOUR_IDS: Record<string, string> = {
   'canvas-bot-updates': 'canvas-bot-updates',
   'bot-presets': 'bot-presets',
   'personal-bots-phone-support': 'personal-bots',
+  'bot-contextual-support': 'bot-contextual-support',
   'bot-request-workflows': 'bot-request-workflows',
   'bot-chat-history': 'bot-chat-history',
   'public-bot-protection': 'public-bot-protection',

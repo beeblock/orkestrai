@@ -158,9 +158,9 @@ function asString(value: unknown): string | null {
  */
 export const taskRecoveryKey = (taskId: string, sessionId: string): string => `task-recovery:${taskId}:${sessionId}`;
 
-function structuredConversation(envelope: AgentMessageEnvelope): string {
+export function structuredConversation(envelope: AgentMessageEnvelope): string {
   if (typeof envelope.metadata.botRoutineId === 'string') return `routine:${envelope.metadata.botRoutineId}`;
-  if (typeof envelope.metadata.botWorkflowRunId === 'string') return `workflow:${envelope.metadata.botWorkflowRunId}:${envelope.id}`;
+  if (typeof envelope.metadata.botWorkflowRunId === 'string' && !envelope.metadata.botWorkflowResult) return `workflow:${envelope.metadata.botWorkflowRunId}:${envelope.id}`;
   if (typeof envelope.metadata.returnConversationKey === 'string') return envelope.kind === 'ask'
     ? `delegated:${envelope.fromNodeId}:${envelope.metadata.returnConversationKey}` : envelope.metadata.returnConversationKey;
   if (typeof envelope.metadata.bindingId === 'string') return `binding:${envelope.metadata.bindingId}`;
@@ -973,6 +973,7 @@ export class AgentInboxService {
           const { channelService } = await import('./ChannelService.js');
           for (const envelope of batch.envelopes) {
             const sourceId = typeof envelope.metadata.channelMessageId === 'string' ? envelope.metadata.channelMessageId : envelope.kind === 'reply' && typeof envelope.metadata.returnChannelMessageId === 'string' ? envelope.metadata.returnChannelMessageId : null;
+            if (sourceId) await (await import('./BotWorkflowService.js')).botWorkflowService.failedTurn(batch.workspaceId, batch.nodeId, sourceId, batch.batchId);
             if (sourceId) await channelService.modelFailure(batch.workspaceId, sourceId, 'turn', error instanceof Error ? error.message : undefined);
           }
           const publicBinding = originBindingId;
@@ -1224,6 +1225,7 @@ export class AgentInboxService {
       const { botWorkflowRepository } = await import('../../infrastructure/repositories/BotWorkflowRepository.js');
       const run = await botWorkflowRepository.find(envelope.metadata.botWorkflowRunId);
       if (!run || run.workspaceId !== envelope.workspaceId || !['queued', 'running', 'waiting'].includes(run.state)) return false;
+      if (run.intake && !await (await import('./BotWorkflowService.js')).botWorkflowService.relevant(envelope.workspaceId, run.id)) return false;
     }
     if (['owner', 'bot_group'].includes(envelope.kind) && typeof envelope.metadata.channelMessageId === 'string') {
       const { channelRepository } = await import('../../infrastructure/repositories/ChannelRepository.js');

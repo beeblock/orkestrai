@@ -687,6 +687,7 @@ export type TerminalNodePayload = {
   /** Consume explicit editor selections before consulting older terminal metadata. */
   botLaunchSelectionOverride?: boolean;
   botProviderSessions?: Record<string, { agentSessionId?: string; structuredConversations: Record<string, string> }>;
+  botWorkflows?: import('../contracts/schemas/bot-workflow.schema.js').BotWorkflow[];
   botWorkflow?: import('../contracts/schemas/bot-workflow.schema.js').BotWorkflow | null;
   botSafetyRevision?: number;
   botSafety?: import('../contracts/schemas/bot-safety.schema.js').BotSafetySettings;

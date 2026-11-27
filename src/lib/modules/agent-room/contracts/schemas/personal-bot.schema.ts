@@ -1,4 +1,4 @@
-import { botWorkflowSchema } from './bot-workflow.schema.js';
+import { botWorkflowSchema, botWorkflowsSchema } from './bot-workflow.schema.js';
 import type { AgentUsageBlock } from './agent-runtime.schema.js';
 import { z } from 'zod/v3';
 import { workspaceAttachmentSchema, MAX_WORKSPACE_ATTACHMENTS } from './workspaceAttachmentSchemas.js';
@@ -12,6 +12,7 @@ export const personalBotSettingsSchema = z.object({
   /** Explicitly public purpose; never inferred from existing private instructions. */
   publicRole: z.string().trim().min(1).max(6_000).optional(),
   workflow: botWorkflowSchema.nullable().optional(),
+  workflows: botWorkflowsSchema.optional(),
   provider: z.string().trim().min(1).max(60),
   model: z.string().trim().max(160).nullable().default(null),
   effort: z.string().trim().max(24).nullable().default(null),
@@ -44,6 +45,8 @@ export const botGroupSettingsSchema = z.object({
 export const personalBotCommandSchema = z.discriminatedUnion('command', [
   z.object({ command: z.literal('notify'), nodeId: z.string().uuid(), bindingId: z.string().uuid().optional(), messageId: z.string().uuid(), body: z.string().trim().min(1).max(7_800) }).strict(),
   z.object({ command: z.literal('notification_status'), messageId: z.string().uuid() }).strict(),
+  z.object({ command: z.literal('workflow_start'), nodeId: z.string().uuid(), workflowId: z.string().uuid() }).strict(),
+  z.object({ command: z.literal('workflow_list'), nodeId: z.string().uuid() }).strict(),
   z.object({ command: z.literal('workflow_cancel'), nodeId: z.string().uuid(), sourceId: z.string().uuid() }).strict(),
   z.object({ command: z.literal('history_delete'), channel: z.string().regex(/^(?:dm|botgroup):[a-f0-9-]{36}$/i), messageId: z.string().uuid() }).strict(),
   z.object({ command: z.literal('history_clear'), channel: z.string().regex(/^(?:dm|botgroup):[a-f0-9-]{36}$/i), throughMessageId: z.string().uuid() }).strict(),
@@ -78,6 +81,6 @@ export type PersonalBotSummary = {
   profileId: string | null; instructions: string; transport: 'terminal' | 'structured'; sessionId: string | null;
   runtimeMode: 'interactive' | 'on_demand' | 'persistent';
   usageBlock?: AgentUsageBlock | null;
-  safety: BotSafetySettings; safetyRevision: number; workflow?: import('./bot-workflow.schema.js').BotWorkflow | null;
+  safety: BotSafetySettings; safetyRevision: number; workflows?: import('./bot-workflow.schema.js').BotWorkflow[]; workflow?: import('./bot-workflow.schema.js').BotWorkflow | null;
 };
 export type PersonalBotGroup = BotGroupSettings & { id: string; workspaceId: string; revision: number; archived: boolean };

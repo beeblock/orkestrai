@@ -6,7 +6,7 @@ import type { StructuredTurn } from '$lib/modules/agent-room/infrastructure/pty/
 import { publicWorkerEnvironment } from '$lib/modules/agent-room/application/adapters/public-bot-worker.js';
 
 const state = vi.hoisted(() => ({ ownerSource: vi.fn(), begin: vi.fn(), prompt: vi.fn(), tools: vi.fn(), assertCurrent: vi.fn(), call: vi.fn(), readAttachment: vi.fn(),
-  publicInstructions: vi.fn(), validateReply: vi.fn(), approve: vi.fn(), notice: vi.fn(), prepare: vi.fn() }));
+  publicInstructions: vi.fn(), workflowIntent: vi.fn(), validateReply: vi.fn(), approve: vi.fn(), notice: vi.fn(), prepare: vi.fn() }));
 vi.mock('$lib/modules/agent-room/infrastructure/repositories/ChannelRepository.js', () => ({ channelRepository: { find: async () => null } }));
 vi.mock('$lib/modules/agent-room/application/services/BotSafetyService.js', () => ({ botSafetyService: state }));
 vi.mock('$lib/modules/agent-room/application/adapters/public-bot-worker.js', async original => ({ ...await original(), preparePublicWorker: state.prepare }));
@@ -21,7 +21,7 @@ describe('public turn runtime versus owner runtime', () => {
     vi.clearAllMocks(); state.ownerSource.mockResolvedValue(null);
     state.begin.mockResolvedValue({ workspaceId: 'workspace', nodeId: 'bot', bindingId: 'binding', source: { body: 'customer question' }, policy: { publicInstructions: 'Public scope', publicKnowledge: '' } });
     state.prompt.mockResolvedValue('CUSTOMER_DATA_ONLY'); state.tools.mockResolvedValue([]); state.publicInstructions.mockReturnValue('PUBLIC_RULES');
-    state.assertCurrent.mockResolvedValue(undefined); state.approve.mockResolvedValue(undefined); state.notice.mockResolvedValue(undefined);
+    state.workflowIntent.mockResolvedValue(null); state.assertCurrent.mockResolvedValue(undefined); state.approve.mockResolvedValue(undefined); state.notice.mockResolvedValue(undefined);
     state.prepare.mockImplementation(async (_provider, _owner, _proxy, instructions) => ({ options: { ...options, instructions, publicWorker: { serverName: 'public' }, session: () => null }, close: vi.fn() }));
   });
   it('uses the native owner tools for a server-authenticated phone command without a public reviewer', async () => {
@@ -139,6 +139,20 @@ describe('public turn runtime versus owner runtime', () => {
     expect(input.output).not.toHaveBeenCalled(); expect(state.approve).not.toHaveBeenCalled(); expect(state.notice).toHaveBeenCalledOnce();
     await driver.close();
   });
+  it('includes the approved workflow conditions and attachment evidence in the tool-free acknowledgment review', async () => {
+    const intent = { workflowId: 'fixed-flow', publicChat: true, when: 'Product checkout errors', stage: 'request' };
+    state.workflowIntent.mockResolvedValue(intent);
+    const context = await state.begin(); context.reviewEvidence = new Map([['pdf', 'PDF states checkout error 402']]);
+    state.begin.mockResolvedValue(context);
+    const prompts: string[] = []; let phase = 0;
+    const driver = new BotStructuredDriver('claude', options, () => ({ close: vi.fn(), run: async (input: StructuredTurn) => {
+      prompts.push(input.prompt); return ++phase === 1 ? 'BeeHub support: we will investigate checkout error 402.' : '{"allow":false}';
+    } }));
+    await expect(driver.run(turn())).rejects.toThrow('BOT_PUBLIC_OUTPUT_BLOCKED');
+    expect(JSON.parse(prompts[1])).toMatchObject({ workflowIntent: intent, evidence: ['PDF states checkout error 402'] });
+    expect(state.approve).not.toHaveBeenCalled(); await driver.close();
+  });
+
   it('uses fresh workers, an empty reviewer tool set, exact source data and approval before exposing the reply', async () => {
     let step = 0; const inputs: StructuredTurn[] = [];
     const create = vi.fn(() => ({ close: vi.fn(), run: async (input: StructuredTurn) => {

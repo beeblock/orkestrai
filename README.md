@@ -1273,6 +1273,8 @@ Send a readable PDF or image with the configured command in its caption. For a W
 
 Saved bot instructions, personality, reference information, model and effort apply to the next reply in the same conversation. Edit bot also opens personality and execution controls; idle account/provider/transport changes restart automatically. Running work and unsent terminal input remain protected.
 
+Bots can use several named workflows with contextual acknowledgments: read the request and PDF/voice/image attachments, select the configured plan, delegate fixed stages to Canvas agents and return a reviewed result to the same chat. The editor includes a support example, separate completion criteria and explicit customer access for each plan.
+
 
 Native macOS/Windows credential access is asynchronous: an operating-system unlock can wait without blocking the app UI or falsely failing Core startup. Existing encrypted credentials remain compatible; OS consent is still honored.
 

@@ -73,7 +73,7 @@ export async function preparePublicWorker(provider: 'claude' | 'codex', original
     if (provider === 'codex') {
       const version = await publicWorkerProbe('codex', ['--version'], options);
       // A new CLI contract must be verified before it can handle public input.
-      if (!/^codex-cli 0\.171\.\d+\s*$/.test(version)) throw new Error('BOT_PUBLIC_RUNTIME_UNVERIFIED');
+      if (!/^codex-cli 0\.(?:171|172)\.\d+\s*$/.test(version)) throw new Error('BOT_PUBLIC_RUNTIME_UNVERIFIED');
       const localConfig = original.runtime.kind === 'wsl'
         ? wslHostPath(original.runtime.distribution, posix.join(env.CODEX_HOME, 'config.toml')) : join(env.CODEX_HOME, 'config.toml');
       let config: Record<string, unknown> = {};

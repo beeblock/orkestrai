@@ -9,6 +9,8 @@ pt-BR, English, and Spanish translations.
 
 ### Added
 
+- Configure several named bot workflows, route requests by content or command, and generate an initial reply from the actual message and attachments in the saved voice. Add a support recipe and separate agent work/acceptance fields. Explicit customer grants enable only fixed approved stages; review acknowledgments before dispatch and final results/files before exact-chat delivery, preserve legacy plans and revoke pending work/output on cancellation or policy changes. Expose matching CLI/MCP commands, guides and onboarding tours.
+
 - Relay Canvas progress, blockers, results and native workspace attachments through a selected personal bot to an explicitly enabled external chat. Keep a durable notification identity and status across retries/restarts, reject ambiguous destinations, and recheck pauses and grants before dispatch without spending a model turn on forwarding. Expose the same controls through the native UI, CLI and MCP, with a guided use case.
 
 ### Fixed

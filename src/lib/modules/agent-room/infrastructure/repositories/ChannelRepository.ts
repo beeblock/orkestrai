@@ -48,6 +48,13 @@ export type SaveChannelMessageInput = {
 };
 
 export class ChannelRepository {
+  /** Bounded outbox grouping without loading historic message bodies. */
+  async replyOrigins(ids: string[]) {
+    if (!ids.length) return new Map<string, string>();
+    const rows = await AgentChannelMessage.query().select('id', 'reply_to_id').whereIn('id', ids.slice(0, 50)).get();
+    return new Map(rows.map(row => [String(row.getAttribute('id')), String(row.getAttribute('reply_to_id') ?? '')]));
+  }
+
   /** Hide local history only. Durable rows still protect attachment ownership,
    * external deduplication, approvals and already accepted work after restart. */
   async hideHistory(workspaceId: string, channel: string, messageId: string, clear: boolean): Promise<ChannelHistoryChange> {

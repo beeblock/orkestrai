@@ -3,12 +3,19 @@ import type { BotWorkflow, BotWorkflowState } from '../../contracts/schemas/bot-
 export type WorkflowRun = {
   id: string; workspaceId: string; nodeId: string; state: BotWorkflowState;
   plan: BotWorkflow; index: number; acknowledgmentId: string; finalId: string; errorId: string;
+  intake?: boolean; acknowledged?: boolean; createdAt?: string; resultEnqueued?: boolean;
+  publicScope?: { bindingId: string; bindingDigest: string; policyDigest: string };
   steps: Array<{ messageId: string; taskId?: string; output?: string }>;
 };
 function map(row: AgentBotWorkflowRun): WorkflowRun {
   return { ...JSON.parse(row.getAttribute('run_json')), id: row.getAttribute('id'), workspaceId: row.getAttribute('workspace_id'), nodeId: row.getAttribute('node_id'), state: row.getAttribute('state') };
 }
 export class BotWorkflowRepository {
+  async sourceIds(ids: string[]) {
+    if (!ids.length) return new Set<string>();
+    return new Set((await AgentBotWorkflowRun.query().select('id').whereIn('id', ids.slice(0, 50)).get()).map(row => String(row.getAttribute('id'))));
+  }
+
   async find(id: string) { const row = await AgentBotWorkflowRun.find(id); return row ? map(row) : null; }
   async create(run: WorkflowRun) {
     const previous = await this.find(run.id); if (previous) return previous;

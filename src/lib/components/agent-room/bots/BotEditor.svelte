@@ -18,6 +18,7 @@
   import { composeBotInstructions, getBotPreset } from '$lib/modules/agent-room/domain/bot-presets.js';
   import type { BotPresetId } from '$lib/modules/agent-room/domain/bot-preset-types.js';
   import BotPresetPicker from './BotPresetPicker.svelte';
+  import { botWorkflowsRequireNative } from '$lib/modules/agent-room/domain/bot-workflows.js';
   import BotWorkflowEditor from './BotWorkflowEditor.svelte';
   import BotSafetyEditor from './BotSafetyEditor.svelte';
   import AgentRuntimeDialog from '../canvas/AgentRuntimeDialog.svelte';
@@ -28,6 +29,7 @@
     workspaceId: string; providers: BotProviderOption[]; bot?: PersonalBotSummary | null; focusWorkflow?: boolean;
     onSaved: (bot: PersonalBotSummary) => void; onClose: () => void;
   } = $props();
+  let originalSettings: Record<string, unknown> | null = null;
   let saving = $state(false), error = $state(''), models = $state<AgentModelOption[]>([]), profiles = $state<ProviderProfile[]>([]);
   let metadataLoading = $state(false);
   let runtimeOpen = $state(false), safetyOpen = $state(false);
@@ -44,31 +46,34 @@
       if (!validated.valid || saving) return;
       saving = true; error = '';
       try {
-        const { personality, rules, ...settings } = validated.data;
+        const { personality, rules, workflow: _legacyWorkflow, ...settings } = validated.data;
         const instructions = bot ? settings.instructions : composeBotInstructions({ purpose: settings.instructions, personality, rules }, getLocale());
         const result = await botApi<PersonalBotSummary>(`/api/agent-room/workspaces/${workspaceId}/bots`, {
           command: bot ? 'update' : 'create', ...(bot ? { nodeId: bot.id } : {}),
           settings: bot ? Object.fromEntries(Object.entries({ ...settings, instructions }).filter(([key, value]) =>
-            JSON.stringify(value ?? null) !== JSON.stringify((bot as unknown as Record<string, unknown>)[key] ?? null))) : { ...settings, instructions, ...(!bot ? { publicRole: instructions, presetLocale: getLocale(), ...(selectedPreset !== 'custom' ? { presetId: selectedPreset } : {}) } : {}) },
+            JSON.stringify(value ?? null) !== JSON.stringify(originalSettings?.[key] ?? null))) : { ...settings, instructions, ...(!bot ? { publicRole: instructions, presetLocale: getLocale(), ...(selectedPreset !== 'custom' ? { presetId: selectedPreset } : {}) } : {}) },
         });
         onSaved(result);
       } catch (failure) {
         const code = failure instanceof Error ? failure.message : '';
-        error = code === 'BOT_CONFIGURATION_BUSY' ? m['bots.edit_busy']() : code === 'BOT_CONFIGURATION_CHANGED' ? m['bots.edit_changed']() : code === 'BOT_WORKFLOW_ACTIVE' ? m['bots.workflow_edit_active']() : code === 'BOT_WORKFLOW_TARGET_INVALID' ? m['bots.workflow_target_invalid']() : code === 'AGENT_TRANSPORT_REQUIRES_SLEEP' ? m['bots.sleep_before_edit']()
+        error = code === 'BOT_WORKFLOW_NATIVE_REQUIRED' ? m['bots.flows_native']() : code === 'BOT_CONFIGURATION_BUSY' ? m['bots.edit_busy']() : code === 'BOT_CONFIGURATION_CHANGED' ? m['bots.edit_changed']() : code === 'BOT_WORKFLOW_ACTIVE' ? m['bots.workflow_edit_active']() : code === 'BOT_WORKFLOW_TARGET_INVALID' ? m['bots.workflow_target_invalid']() : code === 'AGENT_TRANSPORT_REQUIRES_SLEEP' ? m['bots.sleep_before_edit']()
           : code === 'BOT_ACCOUNT_CHANGE_USE_PROFILE_SWITCH' ? m['bots.account_change']() : m['bots.error']();
       } finally { saving = false; }
     },
   });
   const { form: data, enhance, errors } = form;
+  const nativeWorkflows = $derived(botWorkflowsRequireNative($data.workflows));
+  $effect(() => { if (nativeWorkflows) untrack(() => { $data.transport = 'structured'; }); });
   let initialized = false;
   $effect(() => {
     if (initialized) return;
     initialized = true;
     advanced = focusWorkflow;
     const preset = bot ? null : getBotPreset('assistant', getLocale());
-    data.set({ title: bot?.title ?? preset?.name ?? '', instructions: bot?.instructions ?? preset?.purpose ?? '',
+    const initial = { title: bot?.title ?? preset?.name ?? '', instructions: bot?.instructions ?? preset?.purpose ?? '',
       personality: preset?.personality ?? '', rules: preset?.rules ?? '', provider: bot?.provider ?? providers[0]?.id ?? '',
-      model: bot?.model ?? null, effort: bot?.effort ?? null, profileId: bot?.profileId ?? null, transport: bot?.transport ?? 'structured', workflow: bot?.workflow ? { ...bot.workflow, steps: bot.workflow.steps.map(step => ({ ...step })) } : null });
+      model: bot?.model ?? null, effort: bot?.effort ?? null, profileId: bot?.profileId ?? null, transport: bot?.transport ?? 'structured', workflows: (bot?.workflows ?? (bot?.workflow ? [bot.workflow] : [])).map(plan => ({ ...plan, steps: plan.steps.map(step => ({ ...step })) })) };
+    originalSettings = $state.snapshot(initial); data.set(initial);
   });
   async function editPersonality() {
     if (!bot || saving) return;
@@ -166,8 +171,9 @@
       </div>
       <Button type="button" variant="ghost" size="sm" class="justify-start" aria-expanded={advanced} onclick={() => (advanced = !advanced)}>{m['bots.advanced']()}</Button>
       {#if advanced}
-      <BotWorkflowEditor bind:value={$data.workflow} agents={workflowAgents} excludedId={bot?.id} />
-      {#if $errors.workflow}<p class="text-sm text-[var(--app-danger)]" role="alert">{m['bots.workflow_invalid']()}</p>{/if}
+      <BotWorkflowEditor bind:value={$data.workflows} agents={workflowAgents} excludedId={bot?.id} />
+      {#if nativeWorkflows}<p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.flows_native']()}</p>{/if}
+      {#if $errors.workflows}<p class="text-sm text-[var(--app-danger)]" role="alert">{m['bots.workflow_invalid']()}</p>{/if}
       <div class="grid gap-4 sm:grid-cols-2">
         <div class="grid gap-1.5"><span class="text-sm font-medium">{m['bots.model']()}</span>
           <ModelCombobox value={$data.model ?? ''} options={models} defaultLabel={m['bots.default_model']()} searchPlaceholder={m['bots.search_models']()} emptyLabel={m['bots.no_models']()} ariaLabel={m['bots.model']()} onValueChange={value => { $data.model = value || null; $data.effort = null; }} />
@@ -182,7 +188,7 @@
       <div class="grid gap-2 border-t border-[var(--app-border)] pt-4">
         <span class="text-sm font-medium">{m['bots.transport']()}</span>
         <SegmentedControl fill label={m['bots.transport']()} value={$data.transport} onValueChange={value => ($data.transport = value)} options={[
-          { value: 'structured', label: provider?.transportName ?? m['bots.structured']() }, { value: 'terminal', label: m['bots.terminal']() },
+          { value: 'structured', label: provider?.transportName ?? m['bots.structured']() }, { value: 'terminal', label: m['bots.terminal'](), disabled: nativeWorkflows },
         ]} />
         <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.transport_hint']()}</p>
       </div>

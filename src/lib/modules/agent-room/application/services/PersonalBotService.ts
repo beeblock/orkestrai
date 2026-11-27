@@ -1,3 +1,4 @@
+import { botWorkflows, botWorkflowsRequireNative } from '../../domain/bot-workflows.js';
 import { agentRuntimeService } from './AgentRuntimeService.js';
 import { Connection } from '@beeblock/svelar/database';
 import type { PersonalBotCommandDto } from '../dto/PersonalBotCommandDto.js';
@@ -24,7 +25,7 @@ function summary(node: { id: string; title: string | null; payload: unknown }): 
     effort: payload.effort ?? null, profileId: payload.profileId ?? null, instructions: payload.botInstructions ?? '',
     transport: payload.agentTransport ?? 'terminal', sessionId: payload.sessionId ?? null, runtimeMode: payload.agentRuntimeMode ?? 'interactive',
     usageBlock: agentRuntimeService.usageBlock(payload),
-    workflow: payload.botWorkflow ?? null,
+    workflow: payload.botWorkflow ?? payload.botWorkflows?.[0] ?? null, workflows: botWorkflows(payload, node.id),
     safety: botSafetyService.settings(payload.botSafety), safetyRevision: payload.botSafetyRevision ?? 0 };
 }
 
@@ -83,6 +84,15 @@ export class PersonalBotService {
         const { botNotificationService } = await import('./BotNotificationService.js');
         return input.command === 'notify' ? botNotificationService.enqueue(dto) : botNotificationService.status(workspaceId, dto.actorNodeId, input.messageId);
       }
+      case 'workflow_list': {
+        const bot = await this.requireBot(workspaceId, input.nodeId);
+        return botWorkflows(bot.payload as TerminalNodePayload, bot.id);
+      }
+      case 'workflow_start': {
+        if (!dto.actorNodeId || dto.actorNodeId !== input.nodeId) throw new Error('BOT_ACTOR_MISMATCH');
+        const { botWorkflowService } = await import('./BotWorkflowService.js');
+        return botWorkflowService.startCurrent(workspaceId, input.nodeId, input.workflowId);
+      }
       case 'workflow_cancel': {
         await this.requireBot(workspaceId, input.nodeId);
         if (dto.actorNodeId && dto.actorNodeId !== input.nodeId) throw new Error('BOT_ACTOR_MISMATCH');
@@ -131,8 +141,10 @@ export class PersonalBotService {
           agentRuntimeIdleMinutes: 30, agentRuntimeConcurrency: 1, agentRuntimeUsageLimit: 95, botSafety: safety };
         const { botWorkflowService } = await import('./BotWorkflowService.js');
         const botWorkflow = await botWorkflowService.validate(workspaceId, '', settings.workflow);
+        const workflows = settings.workflows === undefined ? undefined : await botWorkflowService.validateMany(workspaceId, '', settings.workflows);
+        if (botWorkflowsRequireNative(workflows ?? (botWorkflow ? [botWorkflow] : [])) && settings.transport !== 'structured') throw new Error('BOT_WORKFLOW_NATIVE_REQUIRED');
         const node = await workspaceService.createNode(CreateCanvasNodeDto.from(workspaceId, { type: 'terminal', title: input.settings.title,
-          payload: { ...payload, botWorkflow } as never, width: 560, height: 360 }));
+          payload: { ...payload, botWorkflow, ...(workflows ? { botWorkflows: workflows } : {}) } as never, width: 560, height: 360 }));
         return summary(node);
       }
       case 'update': return this.configure(input.nodeId, async () => {
@@ -143,8 +155,12 @@ export class PersonalBotService {
           model: current.model, effort: current.effort, profileId: current.profileId, transport: current.transport, ...input.settings };
         const { botWorkflowService } = await import('./BotWorkflowService.js');
         const { botWorkflowRepository } = await import('../../infrastructure/repositories/BotWorkflowRepository.js');
-        const botWorkflow = input.settings.workflow === undefined ? old.botWorkflow ?? null : await botWorkflowService.validate(workspaceId, node.id, input.settings.workflow);
-        if (JSON.stringify(botWorkflow) !== JSON.stringify(old.botWorkflow ?? null) && await botWorkflowRepository.active(workspaceId, node.id)) throw new Error('BOT_WORKFLOW_ACTIVE');
+        const writesWorkflows = input.settings.workflow !== undefined || input.settings.workflows !== undefined;
+        const plans = input.settings.workflows !== undefined ? await botWorkflowService.validateMany(workspaceId, node.id, input.settings.workflows)
+          : input.settings.workflow !== undefined ? [await botWorkflowService.validate(workspaceId, node.id, input.settings.workflow)].filter((plan): plan is NonNullable<typeof plan> => Boolean(plan)) : botWorkflows(old, node.id);
+        if (botWorkflowsRequireNative(plans) && settings.transport !== 'structured') throw new Error('BOT_WORKFLOW_NATIVE_REQUIRED');
+        const changedWorkflows = writesWorkflows && JSON.stringify(plans) !== JSON.stringify(botWorkflows(old, node.id));
+        if (changedWorkflows && await botWorkflowRepository.active(workspaceId, node.id)) throw new Error('BOT_WORKFLOW_ACTIVE');
         const unchanged = (['provider', 'model', 'effort', 'profileId', 'instructions', 'transport'] as const)
           .every(key => current[key] === settings[key]);
         const hot = current.transport === 'structured' && settings.transport === 'structured'
@@ -153,12 +169,12 @@ export class PersonalBotService {
         const commit = async (base?: Record<string, unknown>) => Connection.transaction(async () => {
           const fresh = await this.requireBot(workspaceId, node.id);
           const stored = fresh.payload as TerminalNodePayload;
-          const changedPlan = input.settings.workflow !== undefined && JSON.stringify(botWorkflow) !== JSON.stringify(stored.botWorkflow ?? null);
+          const changedPlan = writesWorkflows && JSON.stringify(plans) !== JSON.stringify(botWorkflows(stored, node.id));
           if (changedPlan && await botWorkflowRepository.active(workspaceId, node.id)) throw new Error('BOT_WORKFLOW_ACTIVE');
           if (!base && (stored.provider !== old.provider || (stored.profileId ?? null) !== (old.profileId ?? null)
             || (stored.agentTransport ?? 'terminal') !== current.transport)) throw new Error('BOT_CONFIGURATION_CHANGED');
           const payload: Record<string, unknown> = { ...stored, ...(command ?? {}),
-            ...(changedPlan ? { botWorkflow } : {}),
+            ...(changedPlan ? input.settings.workflows !== undefined ? { botWorkflows: plans, botWorkflow: null } : { botWorkflow: plans[0] ?? null, botWorkflows: undefined } : {}),
             ...(input.settings.instructions !== undefined && settings.instructions !== stored.botInstructions ? { botVoiceSource: 'private' } : {}), ...(!unchanged ? { botLaunchSelectionOverride: true } : {}) };
           if (base) {
             for (const key of ['env', 'agentSessionId', 'sessionId', 'resumeRecovery']) {

@@ -190,7 +190,7 @@ export class ChannelService {
     }
     const key = `structured:${turnId}:${sourceId}`;
     const previous = await channelRepository.findStructuredReply(workspaceId, nodeId, key, turnId);
-    if (previous) return previous;
+    if (previous) { await (await import('./BotWorkflowService.js')).botWorkflowService.recordResult(workspaceId, nodeId, sourceId, turnId); return previous; }
     // An external answer must carry the server's exact post-review approval.
     // A generic channel_post or a recovered old draft cannot mint one.
     const safety = (await import('./BotSafetyService.js')).botSafetyService;
@@ -199,6 +199,7 @@ export class ChannelService {
     // Only native owner contexts may map absolute host/guest paths. Public
     // worker output keeps its separately reviewed relative artifact contract.
     if (original.authorKind !== 'external' || ownerSource) body = await this.artifactBody(workspaceId, node.payload as TerminalNodePayload, body);
+    body = await (await import('./BotWorkflowService.js')).botWorkflowService.acknowledgmentBody(workspaceId, nodeId, sourceId, turnId, body);
     let publicApproval = original.authorKind === 'external' && !ownerSource
       ? await (await import('./BotSafetyService.js')).botSafetyService.approved(workspaceId, nodeId, sourceId, body, turnId) : null;
     const attachments: WorkspaceAttachment[] = [];
@@ -252,6 +253,7 @@ export class ChannelService {
         void botExternalDeliveryService.flush().catch(() => undefined);
       }
     }
+    await (await import('./BotWorkflowService.js')).botWorkflowService.recordResult(workspaceId, nodeId, sourceId, turnId);
     return saved;
   }
   private bridgeRepairWarnings = new Map<string, number>();
@@ -405,7 +407,7 @@ export class ChannelService {
       const saved = await channelRepository.save({ workspaceId, channel, authorKind: 'owner', body, meta: { ...(recipients.length ? { deliverTo: recipients } : {}), ...origin } });
       if (directNodeId) {
         const bot = await workspaceRepository.getNode(directNodeId);
-        if ((bot?.payload as TerminalNodePayload | undefined)?.personalBot && (bot!.payload as TerminalNodePayload).botWorkflow) {
+        if ((bot?.payload as TerminalNodePayload | undefined)?.personalBot && ((bot!.payload as TerminalNodePayload).botWorkflow || (bot!.payload as TerminalNodePayload).botWorkflows?.length)) {
           const { botWorkflowService } = await import('./BotWorkflowService.js');
           workflowQueued = await botWorkflowService.enqueue(saved, bot!.payload as TerminalNodePayload, true);
         }
@@ -627,7 +629,7 @@ export class ChannelService {
         created = !stored;
         if (publicBlocked) return saved;
         if (saved.meta.botWorkflow) return saved;
-        if (personalBot && (node.payload as TerminalNodePayload).botWorkflow && ownerCandidate) {
+        if (personalBot && ((node.payload as TerminalNodePayload).botWorkflow || (node.payload as TerminalNodePayload).botWorkflows?.length) && ownerCandidate) {
           const { botWorkflowService } = await import('./BotWorkflowService.js');
           if (await botWorkflowService.enqueue(saved, node.payload as TerminalNodePayload, true)) return (await channelRepository.find(workspaceId, saved.id))!;
         }

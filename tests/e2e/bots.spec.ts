@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { BUILTIN_APP_THEMES, appThemeCssVariables } from '../../src/lib/components/agent-room/app-themes';
 
 const labels = JSON.parse(await readFile(new URL('../../messages/pt-BR.json', import.meta.url), 'utf8')) as Record<string, string>;
 
@@ -334,12 +335,16 @@ test('configure a fixed Canvas sequence and retain a visible footer in a short b
     const editor = page.getByTestId('bot-editor');
     await editor.getByRole('button', { name: labels['bots.advanced'], exact: true }).click();
     const plan = editor.getByTestId('bot-workflow-editor');
-    await plan.getByRole('button', { name: labels['bots.workflow_enable'], exact: true }).click();
+    await plan.getByRole('button', { name: labels['bots.flows_add'], exact: true }).click();
+    await plan.getByRole('combobox', { name: labels['bots.flows_start'], exact: true }).click();
+    await page.getByRole('option', { name: labels['bots.flows_command'], exact: true }).click();
     await plan.getByLabel(labels['bots.workflow_trigger'], { exact: true }).fill('/review');
+    await plan.getByRole('combobox', { name: labels['bots.flows_ack_type'], exact: true }).click();
+    await page.getByRole('option', { name: labels['bots.flows_fixed'], exact: true }).click();
     await plan.getByLabel(labels['bots.workflow_ack'], { exact: true }).fill('Review request received.');
     await plan.getByRole('combobox', { name: labels['bots.workflow_agent'].replace('{step}', '1'), exact: true }).click();
     await page.getByRole('option', { name: 'Canvas reviewer', exact: true }).click();
-    await plan.getByLabel(labels['bots.workflow_step_instructions'].replace('{step}', '1'), { exact: true }).fill('Review and validate the requested behavior.');
+    await plan.getByLabel(labels['bots.flows_action'], { exact: true }).fill('Review and validate the requested behavior.');
     const save = editor.getByRole('button', { name: labels['bots.save'], exact: true });
     await expect(save).toBeInViewport(); await save.click(); await expect(editor).toHaveCount(0);
     const result = (await (await request.get(`${base}/bots`)).json()).data.bots.find((item: any) => item.id === bot.id);
@@ -395,3 +400,75 @@ test('show durable workflow progress live in two tabs and return one final resul
     expect(cards.filter((card: any) => card.assigneeNodeId === worker.id)).toMatchObject([{ status: 'done' }]);
   } finally { await peer.close(); await request.delete(base); await rm(root, { recursive: true, force: true }); }
 });
+
+for (const locale of ['pt-BR', 'en', 'es']) {
+  const text = JSON.parse(await readFile(new URL(`../../messages/${locale}.json`, import.meta.url), 'utf8')) as Record<string, string>;
+  test(`${locale}: configure several contextual support workflows with clear stages and keep edits after reopening`, async ({ page, request }) => {
+    test.setTimeout(90_000);
+    const root = await mkdtemp(join(tmpdir(), 'bot-multi-workflows-'));
+    const original = (await (await request.get('/api/agent-room/settings')).json()).data;
+    const workspace = (await (await request.post('/api/agent-room/workspaces', { data: { name: 'Workflow configuration', workingDir: root } })).json()).data;
+    const base = `/api/agent-room/workspaces/${workspace.id}`;
+    try {
+      for (const title of ['Investigator', 'Reviewer']) expect((await request.post(`${base}/nodes`, { data: { type: 'terminal', title, payload: { provider: 'codex', command: '/bin/cat', args: [] } } })).ok()).toBe(true);
+      const created = await request.post(`${base}/bots`, { data: { command: 'create', settings: { title: 'BeeHub', provider: 'codex', instructions: 'Private owner rules stay private.', publicRole: 'BeeHub support.' } } });
+      expect(created.ok(), await created.text()).toBe(true);
+      const bot = (await created.json()).data;
+      await page.route(`**${base}/bots?providerId=*`, route => route.fulfill({ json: { data: { installed: true, models: [], efforts: ['low', 'medium', 'high'] } } }));
+      await request.put('/api/agent-room/settings', { data: { ...original, uiLanguage: locale } });
+      await page.goto(`/bots?workspace=${workspace.id}&node=${bot.id}`);
+      await page.getByRole('button', { name: text['bots.edit'], exact: true }).click();
+      const editor = page.getByTestId('bot-editor');
+      await editor.getByRole('button', { name: text['bots.advanced'], exact: true }).click();
+      const flows = page.getByTestId('bot-workflow-editor');
+      await flows.getByRole('button', { name: text['bots.flows_support_start'], exact: true }).click();
+      await expect(editor.getByRole('radio', { name: text['bots.terminal'], exact: true })).toBeDisabled();
+      await expect(editor.getByRole('radio', { name: 'Codex App Server', exact: true })).toHaveAttribute('aria-checked', 'true');
+      const first = flows.getByTestId('bot-workflow-item').first();
+      await expect(first.getByLabel(text['bots.flows_when'], { exact: true })).toHaveValue(text['bots.flows_when_example']);
+      await expect(first.getByRole('combobox', { name: text['bots.flows_ack_type'], exact: true })).toContainText(text['bots.flows_contextual']);
+      await first.getByLabel(text['bots.flows_name'], { exact: true }).fill('BeeHub support');
+      await first.getByLabel(text['bots.flows_greeting'], { exact: true }).fill('Introduce yourself as BeeHub support, mention the actual issue and state the next action briefly.');
+      await first.getByLabel(text['bots.flows_validation'], { exact: true }).fill('Reproduce the failure and pass regression tests.');
+      await flows.getByRole('button', { name: text['bots.flows_add'], exact: true }).click();
+      const second = flows.getByTestId('bot-workflow-item').nth(1);
+      await second.getByLabel(text['bots.flows_name'], { exact: true }).fill('Weekly report');
+      await second.getByLabel(text['bots.flows_when'], { exact: true }).fill('When the owner requests a weekly sales report.');
+      await second.getByLabel(text['bots.flows_action'], { exact: true }).fill('Prepare the report from authorized data.');
+      await second.getByLabel(text['bots.flows_validation'], { exact: true }).fill('Check totals against the source and return the PDF.');
+      for (const theme of ['light', 'dark']) {
+        const selected = BUILTIN_APP_THEMES.find(item => item.id === `orkestrai-${theme}`)!;
+        await page.evaluate(({ dark, variables, id }) => { const root = document.documentElement; root.dataset.appTheme = id; root.classList.toggle('dark', dark); root.classList.toggle('light', !dark); for (const [key, value] of Object.entries(variables)) root.style.setProperty(key, value); }, { dark: selected.dark, variables: appThemeCssVariables(selected), id: selected.id });
+        for (const [width, height] of [[1100, 800], [375, 600], [320, 480]]) {
+          await page.setViewportSize({ width, height });
+          await expect(editor.getByRole('button', { name: text['bots.save'], exact: true })).toBeInViewport();
+          const widths = await flows.evaluate(element => ({ width: element.clientWidth, scroll: element.scrollWidth }));
+          expect(widths.scroll).toBeLessThanOrEqual(widths.width + 1);
+        }
+      }
+      await page.setViewportSize({ width: 1100, height: 800 });
+      // A background edit must survive this older form’s workflow-only Save.
+      expect((await request.post(`${base}/bots`, { data: { command: 'update', nodeId: bot.id, settings: { model: 'newer-background-model' } } })).ok()).toBe(true);
+      const submitted = page.waitForResponse(response => response.url().endsWith(`${base}/bots`) && response.request().method() === 'POST');
+      await editor.getByRole('button', { name: text['bots.save'], exact: true }).click();
+      const saved = await submitted; expect(saved.ok(), await saved.text()).toBe(true);
+      expect(Object.keys(saved.request().postDataJSON().settings)).toEqual(['workflows']);
+      await expect(editor).not.toBeVisible();
+      const data = (await (await request.get(`${base}/bots`)).json()).data.bots.find((item: any) => item.id === bot.id);
+      expect(data.workflows).toHaveLength(2);
+      expect(data.workflows[0]).toMatchObject({ name: 'BeeHub support', acknowledgmentMode: 'contextual', publicChat: true, steps: [{ validation: 'Reproduce the failure and pass regression tests.' }] });
+      expect(data.workflows[1]).toMatchObject({ name: 'Weekly report', publicChat: false });
+      expect(data.instructions).toBe('Private owner rules stay private.'); expect(data.model).toBe('newer-background-model');
+      expect(data.workflows.every((plan: any) => /^[a-f0-9-]{14}7[a-f0-9-]{21}$/.test(plan.id))).toBe(true);
+      await page.getByRole('button', { name: text['bots.edit'], exact: true }).click();
+      await editor.getByRole('button', { name: text['bots.advanced'], exact: true }).click();
+      await expect(flows.getByTestId('bot-workflow-item')).toHaveCount(2);
+      await flows.getByRole('button', { name: /BeeHub support/ }).click();
+      await expect(flows.getByTestId('bot-workflow-item').first().getByLabel(text['bots.flows_greeting'], { exact: true })).toHaveValue('Introduce yourself as BeeHub support, mention the actual issue and state the next action briefly.');
+      await page.screenshot({ path: test.info().outputPath(`workflows-${locale}.png`) });
+    } finally {
+      await page.goto('about:blank'); await request.put('/api/agent-room/settings', { data: original });
+      await request.delete(base); await rm(root, { recursive: true, force: true });
+    }
+  });
+}

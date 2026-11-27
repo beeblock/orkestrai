@@ -1,3 +1,4 @@
+import { botWorkflowRepository } from '../../infrastructure/repositories/BotWorkflowRepository.js';
 import { botDeliveryRepository, type BotDelivery } from '../../infrastructure/repositories/BotDeliveryRepository.js';
 import { channelBindingRepository } from '../../infrastructure/repositories/ChannelBindingRepository.js';
 import { channelRepository } from '../../infrastructure/repositories/ChannelRepository.js';
@@ -14,12 +15,26 @@ export class BotExternalDeliveryService {
     this.flushing = true;
     try {
       let afterId: string | undefined;
+      const blockedGroups = new Set<string>();
       while (true) {
         const pending = await botDeliveryRepository.pending(50, afterId);
         if (!pending.length) break;
-        const pool = pending.slice();
+        const origins = await channelRepository.replyOrigins(pending.map(item => item.id));
+        const workflowSources = await botWorkflowRepository.sourceIds([...new Set(origins.values())].filter(Boolean));
+        const key = (item: BotDelivery) => `${item.bindingId}:${workflowSources.has(origins.get(item.id) ?? '') ? origins.get(item.id) : item.id}`;
+        const groups = new Map<string, BotDelivery[]>();
+        for (const item of pending) if (!blockedGroups.has(key(item))) groups.set(key(item), [...(groups.get(key(item)) ?? []), item]);
+        const pool = [...groups.values()];
         await Promise.all(Array.from({ length: Math.min(4, pool.length) }, async () => {
-          while (pool.length) await this.deliver(pool.shift()!).catch(() => undefined);
+          while (pool.length) {
+            for (const item of pool.shift()!) {
+              await this.deliver(item).catch(() => undefined);
+              const state = (await botDeliveryRepository.find(item.id))?.state;
+              // Order only replies of one workflow request. An unrelated request
+              // or chat must not wait behind its failed acknowledgment.
+              if (state === 'queued' || state === 'sending') { blockedGroups.add(key(item)); break; }
+            }
+          }
         }));
         afterId = pending[pending.length - 1].id;
         if (pending.length < 50) break;
@@ -60,6 +75,9 @@ export class BotExternalDeliveryService {
         const current = await channelBindingRepository.find(delivery!.workspaceId, binding.id);
         if (!current) throw new Error('BOT_PUBLIC_GRANT_REVOKED');
         await (await import('./BotNotificationService.js')).botNotificationService.approved(message, current);
+      } : typeof (message.meta.publicBotApproval as { workflowId?: unknown } | undefined)?.workflowId === 'string' ? async () => {
+        if (!message.replyToId) throw new Error('BOT_PUBLIC_GRANT_REVOKED');
+        await (await import('./BotSafetyService.js')).botSafetyService.approved(delivery!.workspaceId, delivery!.nodeId, message.replyToId, message.body, message.id);
       } : undefined;
       if (!await this.routineAllowed(delivery, message, binding)) {
         await botDeliveryRepository.settle(delivery, 'cancelled'); return;

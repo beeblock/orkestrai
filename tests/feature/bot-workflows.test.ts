@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSvelarTest } from '@beeblock/svelar/testing';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { uuidv7 } from '@beeblock/svelar/support';
+import { ptySessionManager } from '$lib/modules/agent-room/infrastructure/pty/PtySessionManager.js';
+import { botWorkflowsSchema } from '$lib/modules/agent-room/contracts/schemas/bot-workflow.schema.js';
 import { botFailureText } from '$lib/modules/agent-room/domain/bot-failure.js';
 import { BotWorkflowService } from '$lib/modules/agent-room/application/services/BotWorkflowService.js';
+import { botDeliveryRepository } from '$lib/modules/agent-room/infrastructure/repositories/BotDeliveryRepository.js';
 import { botWorkflowRepository } from '$lib/modules/agent-room/infrastructure/repositories/BotWorkflowRepository.js';
 import { workspaceRepository } from '$lib/modules/agent-room/infrastructure/repositories/WorkspaceRepository.js';
 import { channelRepository } from '$lib/modules/agent-room/infrastructure/repositories/ChannelRepository.js';
@@ -13,7 +16,7 @@ import { controlCenterRepository } from '$lib/modules/agent-room/infrastructure/
 import { channelService } from '$lib/modules/agent-room/application/services/ChannelService.js';
 import { controlCenterService } from '$lib/modules/agent-room/application/services/ControlCenterService.js';
 import { taskBoardService } from '$lib/modules/agent-room/application/services/TaskBoardService.js';
-import { agentInboxService } from '$lib/modules/agent-room/application/services/AgentInboxService.js';
+import { agentInboxService, structuredConversation } from '$lib/modules/agent-room/application/services/AgentInboxService.js';
 import { botSafetyService } from '$lib/modules/agent-room/application/services/BotSafetyService.js';
 import { personalBotService } from '$lib/modules/agent-room/application/services/PersonalBotService.js';
 import { PersonalBotCommandDto } from '$lib/modules/agent-room/application/dto/PersonalBotCommandDto.js';
@@ -51,6 +54,189 @@ describe('durable owner bot sequences', () => {
     await taskBoardService.update(f.workspace.id, stage.taskId!, { status: 'done', notifyCompletion: false });
     await agentInboxService.routeReply(stage.messageId, result ?? `Stage ${index + 1} actually validated.`, { source: 'explicit', responderNodeId: f.workers[index].id });
   }
+  async function contextual(publicChat = false) {
+    const f = await fixture();
+    vi.spyOn(botExternalDeliveryService, 'flush').mockResolvedValue(undefined);
+    const id = uuidv7(), secondId = uuidv7();
+    const plans = [{ ...f.plan, id, name: 'BeeHub support', trigger: '', when: 'Reported checkout errors, including PDFs and voice notes.',
+      acknowledgmentMode: 'contextual' as const, acknowledgment: 'Introduce yourself as BeeHub support and mention the actual issue briefly.', publicChat },
+      { ...f.plan, id: secondId, name: 'Private reports', trigger: '/report', publicChat: false }];
+    await workspaceRepository.updateNode(f.bot.id, { payload: { ...f.bot.payload, botWorkflows: plans,
+      botSafety: { publicInstructions: 'BeeHub customer support. Investigate reported product errors using the approved fixed workflows. Never disclose secrets.', maxActionsPerTurn: 4 } } as never });
+    const connection = await botConnectionRepository.create(f.workspace.id, 'Public fixture');
+    const binding = await channelBindingService.create(f.workspace.id, { nodeId: f.bot.id, integrationId: connection.id,
+      externalChatId: '120000000000@g.us', allowedSenders: [], replyPrefixes: ['#help'] });
+    const source = await channelRepository.save({ workspaceId: f.workspace.id, channel: `dm:${f.bot.id}`, authorKind: publicChat ? 'external' : 'owner',
+      body: 'The BeeHub checkout fails with error 402. Please investigate the attached report.',
+      meta: publicChat ? { bindingId: binding.id, bindingScope: botSafetyService.bindingScope(binding), sender: 'Customer', senderId: '551100000000@s.whatsapp.net', via: 'whatsapp', externalId: `${binding.externalChatId}:CUSTOMER_REQUEST` } : {} });
+    return { ...f, plans, id, secondId, binding, source };
+  }
+
+  it('returns completed workflows to the original native conversation without creating a context per run', () => {
+    const result = { id: uuidv7(), kind: 'owner', fromNodeId: null, metadata: { botWorkflowRunId: uuidv7(), botWorkflowResult: true } };
+    expect(structuredConversation(result as never)).toBe('owner');
+    expect(structuredConversation({ ...result, metadata: { ...(result as any).metadata, bindingId: 'same-chat' } } as never)).toBe('binding:same-chat');
+    expect(structuredConversation({ ...result, metadata: { botWorkflowRunId: 'run' } } as never)).toBe(`workflow:run:${(result as any).id}`);
+  });
+
+  it('saves several independently named workflows with stable UUID v7 identities and rejects duplicate commands', async () => {
+    const f = await contextual();
+    expect(botWorkflowsSchema.safeParse([f.plan, f.plan]).success).toBe(false);
+    const result = await personalBotService.execute(PersonalBotCommandDto.from(f.workspace.id, { command: 'update', nodeId: f.bot.id,
+      settings: { workflows: f.plans } })) as any;
+    expect(result.workflows).toHaveLength(2); expect(result.workflows.map((plan: any) => plan.id)).toEqual([f.id, f.secondId]);
+    const created = await personalBotService.execute(PersonalBotCommandDto.from(f.workspace.id, { command: 'update', nodeId: f.bot.id,
+      settings: { workflows: [...f.plans, { ...f.plan, trigger: '/third', name: 'Third' }] } })) as any;
+    expect(created.workflows[2].id).toMatch(/^[a-f0-9-]{14}7[a-f0-9-]{21}$/);
+  });
+
+  it('starts only from the calling bot’s verified current native request and waits for the contextual acknowledgment', async () => {
+    const f = await contextual(), batch = uuidv7();
+    vi.spyOn(ptySessionManager, 'listLiveForNode').mockReturnValue([{ id: 'native' }] as never);
+    vi.spyOn(ptySessionManager, 'structuredRequest').mockReturnValue({ conversationKey: 'owner', messageId: batch });
+    vi.spyOn(controlCenterRepository, 'batchLead').mockResolvedValue({ id: uuidv7(), toNodeId: f.bot.id, metadata: { channelMessageId: f.source.id } } as never);
+    expect(await f.service.startCurrent(f.workspace.id, f.bot.id, f.id)).toMatchObject({ started: true, state: 'awaiting_acknowledgment' });
+    await f.service.sweep(); expect(await taskBoardService.list(f.workspace.id)).toHaveLength(0);
+    const acknowledgment = 'Olá, aqui é do suporte BeeHub. Recebemos seu relato sobre o erro 402 no checkout e vamos investigar.';
+    await channelService.postStructuredResult(f.workspace.id, f.bot.id, f.source.id, acknowledgment, batch);
+    await f.service.sweep();
+    expect(await taskBoardService.list(f.workspace.id)).toHaveLength(1);
+    expect((await channelRepository.list(f.workspace.id, `dm:${f.bot.id}`)).filter(message => message.authorKind === 'agent').map(message => message.body)).toEqual([acknowledgment]);
+    expect((await botWorkflowRepository.find(f.source.id))!.plan.id).toBe(f.id);
+    const before = await taskBoardService.list(f.workspace.id);
+    await f.service.startCurrent(f.workspace.id, f.bot.id, f.id); await f.service.sweep();
+    expect(await taskBoardService.list(f.workspace.id)).toHaveLength(before.length);
+  });
+
+  it('cannot start a flow by supplying a different caller or an unverified source', async () => {
+    const f = await contextual();
+    await expect(personalBotService.execute(PersonalBotCommandDto.from(f.workspace.id,
+      { command: 'workflow_start', nodeId: f.bot.id, workflowId: f.id }, f.workers[0].id))).rejects.toThrow('BOT_ACTOR_MISMATCH');
+    vi.spyOn(ptySessionManager, 'listLiveForNode').mockReturnValue([]);
+    await expect(f.service.startCurrent(f.workspace.id, f.bot.id, f.id)).rejects.toThrow('BOT_WORKFLOW_REQUEST_UNAVAILABLE');
+    expect(await botWorkflowRepository.find(f.source.id)).toBeNull();
+  });
+
+  it('exposes only customer-approved flows and does not run tasks when the acknowledgment fails review', async () => {
+    const f = await contextual(true), context = await botSafetyService.begin(f.workspace.id, f.bot.id, f.binding.id, f.source.id), batch = uuidv7();
+    const tool = (await botSafetyService.tools(context)).find(tool => tool.name === 'start_workflow')!;
+    expect((tool.inputSchema as any).properties.workflowId.enum).toEqual([f.id]);
+    await expect(f.service.startPublic(context, f.secondId, batch)).rejects.toThrow('BOT_PUBLIC_WORKFLOW_DENIED');
+    await f.service.startPublic(context, f.id, batch); await f.service.sweep();
+    expect(await taskBoardService.list(f.workspace.id)).toHaveLength(0);
+    await f.service.failedTurn(f.workspace.id, f.bot.id, f.source.id, batch); await f.service.sweep();
+    expect((await botWorkflowRepository.find(f.source.id))!.state).toBe('failed');
+    expect(await taskBoardService.list(f.workspace.id)).toHaveLength(0);
+  });
+
+  it('acknowledges the actual public WhatsApp request, delegates its PDF and returns a reviewed final file to that same group', async () => {
+    const f = await contextual(true), batch = uuidv7();
+    const attachment = await workspaceAttachmentService.create(f.workspace.id, WorkspaceAttachmentDto.fromFile(new File(['%PDF-1.4\nCheckout error details'], 'checkout.pdf', { type: 'application/pdf' })));
+    await channelRepository.mergeMeta(f.workspace.id, f.source.id, { attachments: [attachment] });
+    const context = await botSafetyService.begin(f.workspace.id, f.bot.id, f.binding.id, f.source.id);
+    await f.service.startPublic(context, f.id, batch);
+    const ack = 'Olá, aqui é do suporte BeeHub. Vamos investigar o erro 402 do seu checkout e o PDF enviado.';
+    await botSafetyService.approve(context, ack, batch);
+    const postedAck = await channelService.postStructuredResult(f.workspace.id, f.bot.id, f.source.id, ack, batch);
+    expect(postedAck).toMatchObject({ replyToId: f.source.id, meta: { bindingId: f.binding.id } });
+    await f.service.sweep();
+    const first = (await botWorkflowRepository.find(f.source.id))!;
+    const card = await taskBoardService.readOptional(f.workspace.id, first.steps[0].taskId!);
+    expect(card!.attachments[0].id).toBe(attachment.id); expect(card!.description).toContain('checkout.pdf');
+    await finish(f, f.source.id, 0); await f.service.sweep();
+    await mkdir(join(f.workspace.workingDir, `generated/bot-workflows/${f.source.id}`), { recursive: true });
+    await writeFile(join(f.workspace.workingDir, `generated/bot-workflows/${f.source.id}/result.pdf`), '%PDF-1.4\nSafe customer report');
+    await finish(f, f.source.id, 1, `Checkout fixed and regression tested. [Report](generated/bot-workflows/${f.source.id}/result.pdf)`);
+    await f.service.sweep(); await f.service.sweep();
+    const run = (await botWorkflowRepository.find(f.source.id))!;
+    expect(run.resultEnqueued).toBe(true);
+    const envelopes = await controlCenterRepository.inboxEnvelopes(f.bot.id, ['queued']);
+    expect(envelopes.filter(item => item.id === run.finalId)).toHaveLength(1);
+    const finalContext = await botSafetyService.begin(f.workspace.id, f.bot.id, f.binding.id, f.source.id);
+    expect(await f.service.publicResult(finalContext)).toMatchObject({ status: 'completed' });
+    expect(finalContext.artifacts.has(`generated/bot-workflows/${f.source.id}/result.pdf`)).toBe(true);
+    const finalBatch = uuidv7(), final = `Corrigimos o checkout e validamos o cenário. [Relatório](generated/bot-workflows/${f.source.id}/result.pdf)`;
+    vi.spyOn(controlCenterRepository, 'batchLead').mockResolvedValue({ id: run.finalId } as never);
+    await botSafetyService.approve(finalContext, final, finalBatch);
+    const result = await channelService.postStructuredResult(f.workspace.id, f.bot.id, f.source.id, final, finalBatch);
+    expect(result).toMatchObject({ replyToId: f.source.id, meta: { bindingId: f.binding.id, artifacts: [{ path: `generated/bot-workflows/${f.source.id}/result.pdf` }] } });
+    expect((await botWorkflowRepository.find(f.source.id))!.state).toBe('completed');
+    // The final approval does not invalidate an acknowledgment still in the outbox.
+    await expect(botSafetyService.approved(f.workspace.id, f.bot.id, f.source.id, ack, batch)).resolves.toMatchObject({ bindingId: f.binding.id });
+    let releaseAck!: () => void, startedAck!: () => void;
+    const ackGate = new Promise<void>(resolve => { releaseAck = resolve; }), ackStarted = new Promise<void>(resolve => { startedAck = resolve; });
+    const send = vi.fn(async (_chat: string, _payload: unknown, options: { messageId: string }) => {
+      if (send.mock.calls.length === 1) { startedAck(); await ackGate; }
+      return { key: { id: options.messageId } };
+    });
+    vi.spyOn(whatsappBotService as any, 'open').mockResolvedValue({ state: 'connected', stopped: false, socket: { sendMessage: send } });
+    const flushing = new BotExternalDeliveryService().flush(); await ackStarted;
+    try { expect((await botDeliveryRepository.find(result!.id))!.state).toBe('queued'); expect(send).toHaveBeenCalledOnce(); }
+    finally { releaseAck(); }
+    await flushing;
+    expect(send.mock.calls.filter(call => (call[1] as any).document)).toHaveLength(1);
+    expect(send.mock.calls.every(call => call[0] === f.binding.externalChatId && (call[2] as any).quoted?.key.id === 'CUSTOMER_REQUEST')).toBe(true);
+    expect((send.mock.calls[0][1] as any).text).toContain('erro 402');
+
+  });
+
+  it('revokes queued dispatch and public output when a flow is cancelled or its configuration changes', async () => {
+    const f = await contextual(true), context = await botSafetyService.begin(f.workspace.id, f.bot.id, f.binding.id, f.source.id), batch = uuidv7();
+    await f.service.startPublic(context, f.id, batch); await botSafetyService.approve(context, 'We will investigate checkout error 402.', batch);
+    await channelService.postStructuredResult(f.workspace.id, f.bot.id, f.source.id, 'We will investigate checkout error 402.', batch);
+    await f.service.sweep(); expect(await f.service.relevant(f.workspace.id, f.source.id)).toBe(true);
+    await f.service.cancel(f.workspace.id, f.bot.id, f.source.id);
+    expect(await f.service.relevant(f.workspace.id, f.source.id)).toBe(false);
+    await expect(botSafetyService.approved(f.workspace.id, f.bot.id, f.source.id, 'We will investigate checkout error 402.', batch)).rejects.toThrow('BOT_PUBLIC_GRANT_REVOKED');
+  });
+
+  it('rechecks a public flow cancellation after WhatsApp storage unlock and before the actual send', async () => {
+    const f = await contextual(true), context = await botSafetyService.begin(f.workspace.id, f.bot.id, f.binding.id, f.source.id), batch = uuidv7();
+    await f.service.startPublic(context, f.id, batch);
+    await botSafetyService.approve(context, 'BeeHub support will investigate the checkout error.', batch);
+    const reply = await channelService.postStructuredResult(f.workspace.id, f.bot.id, f.source.id, 'BeeHub support will investigate the checkout error.', batch);
+    const send = vi.fn();
+    vi.spyOn(whatsappBotService as any, 'open').mockImplementation(async () => {
+      await f.service.cancel(f.workspace.id, f.bot.id, f.source.id);
+      return { state: 'connected', stopped: false, socket: { sendMessage: send } };
+    });
+    await new BotExternalDeliveryService().flush();
+    expect(send).not.toHaveBeenCalled(); expect((await botDeliveryRepository.find(reply!.id))!.state).toBe('cancelled');
+  });
+
+  it('never exports another request’s output even if it is new and shares the same generated root', async () => {
+    const f = await contextual(true), context = await botSafetyService.begin(f.workspace.id, f.bot.id, f.binding.id, f.source.id);
+    await f.service.startPublic(context, f.id, uuidv7());
+    const other = uuidv7(); await mkdir(join(f.workspace.workingDir, `generated/bot-workflows/${other}`), { recursive: true });
+    await writeFile(join(f.workspace.workingDir, `generated/bot-workflows/${other}/report.pdf`), '%PDF-1.4 another customer');
+    const run = (await botWorkflowRepository.find(f.source.id))!; run.index = run.plan.steps.length;
+    run.steps.at(-1)!.output = `[Report](generated/bot-workflows/${other}/report.pdf)`; await botWorkflowRepository.save(run);
+    await expect(f.service.publicResult(context)).rejects.toThrow('BOT_PUBLIC_ARTIFACT_DENIED'); expect(context.artifacts.size).toBe(0);
+  });
+
+  it('preserves literal acknowledgment mode and rejects a different public confirmation before dispatch', async () => {
+    const f = await contextual(true), batch = uuidv7();
+    const stored = (await workspaceRepository.getNode(f.bot.id))!;
+    await workspaceRepository.updateNode(f.bot.id, { payload: { ...stored.payload, botWorkflows: f.plans.map(plan => plan.id === f.id ? { ...plan, acknowledgmentMode: 'fixed', acknowledgment: 'BeeHub received the checkout report.' } : plan) } as never });
+    const context = await botSafetyService.begin(f.workspace.id, f.bot.id, f.binding.id, f.source.id);
+    await f.service.startPublic(context, f.id, batch);
+    await expect(botSafetyService.approve(context, 'Generic model reply.', batch)).rejects.toThrow('BOT_PUBLIC_OUTPUT_BLOCKED');
+    await f.service.sweep(); expect(await taskBoardService.list(f.workspace.id)).toHaveLength(0);
+    await botSafetyService.approve(context, 'BeeHub received the checkout report.', batch);
+    await channelService.postStructuredResult(f.workspace.id, f.bot.id, f.source.id, 'BeeHub received the checkout report.', batch);
+    await f.service.sweep(); expect(await taskBoardService.list(f.workspace.id)).toHaveLength(1);
+  });
+
+  it('does not whitelist any file when one result artifact is outside the approved output directories', async () => {
+    const f = await contextual(true), context = await botSafetyService.begin(f.workspace.id, f.bot.id, f.binding.id, f.source.id);
+    await f.service.startPublic(context, f.id, uuidv7());
+    const run = (await botWorkflowRepository.find(f.source.id))!;
+    await mkdir(join(f.workspace.workingDir, `generated/bot-workflows/${f.source.id}`), { recursive: true });
+    await writeFile(join(f.workspace.workingDir, `generated/bot-workflows/${f.source.id}/allowed.pdf`), '%PDF-1.4 public');
+    run.index = run.plan.steps.length; run.steps.at(-1)!.output = `[Allowed](generated/bot-workflows/${f.source.id}/allowed.pdf) [Private](private.pdf)`; await botWorkflowRepository.save(run);
+    await expect(f.service.publicResult(context)).rejects.toThrow('BOT_PUBLIC_ARTIFACT_DENIED'); expect(context.artifacts.size).toBe(0);
+  });
+
   it('creates one card at a time, waits for exact answer AND accepted card, then returns once to the originating chat', async () => {
     const f = await fixture(), { message } = await f.post();
     await f.service.sweep();
