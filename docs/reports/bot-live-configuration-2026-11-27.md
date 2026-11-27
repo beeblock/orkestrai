@@ -29,3 +29,5 @@ The last explicitly edited private instruction or public personality determines 
 Private QA logs: `/private/tmp/orkestrai-bot-settings-20261127.noindex`.
 
 Final combined verification: 3,659 general tests passed, 49 post-review workflow/docs/tour checks passed, 18 production-browser checks passed and the final editor guard passed 4/4 additional focused browser cases. The final production build and native hosts passed. See `bot-contextual-workflows-2026-11-27.md` for scope and handoff evidence.
+
+Local handoff completed: ad-hoc ARM64 `0.56.0-beta.3` installed and Core healthy; existing bot settings/conversation identities preserved. Cleanup recovered 5.23 GiB and left 22.94 GiB free. The final handoff record is in the contextual-workflows report.
