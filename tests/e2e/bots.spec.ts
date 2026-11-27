@@ -107,12 +107,14 @@ test('create a native bot, collaborate in a group and keep the development conve
     await writeFile(join(root, 'report.pdf'), '%PDF-1.4 generated report');
     const executable = join(bin, 'codex');
     await writeFile(executable, `#!/usr/bin/env node
-      import readline from 'node:readline'; import {randomUUID} from 'node:crypto';
+      import readline from 'node:readline'; import {randomUUID} from 'node:crypto'; import {appendFileSync} from 'node:fs';
       if(process.argv.includes('--version')){console.log('codex-cli 0.169.0');process.exit(0);}
       const send=m=>process.stdout.write(JSON.stringify(m)+'\\n');
       for await(const line of readline.createInterface({input:process.stdin})){
-        const m=JSON.parse(line); if(!m.id)continue;
-        if(m.method==='initialize')send({id:m.id,result:{}});
+        const m=JSON.parse(line); if(!m.id)continue; appendFileSync(${JSON.stringify(join(root, 'native-calls.jsonl'))},JSON.stringify(m)+'\\n');
+        if(m.method==='config/read')send({id:m.id,result:{config:{model:'fixture-model',model_reasoning_effort:'medium'}}});
+        else if(m.method==='model/list')send({id:m.id,result:{data:[{id:'fixture-model',model:'fixture-model',isDefault:true,defaultReasoningEffort:'medium'}]}});
+        else if(m.method==='initialize')send({id:m.id,result:{}});
         else if(m.method==='thread/start'||m.method==='thread/resume')send({id:m.id,result:{thread:{id:m.params.threadId||randomUUID()}}});
         else if(m.method==='turn/start'){
           const turnId=randomUUID(),threadId=m.params.threadId;send({id:m.id,result:{turn:{id:turnId}}});
@@ -155,6 +157,28 @@ test('create a native bot, collaborate in a group and keep the development conve
     const afterRename = (await (await request.get(`${base}/nodes`)).json()).data.find((item: any) => item.id === bot.id);
     expect(afterRename.payload).toEqual(beforeRename.payload);
     await expect(directChat).toContainText('BOT_UI_GROUP_OK');
+    // Save fresh instructions into a live bot, then prove the next native RPC
+    // sees them and resumes the same thread instead of a fresh conversation.
+    for (const identity of ['Galinha Pintadinha', 'Cactus']) {
+      await page.getByRole('button', { name: labels['bots.edit'], exact: true }).click();
+      await editor.locator('textarea[name=instructions]').fill(`Current identity: ${identity}`);
+      await editor.getByRole('button', { name: labels['bots.runtime_controls'], exact: true }).click();
+      await expect(page.getByRole('dialog').last()).toContainText(labels['agent_runtime.title']);
+      await page.keyboard.press('Escape');
+      await expect(editor.locator('textarea[name=instructions]')).toHaveValue(`Current identity: ${identity}`);
+      await editor.getByRole('button', { name: labels['bots.save'], exact: true }).click();
+      await expect(editor).not.toBeVisible();
+      const beforeCount = (await readFile(join(root, 'native-calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line)).filter(m => m.method === 'turn/start').length;
+      await directChat.getByRole('textbox').fill(`Identity check ${identity}`);
+      await directChat.getByRole('button', { name: labels['composer.send'], exact: true }).click();
+      await expect.poll(async () => (await readFile(join(root, 'native-calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line)).filter(m => m.method === 'turn/start').length).toBe(beforeCount + 1);
+      await expect(botRow).toContainText(labels['control_center.state_idle']);
+      const calls = (await readFile(join(root, 'native-calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+      const resumed = calls.filter(m => m.method === 'thread/resume').at(-1);
+      expect(resumed.params.baseInstructions).toContain(`Current identity: ${identity}`);
+      expect(resumed.params.threadId).toBe(calls.find(m => m.method === 'turn/start').params.threadId);
+      expect((await (await request.get(`${base}/nodes`)).json()).data.find((item: any) => item.id === bot.id).payload.sessionId).toBe(beforeRename.payload.sessionId);
+    }
     const peerResponse = await request.post(`${base}/bots`, { data: { command: 'create', settings: { title: 'Report reviewer', provider: 'codex', instructions: 'Review reports', transport: 'structured' } } });
     expect(peerResponse.ok(), await peerResponse.text()).toBe(true);
     await expect(page.locator('.bot-row').filter({ hasText: 'Report reviewer' })).toBeVisible();

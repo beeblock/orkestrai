@@ -682,6 +682,11 @@ export type TerminalNodePayload = {
   /** Personal bots are presented in their own mode, independently of Chat. */
   personalBot?: boolean;
   botInstructions?: string;
+  /** Last explicitly edited voice source; private rules never become public. */
+  botVoiceSource?: 'private' | 'public';
+  /** Consume explicit editor selections before consulting older terminal metadata. */
+  botLaunchSelectionOverride?: boolean;
+  botProviderSessions?: Record<string, { agentSessionId?: string; structuredConversations: Record<string, string> }>;
   botWorkflow?: import('../contracts/schemas/bot-workflow.schema.js').BotWorkflow | null;
   botSafetyRevision?: number;
   botSafety?: import('../contracts/schemas/bot-safety.schema.js').BotSafetySettings;

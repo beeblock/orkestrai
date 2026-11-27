@@ -104,17 +104,38 @@ export class CodexStructuredDriver implements StructuredAgentDriver {
     this.failure?.(error);
   }
 
+  private async selection() {
+    let model = this.options.model;
+    let effort = this.options.effort;
+    if (!this.options.personalBot || model && effort) return { model, effort };
+    // Null RPC overrides inherit the resumed thread's old settings. Resolve
+    // "Default" against this process's actual provider configuration/catalog.
+    const config = object((await this.request('config/read', { includeLayers: false })).config);
+    if (!model && typeof config.model === 'string') model = config.model;
+    if (!effort && typeof config.model_reasoning_effort === 'string') effort = config.model_reasoning_effort;
+    if (!model || !effort) {
+      const result = await this.request('model/list', { includeHidden: true, limit: 100 });
+      const models = Array.isArray(result.data) ? result.data.map(object) : [];
+      const selected = models.find(item => model ? item.model === model || item.id === model : item.isDefault === true);
+      if (!model && typeof selected?.model === 'string') model = selected.model;
+      if (!effort && typeof selected?.defaultReasoningEffort === 'string') effort = selected.defaultReasoningEffort;
+    }
+    if (!model || model.length > 160 || !effort || effort.length > 24) throw new Error('BOT_PROVIDER_DEFAULT_UNAVAILABLE');
+    return { model, effort };
+  }
+
   async run(turn: StructuredTurn): Promise<string> {
     await this.start();
     if (turn.signal.aborted) throw new Error('STRUCTURED_TURN_CANCELLED');
+    const { model, effort } = await this.selection();
     let sessionId = this.options.session(turn.conversationKey);
     const configuration = { cwd: this.options.cwd, approvalPolicy: 'never', sandbox: this.options.publicWorker ? 'read-only' : 'danger-full-access',
       // Private bots already carry the complete policy/persona in their base
       // instructions. Do not send the same rules and knowledge twice.
-      developerInstructions: this.options.personalBot && !this.options.publicWorker ? '' : this.options.instructions, ...(this.options.model ? { model: this.options.model } : {}),
+      developerInstructions: this.options.personalBot && !this.options.publicWorker ? '' : this.options.instructions, ...(model ? { model } : {}),
       ...(this.options.personalBot || this.options.publicWorker ? { baseInstructions: this.options.instructions } : {}),
       ...(this.options.publicWorker ? { ephemeral: true } : {}),
-      ...(this.options.effort ? { config: { model_reasoning_effort: this.options.effort } } : {}) };
+      ...(effort ? { config: { model_reasoning_effort: effort } } : {}) };
     if (!sessionId || !this.loaded.has(sessionId)) {
       const result = await this.request(sessionId ? 'thread/resume' : 'thread/start',
         { ...configuration, ...(sessionId ? { threadId: sessionId } : {}) });
@@ -180,8 +201,8 @@ export class CodexStructuredDriver implements StructuredAgentDriver {
     turn.signal.addEventListener('abort', cancel, { once: true });
     try {
       const result = await this.request('turn/start', { threadId, input: [{ type: 'text', text: turn.prompt }],
-        ...(this.options.model ? { model: this.options.model } : {}),
-        ...(this.options.effort ? { effort: this.options.effort } : {}) });
+        ...(model ? { model } : {}),
+        ...(effort ? { effort } : {}) });
       const nativeTurn = object(result.turn);
       if (typeof nativeTurn.id !== 'string') throw new Error('CODEX_TURN_INVALID');
       turnId = nativeTurn.id;

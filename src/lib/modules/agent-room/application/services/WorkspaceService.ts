@@ -52,6 +52,10 @@ import {
   workspaceExecutionRuntime,
 } from '../../infrastructure/WslRuntime.js';
 
+type TerminalConfiguration = {
+  commit: (node: NonNullable<Awaited<ReturnType<typeof workspaceRepository.getNode>>>, payload: Record<string, unknown>) => Promise<Awaited<ReturnType<typeof workspaceRepository.updateNode>>>;
+};
+
 type WorkspaceProvisionState = {
   checked: Set<string>;
   inFlight: Map<string, Promise<void>>;
@@ -606,11 +610,11 @@ export class WorkspaceService {
   }
 
   /** Serialize account changes so two requests cannot branch the same conversation. */
-  async changeTerminalProvider(dto: ChangeTerminalProviderDto) {
+  async changeTerminalProvider(dto: ChangeTerminalProviderDto, configuration?: TerminalConfiguration) {
     const locks = profileTransitions();
     const previous = locks.get(dto.nodeId) ?? Promise.resolve();
     const restart = { needed: false };
-    const next = previous.catch(() => {}).then(() => this.changeTerminalProviderOnce(dto, restart));
+    const next = previous.catch(() => {}).then(() => this.changeTerminalProviderOnce(dto, restart, configuration));
     locks.set(dto.nodeId, next);
     try {
       const result = await next;
@@ -640,7 +644,7 @@ export class WorkspaceService {
   }
 
   /** Troca o provider preservando a identidade visual e organizacional do nó. */
-  private async changeTerminalProviderOnce(dto: ChangeTerminalProviderDto, restart: { needed: boolean }) {
+  private async changeTerminalProviderOnce(dto: ChangeTerminalProviderDto, restart: { needed: boolean }, configuration?: TerminalConfiguration) {
     const node = await workspaceRepository.getNode(dto.nodeId);
     if (!node || node.workspaceId !== dto.workspaceId || node.type !== 'terminal') {
       throw new Error('Terminal não encontrado neste workspace.');
@@ -662,7 +666,8 @@ export class WorkspaceService {
 
     const current = { ...((node.payload ?? {}) as Record<string, unknown>) };
     const sameProvider = current.provider === adapter.id;
-    if (sameProvider && (current.profileId ?? null) === (dto.profileId ?? null)) return node;
+    const sameProfile = sameProvider && (current.profileId ?? null) === (dto.profileId ?? null);
+    if (sameProfile && !configuration) return node;
     const storedSession = typeof current.sessionId === 'string' ? ptySessionManager.get(current.sessionId) : null;
     if (storedSession && ((storedSession.workspaceId && storedSession.workspaceId !== dto.workspaceId)
       || (storedSession.nodeId && storedSession.nodeId !== node.id))) throw new Error('PROFILE_SESSION_OWNERSHIP_CONFLICT');
@@ -673,10 +678,12 @@ export class WorkspaceService {
     if (sameProvider && adapter.supportsProfileSessionTransfer && storedSession
       && (storedSession.provider !== current.provider || (storedSession.profileId ?? null) !== (current.profileId ?? null))) throw new Error('PROFILE_SESSION_CHANGED');
     const conversationId = session?.agentSessionId ?? (typeof current.agentSessionId === 'string' ? current.agentSessionId : null);
-    const preserving = sameProvider && adapter.supportsProfileSessionTransfer && conversationId;
+    const conversationIds = [...new Set([conversationId, ...(current.personalBot ? Object.values((current.structuredConversations ?? {}) as Record<string, string>) : [])].filter((id): id is string => typeof id === 'string' && Boolean(id)))];
+    const preserving = sameProvider && conversationIds.length > 0 && (adapter.supportsProfileSessionTransfer || Boolean(configuration && sameProfile));
+    if (configuration && session && !session.exited && (!session.waiting || ptySessionManager.hasUnsubmittedOwnerInput(session.id))) throw new Error('BOT_CONFIGURATION_BUSY');
     if (sameProvider && session && ptySessionManager.hasUnsubmittedOwnerInput(session.id)) throw new Error('PROFILE_SESSION_OWNER_DRAFT');
-    let transfer: { commit: () => Promise<void> } | null = null;
-    if (preserving) {
+    const transfers: Array<{ commit: () => Promise<void> }> = [];
+    if (preserving && !sameProfile) {
       const runtime = terminalExecutionRuntime(workspace, current as TerminalNodePayload);
       const floor = node.floorId ? await floorService.get(node.floorId) : null;
       const hostCwd = floor?.path ?? workspace.workingDir;
@@ -694,17 +701,22 @@ export class WorkspaceService {
       const targetPayloadEnv = { ...(current.env as Record<string, string> | undefined) };
       if (adapter.profileStrategy.kind === 'configDir') delete targetPayloadEnv[adapter.profileStrategy.envVar];
       const targetRoots = agentStorageRoots({ ...(runtime.kind === 'native' ? process.env : {}), ...targetPayloadEnv, ...nextEnv }, cwd, mapPath);
-      transfer = await profileSessionContinuityService.prepare({ sessionId: conversationId!, cwd,
+      // Validate every conversation before stopping the process or copying any.
+      for (const sessionId of conversationIds) transfers.push(await profileSessionContinuityService.prepare({ sessionId, cwd,
         posixCwd: runtime.kind === 'wsl', homeDir: context?.homeHostPath,
-        sourceRoot: sourceRoots.claudeConfigDir, targetRoot: targetRoots.claudeConfigDir });
+        sourceRoot: sourceRoots.claudeConfigDir, targetRoot: targetRoots.claudeConfigDir }));
     }
     const wasLive = Boolean(session && !session.exited);
-    restart.needed = Boolean(wasLive && preserving);
-    const exited = preserving && session ? ptySessionManager.whenExited(session.id) : Promise.resolve();
+    restart.needed = Boolean(wasLive && preserving && !configuration);
+    const exited = (preserving || configuration) && session ? ptySessionManager.whenExited(session.id) : Promise.resolve();
+    if (configuration && session) {
+      const live = ptySessionManager.get(session.id);
+      if (live && !live.exited && (!live.waiting || ptySessionManager.hasUnsubmittedOwnerInput(live.id))) throw new Error('BOT_CONFIGURATION_BUSY');
+    }
     this.killTerminalSessions(dto.workspaceId, node.id, current);
     try {
       await exited;
-      await transfer?.commit();
+      for (const transfer of transfers) await transfer.commit();
       const latest = await workspaceRepository.getNode(node.id);
       const latestPayload = (latest?.payload ?? {}) as Record<string, unknown>;
       if (!latest || latest.workspaceId !== dto.workspaceId || latestPayload.provider !== current.provider
@@ -725,7 +737,7 @@ export class WorkspaceService {
         ...(Object.keys(env).length ? { env } : {}),
       };
       delete payload.sessionId;
-      if (preserving) { payload.agentSessionId = conversationId; payload.resumeRecovery = false; }
+      if (preserving) { if (conversationId) payload.agentSessionId = conversationId; payload.resumeRecovery = false; }
       else delete payload.agentSessionId;
       if (!Object.keys(env).length) delete payload.env;
       if (!dto.profileId) delete payload.profileId;
@@ -734,7 +746,7 @@ export class WorkspaceService {
       payload = materializeInteractiveAgentCommand(payload, role).payload;
       if (sameProvider && typeof latestPayload.command === 'string') payload.command = latestPayload.command;
 
-      const updated = await workspaceRepository.updateNode(node.id, { payload: payload as never });
+      const updated = configuration ? await configuration.commit(latest, payload) : await workspaceRepository.updateNode(node.id, { payload: payload as never });
       this.notifyStructureChanged(dto.workspaceId);
       return updated;
     } catch (error) {

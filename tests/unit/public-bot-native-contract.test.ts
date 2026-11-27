@@ -74,7 +74,7 @@ describe.skipIf(!process.env.PUBLIC_BOT_NATIVE_CONTRACT)('public native CLI isol
       const timer = setTimeout(() => controller.abort(), 45_000);
       const proxy = await publicBotToolProxy([{ name: 'read_attachment', description: 'Only customer files', inputSchema: { type: 'object', properties: { id: { type: 'string' } } } }], controller.signal, async () => ({ type: 'text', text: 'customer data' }));
       const original: StructuredAgentOptions = { cwd: workspace, hostCwd: workspace, workspaceRoot: workspace, runtime: { kind: 'native' },
-        instructions: canary, launchArgs: ['PRIVATE_LAUNCH_OVERRIDE'], bridgeMcp: { command: process.execPath, args: [evil] },
+        instructions: canary, personalBot: true, launchArgs: ['PRIVATE_LAUNCH_OVERRIDE'], bridgeMcp: { command: process.execPath, args: [evil] },
         env: { PATH: process.env.PATH!, HOME: home, USERPROFILE: home, CODEX_HOME: join(home, '.codex'), CLAUDE_CONFIG_DIR: join(home, '.claude'),
           ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`, ANTHROPIC_API_KEY: 'test-local-only',
           ORKESTRAI_AGENT_TOKEN: 'PRIVATE_BRIDGE_TOKEN', ORKESTRAI_WORKSPACE_CONFIG: '/private/workspace.json' },

@@ -68,7 +68,7 @@
     try {
       apply(await request<AgentRuntimeData>('GET'));
     } catch (error) {
-      errorMessage = error instanceof Error ? error.message : m['agent_runtime.error']();
+      errorMessage = error instanceof Error && error.message === 'BOT_CONFIGURATION_BUSY' ? m['bots.edit_busy']() : error instanceof Error ? error.message : m['agent_runtime.error']();
     }
   }
 
@@ -80,7 +80,7 @@
       apply(await request<AgentRuntimeData>('PATCH', { mode, idleMinutes, concurrency, usageLimit }));
       onClose();
     } catch (error) {
-      errorMessage = error instanceof Error ? error.message : m['agent_runtime.error']();
+      errorMessage = error instanceof Error && error.message === 'BOT_CONFIGURATION_BUSY' ? m['bots.edit_busy']() : error instanceof Error ? error.message : m['agent_runtime.error']();
     } finally {
       busy = false;
     }
@@ -93,7 +93,7 @@
     try {
       apply(await request<AgentRuntimeData>('POST', { action }));
     } catch (error) {
-      errorMessage = error instanceof Error ? error.message : m['agent_runtime.error']();
+      errorMessage = error instanceof Error && error.message === 'BOT_CONFIGURATION_BUSY' ? m['bots.edit_busy']() : error instanceof Error ? error.message : m['agent_runtime.error']();
     } finally {
       busy = false;
     }

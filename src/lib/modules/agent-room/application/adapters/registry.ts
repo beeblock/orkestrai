@@ -1,3 +1,4 @@
+import { botOwnerInstructions } from '../../domain/bot-conversation-instructions.js';
 import type { AgentAdapter, AgentRoleLaunchContext } from './types.js';
 import { sharedAdapter } from './SharedAdapter.js';
 import { claudeAdapter } from './ClaudeAdapter.js';
@@ -55,7 +56,9 @@ export function materializeInteractiveAgentCommand(
   role: AgentRoleLaunchContext | null = null,
 ): { payload: Record<string, unknown>; changed: boolean } {
   if (!role && payload.personalBot === true && typeof payload.botInstructions === 'string') {
-    role = { name: 'Personal bot', prompt: payload.botInstructions, instructionFile: '' };
+    const safety = payload.botSafety as { publicInstructions?: string; publicKnowledge?: string } | undefined;
+    role = { name: 'Personal bot', prompt: botOwnerInstructions(payload.botInstructions, safety?.publicInstructions ?? '', safety?.publicKnowledge ?? '',
+      'Use native Orkestrai tools and respect explicit workspace restrictions. Apply the current configuration rather than older conversation identities.', payload.botVoiceSource === 'public' ? 'public' : 'private'), instructionFile: '' };
   }
   const provider = typeof payload.provider === 'string' ? payload.provider : null;
   if (!provider || !hasAgentAdapter(provider)) return { payload, changed: false };

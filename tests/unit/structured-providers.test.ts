@@ -71,29 +71,74 @@ describe('structured provider transports', () => {
     const { options, sessions } = setup();
     options.personalBot = personalBot;
     options.bridgeMcp.env = { ORKESTRAI_AGENT_TOKEN: 'PRIVATE_MCP_SENTINEL', ELECTRON_RUN_AS_NODE: '1' };
-    const close = vi.fn();
-    const query = vi.fn(() => Object.assign((async function* () {
+    const close = vi.fn(), applyFlagSettings = vi.fn(async () => {});
+    const prompts: string[] = [];
+    const query = vi.fn((input: any) => Object.assign((async function* () {
+      if (typeof input.prompt === 'string') prompts.push(input.prompt);
+      else for await (const message of input.prompt) prompts.push(message.message.content);
       yield { type: 'system', subtype: 'init', session_id: 'claude-session' };
       yield { type: 'assistant', session_id: 'claude-session', message: { content: [{ type: 'text', text: 'answer' }] } };
       yield { type: 'result', subtype: 'success', session_id: 'claude-session', is_error: false, result: 'final answer' };
-    })(), { close }));
+    })(), { close, applyFlagSettings }));
     const driver = new ClaudeStructuredDriver(options, query as any);
     const accepted = vi.fn();
     const run = () => driver.run({ prompt: 'exact prompt', conversationKey: 'owner', messageId: 'message', signal: new AbortController().signal, accepted, output: vi.fn() });
     await expect(run()).resolves.toBe('final answer');
     expect(sessions.get('owner')).toBe('claude-session');
     await run();
-    expect((query.mock.calls as unknown as Array<[unknown]>)[1][0]).toMatchObject({ prompt: 'exact prompt', options: {
+    expect(prompts).toEqual(['exact prompt', 'exact prompt']);
+    expect((query.mock.calls as unknown as Array<[unknown]>)[1][0]).toMatchObject({ options: {
       resume: 'claude-session', env: options.env, settingSources: ['user', 'project', 'local'],
       mcpServers: { orkestrai: { command: '/app/runtime', args: ['/app/cli', 'mcp'] } },
     } });
     expect(accepted).toHaveBeenCalledTimes(2);
     expect(close).toHaveBeenCalledTimes(2);
     const sdkOptions = (query.mock.calls as unknown as Array<[any]>)[0][0].options;
-    expect(sdkOptions.systemPrompt).toEqual(personalBot ? options.instructions : { type: 'preset', preset: 'claude_code', append: options.instructions });
+    expect(sdkOptions.systemPrompt).toEqual(personalBot ? { type: 'custom', prompt: options.instructions, snapshot: false } : { type: 'preset', preset: 'claude_code', append: options.instructions });
     expect(sdkOptions.mcpServersDelivery).toBe('argv');
+    expect(applyFlagSettings.mock.calls).toEqual(personalBot ? [[{ model: options.model, effortLevel: options.effort }], [{ model: options.model, effortLevel: options.effort }]] : []);
     expect(JSON.stringify(sdkOptions.mcpServers)).not.toContain(options.bridgeMcp.env.ORKESTRAI_AGENT_TOKEN);
     expect(sdkOptions.mcpServers.orkestrai.env ?? {}).not.toHaveProperty('ORKESTRAI_AGENT_TOKEN');
+  });
+
+  it.each(['config', 'catalog'] as const)('resets resumed Codex model and effort to actual %s defaults instead of inheriting old thread settings', async source => {
+    const { options, sessions } = setup(); options.personalBot = true; options.model = null; options.effort = null;
+    sessions.set('owner', 'saved-thread');
+    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null });
+    const requests: any[] = [];
+    const send = (frame: unknown) => child.stdout.write(JSON.stringify(frame) + '\n');
+    child.stdin.on('data', chunk => {
+      const m = JSON.parse(chunk.toString()); requests.push(m);
+      if (!m.id) return;
+      if (m.method === 'initialize') send({ id: m.id, result: {} });
+      if (m.method === 'config/read') send({ id: m.id, result: { config: source === 'config' ? { model: 'profile-default', model_reasoning_effort: 'medium' } : {} } });
+      if (m.method === 'model/list') send({ id: m.id, result: { data: [{ id: 'default-id', model: 'catalog-default', isDefault: true, defaultReasoningEffort: 'low' }] } });
+      if (m.method === 'thread/resume') send({ id: m.id, result: { thread: { id: m.params.threadId } } });
+      if (m.method === 'turn/start') {
+        send({ id: m.id, result: { turn: { id: 'turn' } } });
+        send({ method: 'turn/completed', params: { threadId: 'saved-thread', turn: { id: 'turn', status: 'completed' } } });
+      }
+    });
+    const driver = new CodexStructuredDriver(options, () => child as never);
+    await driver.run({ prompt: 'new request', conversationKey: 'owner', messageId: 'message', signal: new AbortController().signal, accepted: vi.fn(), output: vi.fn() });
+    const model = source === 'config' ? 'profile-default' : 'catalog-default', effort = source === 'config' ? 'medium' : 'low';
+    expect(requests.find(m => m.method === 'thread/resume').params).toMatchObject({ threadId: 'saved-thread', model, config: { model_reasoning_effort: effort } });
+    expect(requests.find(m => m.method === 'turn/start').params).toMatchObject({ model, effort });
+    child.exitCode = 0 as never; child.emit('exit', 0); await driver.close();
+  });
+
+  it('clears old Claude model and effort before releasing the resumed bot prompt', async () => {
+    const { options, sessions } = setup(); options.personalBot = true; options.model = null; options.effort = null;
+    sessions.set('owner', 'saved-session');
+    const events: unknown[] = [];
+    const query = vi.fn((input: any) => Object.assign((async function* () {
+      for await (const prompt of input.prompt) events.push(prompt.message.content);
+      yield { type: 'result', subtype: 'success', session_id: 'saved-session', result: 'new answer' };
+    })(), { close: vi.fn(), applyFlagSettings: async (settings: unknown) => { events.push(settings); } }));
+    const driver = new ClaudeStructuredDriver(options, query as never);
+    await expect(driver.run({ prompt: 'next request', conversationKey: 'owner', messageId: 'id', signal: new AbortController().signal, accepted: vi.fn(), output: vi.fn() })).resolves.toBe('new answer');
+    expect(events).toEqual([{ model: null, effortLevel: null }, 'next request']);
+    expect(query.mock.calls[0][0].options.resume).toBe('saved-session'); await driver.close();
   });
 
   it('observes Codex exit after an output failure before releasing the native writer', async () => {

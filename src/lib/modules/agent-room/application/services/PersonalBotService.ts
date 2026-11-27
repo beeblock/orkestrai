@@ -1,7 +1,7 @@
 import { agentRuntimeService } from './AgentRuntimeService.js';
 import { Connection } from '@beeblock/svelar/database';
 import type { PersonalBotCommandDto } from '../dto/PersonalBotCommandDto.js';
-import { CreateCanvasNodeDto } from '../dto/WorkspaceDtos.js';
+import { ChangeTerminalProviderDto, CreateCanvasNodeDto } from '../dto/WorkspaceDtos.js';
 import type { PersonalBotSettings, PersonalBotSummary, BotGroupSettings } from '../../contracts/schemas/personal-bot.schema.js';
 import { personalBotGroupRepository } from '../../infrastructure/repositories/PersonalBotGroupRepository.js';
 import { workspaceRepository } from '../../infrastructure/repositories/WorkspaceRepository.js';
@@ -31,6 +31,13 @@ function summary(node: { id: string; title: string | null; payload: unknown }): 
 export function botGroupChannel(id: string): string { return `botgroup:${id}`; }
 
 export class PersonalBotService {
+  private readonly configurationWrites = new Map<string, Promise<unknown>>();
+  private async configure<T>(id: string, run: () => Promise<T>): Promise<T> {
+    const previous = this.configurationWrites.get(id) ?? Promise.resolve();
+    const next = previous.catch(() => undefined).then(run);
+    this.configurationWrites.set(id, next);
+    try { return await next; } finally { if (this.configurationWrites.get(id) === next) this.configurationWrites.delete(id); }
+  }
   async list(workspaceId: string) {
     const [nodes, groups] = await Promise.all([workspaceRepository.listTerminalNodes(workspaceId), personalBotGroupRepository.list(workspaceId)]);
     const bots = nodes.filter(node => node.type === 'terminal' && (node.payload as TerminalNodePayload).personalBot).map(summary);
@@ -128,44 +135,71 @@ export class PersonalBotService {
           payload: { ...payload, botWorkflow } as never, width: 560, height: 360 }));
         return summary(node);
       }
-      case 'update': {
+      case 'update': return this.configure(input.nodeId, async () => {
         const node = await this.requireBot(workspaceId, input.nodeId);
         const old = node.payload as TerminalNodePayload;
         const current = summary(node);
+        const settings = { title: current.title, instructions: current.instructions, provider: current.provider,
+          model: current.model, effort: current.effort, profileId: current.profileId, transport: current.transport, ...input.settings };
         const { botWorkflowService } = await import('./BotWorkflowService.js');
         const { botWorkflowRepository } = await import('../../infrastructure/repositories/BotWorkflowRepository.js');
         const botWorkflow = input.settings.workflow === undefined ? old.botWorkflow ?? null : await botWorkflowService.validate(workspaceId, node.id, input.settings.workflow);
         if (JSON.stringify(botWorkflow) !== JSON.stringify(old.botWorkflow ?? null) && await botWorkflowRepository.active(workspaceId, node.id)) throw new Error('BOT_WORKFLOW_ACTIVE');
-        // A display-name edit never changes a running provider's configuration
-        // or conversation. Update only the title, preserving concurrent runtime
-        // changes and receipt/session state rather than rewriting the payload.
-        const sameExecution = (['provider', 'model', 'effort', 'profileId', 'instructions', 'transport'] as const)
-          .every(key => current[key] === input.settings[key]);
-        if (sameExecution) {
-          const updated = await Connection.transaction(async () => {
-            const fresh = await this.requireBot(workspaceId, node.id);
-            const freshPlan = (fresh.payload as TerminalNodePayload).botWorkflow ?? null;
-            const changedPlan = JSON.stringify(botWorkflow) !== JSON.stringify(freshPlan);
-            if (changedPlan && await botWorkflowRepository.active(workspaceId, node.id)) throw new Error('BOT_WORKFLOW_ACTIVE');
-            return workspaceRepository.updateNode(fresh.id, { title: input.settings.title, ...(changedPlan ? { payload: { ...fresh.payload, botWorkflow } as never } : {}) });
-          });
-          if (!updated) throw new Error('PERSONAL_BOT_NOT_FOUND');
-          this.changed(workspaceId);
-          return summary(updated);
-        }
-        if (ptySessionManager.listLiveForNode(workspaceId, node.id).length) throw new Error('AGENT_TRANSPORT_REQUIRES_SLEEP');
-        await ptySessionManager.waitForStructuredShutdown(workspaceId, node.id);
-        const payload = await this.command(input.settings);
-        if (old.provider !== input.settings.provider || (old.profileId ?? null) !== input.settings.profileId) {
-          if (old.agentSessionId || Object.keys(old.structuredConversations ?? {}).length) throw new Error('BOT_ACCOUNT_CHANGE_USE_PROFILE_SWITCH');
-        }
-        const updated = await Connection.transaction(async () => {
+        const unchanged = (['provider', 'model', 'effort', 'profileId', 'instructions', 'transport'] as const)
+          .every(key => current[key] === settings[key]);
+        const hot = current.transport === 'structured' && settings.transport === 'structured'
+          && current.provider === settings.provider && current.profileId === settings.profileId;
+        const command = unchanged ? null : await this.command(settings);
+        const commit = async (base?: Record<string, unknown>) => Connection.transaction(async () => {
           const fresh = await this.requireBot(workspaceId, node.id);
-          return workspaceRepository.updateNode(node.id, { title: input.settings.title, payload: { ...(fresh.payload as TerminalNodePayload), ...payload, botWorkflow } as never });
+          const stored = fresh.payload as TerminalNodePayload;
+          const changedPlan = input.settings.workflow !== undefined && JSON.stringify(botWorkflow) !== JSON.stringify(stored.botWorkflow ?? null);
+          if (changedPlan && await botWorkflowRepository.active(workspaceId, node.id)) throw new Error('BOT_WORKFLOW_ACTIVE');
+          if (!base && (stored.provider !== old.provider || (stored.profileId ?? null) !== (old.profileId ?? null)
+            || (stored.agentTransport ?? 'terminal') !== current.transport)) throw new Error('BOT_CONFIGURATION_CHANGED');
+          const payload: Record<string, unknown> = { ...stored, ...(command ?? {}),
+            ...(changedPlan ? { botWorkflow } : {}),
+            ...(input.settings.instructions !== undefined && settings.instructions !== stored.botInstructions ? { botVoiceSource: 'private' } : {}), ...(!unchanged ? { botLaunchSelectionOverride: true } : {}) };
+          if (base) {
+            for (const key of ['env', 'agentSessionId', 'sessionId', 'resumeRecovery']) {
+              if (Object.hasOwn(base, key)) payload[key] = base[key]; else delete payload[key];
+            }
+          }
+          if (base && old.provider !== settings.provider) {
+            // Provider-native thread IDs cannot be resumed by a different provider.
+            // Keep each provider's sessions for switching back; app history stays intact.
+            const histories = { ...stored.botProviderSessions, [old.provider!]: {
+              agentSessionId: stored.agentSessionId, structuredConversations: stored.structuredConversations ?? {},
+            } };
+            const restored = histories[settings.provider];
+            payload.botProviderSessions = histories;
+            payload.structuredConversations = restored?.structuredConversations ?? {};
+            if (restored?.agentSessionId) payload.agentSessionId = restored.agentSessionId; else delete payload.agentSessionId;
+          }
+          return workspaceRepository.updateNode(fresh.id, { ...(input.settings.title !== undefined ? { title: settings.title } : {}),
+            ...(!unchanged || changedPlan ? { payload: payload as never } : {}) });
         });
-        this.changed(workspaceId);
-        return summary(updated!);
-      }
+        let updated;
+        if (unchanged || hot) updated = await commit();
+        else {
+          const sessions = ptySessionManager.listLiveForNode(workspaceId, node.id);
+          if (sessions.some(session => !session.waiting || ptySessionManager.hasUnsubmittedOwnerInput(session.id))) throw new Error('BOT_CONFIGURATION_BUSY');
+          const identityChanged = old.provider !== settings.provider || (old.profileId ?? null) !== settings.profileId;
+          if (old.provider === settings.provider && (old.profileId ?? null) !== settings.profileId
+            && !getAgentAdapter(settings.provider).supportsProfileSessionTransfer && (old.agentSessionId || Object.keys(old.structuredConversations ?? {}).length)) throw new Error('BOT_ACCOUNT_CHANGE_USE_PROFILE_SWITCH');
+          if (sessions.length || identityChanged) {
+            updated = await workspaceService.changeTerminalProvider(new ChangeTerminalProviderDto(workspaceId, node.id, settings.provider, settings.profileId),
+              { commit: async (_fresh, next) => commit(next) });
+            if (sessions.length) await agentRuntimeService.wake(workspaceId, node.id);
+          } else {
+            await ptySessionManager.waitForStructuredShutdown(workspaceId, node.id);
+            updated = await commit();
+          }
+        }
+        if (!updated) throw new Error('PERSONAL_BOT_NOT_FOUND');
+        this.changed(workspaceId); agentInboxService.kick(workspaceId, node.id);
+        return summary(await this.requireBot(workspaceId, node.id));
+      });
       case 'remove': {
         const node = await this.requireBot(workspaceId, input.nodeId);
         await workspaceService.deleteNode(workspaceId, node.id);
@@ -187,18 +221,33 @@ export class PersonalBotService {
       case 'safety_options':
         await this.requireBot(workspaceId, input.nodeId);
         return botSafetyService.options(workspaceId);
-      case 'safety_update': {
-        await this.requireBot(workspaceId, input.nodeId);
-        const node = await Connection.transaction(async () => {
+      case 'safety_update': return this.configure(input.nodeId, async () => {
+        const existing = await this.requireBot(workspaceId, input.nodeId);
+        const old = existing.payload as TerminalNodePayload;
+        if ((old.botSafetyRevision ?? 0) !== input.revision) throw new Error('BOT_PUBLIC_POLICY_CONFLICT');
+        await botSafetyService.validateSettings(workspaceId, input.settings, botSafetyService.settings(old.botSafety));
+        const commit = async (base?: Record<string, unknown>) => Connection.transaction(async () => {
           const fresh = await this.requireBot(workspaceId, input.nodeId);
           const payload = fresh.payload as TerminalNodePayload;
           if ((payload.botSafetyRevision ?? 0) !== input.revision) throw new Error('BOT_PUBLIC_POLICY_CONFLICT');
           const settings = await botSafetyService.validateSettings(workspaceId, input.settings, botSafetyService.settings(payload.botSafety));
-          return workspaceRepository.updateNode(fresh.id, { payload: { ...payload, botSafety: settings, botSafetyRevision: input.revision + 1 } as never });
+          const next: Record<string, unknown> = { ...payload, botSafety: settings, botSafetyRevision: input.revision + 1,
+            ...(settings.publicInstructions !== botSafetyService.settings(payload.botSafety).publicInstructions ? { botVoiceSource: 'public' } : {}) };
+          if (base) for (const key of ['env', 'agentSessionId', 'sessionId', 'resumeRecovery']) {
+            if (Object.hasOwn(base, key)) next[key] = base[key]; else delete next[key];
+          }
+          return workspaceRepository.updateNode(fresh.id, { payload: next as never });
         });
-        this.changed(workspaceId);
-        return summary(node!);
-      }
+        const sessions = (old.agentTransport ?? 'terminal') === 'terminal' ? ptySessionManager.listLiveForNode(workspaceId, existing.id) : [];
+        if (sessions.some(session => !session.waiting || ptySessionManager.hasUnsubmittedOwnerInput(session.id))) throw new Error('BOT_CONFIGURATION_BUSY');
+        if (sessions.length) {
+          await workspaceService.changeTerminalProvider(new ChangeTerminalProviderDto(workspaceId, existing.id, old.provider!, old.profileId ?? null),
+            { commit: async (_fresh, next) => commit(next) });
+          await agentRuntimeService.wake(workspaceId, existing.id);
+        } else await commit();
+        this.changed(workspaceId); agentInboxService.kick(workspaceId, existing.id);
+        return summary(await this.requireBot(workspaceId, existing.id));
+      });
       case 'group_create':
         await this.groupMembers(workspaceId, input.settings);
         return personalBotGroupRepository.create(workspaceId, input.settings).then(group => { this.changed(workspaceId); return group; });

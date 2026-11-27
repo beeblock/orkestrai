@@ -13,6 +13,8 @@ pt-BR, English, and Spanish translations.
 
 ### Fixed
 
+- Apply saved bot instructions, personality, reference information, model and effort to the next native turn in the same conversation, including provider-default resets. Restart idle account/provider/terminal changes automatically; preserve drafts and reject genuinely busy transitions before mutation. Expose personality and runtime controls from the editor, merge partial settings safely, retain native conversation histories and keep public customers isolated from private owner rules.
+
 - Apply the configured personal-bot identity, personality and tone as the base instructions for Codex App Server and Claude Agent SDK, including resumed conversations. Preserve ordinary development-agent presets, private tool access and safety boundaries instead of letting a generic coding persona dominate the bot profile.
 
 - Initialize the bot provider when its catalog arrives after the creation dialog opens, without resetting the owner’s existing choices. Prevent an empty provider from leaving Save disabled.

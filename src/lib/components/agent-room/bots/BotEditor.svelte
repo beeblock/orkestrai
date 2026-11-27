@@ -19,6 +19,8 @@
   import type { BotPresetId } from '$lib/modules/agent-room/domain/bot-preset-types.js';
   import BotPresetPicker from './BotPresetPicker.svelte';
   import BotWorkflowEditor from './BotWorkflowEditor.svelte';
+  import BotSafetyEditor from './BotSafetyEditor.svelte';
+  import AgentRuntimeDialog from '../canvas/AgentRuntimeDialog.svelte';
   let workflowAgents = $state<Array<{ id: string; title: string }>>([]);
   $effect(() => { const controller = new AbortController(); void botApi<{ workflowAgents?: Array<{ id: string; title: string }> }>(`/api/agent-room/workspaces/${workspaceId}/bots`, undefined, controller.signal).then(result => { if (!controller.signal.aborted) workflowAgents = result.workflowAgents ?? []; }).catch(() => {}); return () => controller.abort(); });
 
@@ -28,6 +30,8 @@
   } = $props();
   let saving = $state(false), error = $state(''), models = $state<AgentModelOption[]>([]), profiles = $state<ProviderProfile[]>([]);
   let metadataLoading = $state(false);
+  let runtimeOpen = $state(false), safetyOpen = $state(false);
+  let safetyBot = $state<PersonalBotSummary | null>(null);
   let advanced = $state(false);
   let formElement = $state<HTMLFormElement | null>(null);
   $effect(() => { if (!focusWorkflow || !formElement) return; void tick().then(() => formElement?.querySelector<HTMLElement>('[data-testid="bot-workflow-editor"]')?.scrollIntoView({ block: 'start' })); });
@@ -44,12 +48,13 @@
         const instructions = bot ? settings.instructions : composeBotInstructions({ purpose: settings.instructions, personality, rules }, getLocale());
         const result = await botApi<PersonalBotSummary>(`/api/agent-room/workspaces/${workspaceId}/bots`, {
           command: bot ? 'update' : 'create', ...(bot ? { nodeId: bot.id } : {}),
-          settings: { ...settings, instructions, ...(!bot ? { publicRole: instructions, presetLocale: getLocale(), ...(selectedPreset !== 'custom' ? { presetId: selectedPreset } : {}) } : {}) },
+          settings: bot ? Object.fromEntries(Object.entries({ ...settings, instructions }).filter(([key, value]) =>
+            JSON.stringify(value ?? null) !== JSON.stringify((bot as unknown as Record<string, unknown>)[key] ?? null))) : { ...settings, instructions, ...(!bot ? { publicRole: instructions, presetLocale: getLocale(), ...(selectedPreset !== 'custom' ? { presetId: selectedPreset } : {}) } : {}) },
         });
         onSaved(result);
       } catch (failure) {
         const code = failure instanceof Error ? failure.message : '';
-        error = code === 'BOT_WORKFLOW_ACTIVE' ? m['bots.workflow_edit_active']() : code === 'BOT_WORKFLOW_TARGET_INVALID' ? m['bots.workflow_target_invalid']() : code === 'AGENT_TRANSPORT_REQUIRES_SLEEP' ? m['bots.sleep_before_edit']()
+        error = code === 'BOT_CONFIGURATION_BUSY' ? m['bots.edit_busy']() : code === 'BOT_CONFIGURATION_CHANGED' ? m['bots.edit_changed']() : code === 'BOT_WORKFLOW_ACTIVE' ? m['bots.workflow_edit_active']() : code === 'BOT_WORKFLOW_TARGET_INVALID' ? m['bots.workflow_target_invalid']() : code === 'AGENT_TRANSPORT_REQUIRES_SLEEP' ? m['bots.sleep_before_edit']()
           : code === 'BOT_ACCOUNT_CHANGE_USE_PROFILE_SWITCH' ? m['bots.account_change']() : m['bots.error']();
       } finally { saving = false; }
     },
@@ -65,6 +70,14 @@
       personality: preset?.personality ?? '', rules: preset?.rules ?? '', provider: bot?.provider ?? providers[0]?.id ?? '',
       model: bot?.model ?? null, effort: bot?.effort ?? null, profileId: bot?.profileId ?? null, transport: bot?.transport ?? 'structured', workflow: bot?.workflow ? { ...bot.workflow, steps: bot.workflow.steps.map(step => ({ ...step })) } : null });
   });
+  async function editPersonality() {
+    if (!bot || saving) return;
+    try {
+      const snapshot = await botApi<{ bots: PersonalBotSummary[] }>(`/api/agent-room/workspaces/${workspaceId}/bots`);
+      safetyBot = snapshot.bots.find(item => item.id === bot.id) ?? null;
+      safetyOpen = Boolean(safetyBot);
+    } catch { error = m['bots.error'](); }
+  }
   function selectPreset(id: BotPresetId | 'custom') {
     if (id === selectedPreset) return;
     selectedPreset = id;
@@ -131,6 +144,12 @@
       {#if $errors.rules}<p class="text-sm text-[var(--app-danger)]">{$errors.rules}</p>{/if}
       <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.preset_permissions_hint']()}</p>
       {/if}
+      {#if bot}
+        <label class="grid gap-1.5 text-sm font-medium">{m['bots.instructions']()}<Textarea name="instructions" bind:value={$data.instructions} rows={5} maxlength={24000} required /></label>
+        <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.edit_live_hint']()}</p>
+        {#if $errors.instructions}<p class="text-sm text-[var(--app-danger)]">{$errors.instructions}</p>{/if}
+        <Button type="button" variant="outline" size="sm" disabled={saving} onclick={() => void editPersonality()}>{m['bots.edit_personality']()}</Button>
+      {/if}
       <div class="grid gap-4 sm:grid-cols-2">
         <div class="grid gap-1.5"><span class="text-sm font-medium">{m['bots.provider']()}</span>
           <Select.Root type="single" value={$data.provider} onValueChange={value => { $data.provider = value; $data.model = null; $data.effort = null; $data.profileId = null; }}>
@@ -149,7 +168,6 @@
       {#if advanced}
       <BotWorkflowEditor bind:value={$data.workflow} agents={workflowAgents} excludedId={bot?.id} />
       {#if $errors.workflow}<p class="text-sm text-[var(--app-danger)]" role="alert">{m['bots.workflow_invalid']()}</p>{/if}
-      {#if bot}<label class="grid gap-1.5 text-sm font-medium">{m['bots.instructions']()}<Textarea name="instructions" bind:value={$data.instructions} rows={4} maxlength={24000} required /></label>{/if}
       <div class="grid gap-4 sm:grid-cols-2">
         <div class="grid gap-1.5"><span class="text-sm font-medium">{m['bots.model']()}</span>
           <ModelCombobox value={$data.model ?? ''} options={models} defaultLabel={m['bots.default_model']()} searchPlaceholder={m['bots.search_models']()} emptyLabel={m['bots.no_models']()} ariaLabel={m['bots.model']()} onValueChange={value => { $data.model = value || null; $data.effort = null; }} />
@@ -173,9 +191,13 @@
       </div>
       </div>
       <Dialog.Footer class="mx-0 mt-0 mb-0 shrink-0 border-t border-[var(--app-border)] p-4">
+        {#if bot}<Button variant="ghost" type="button" class="sm:mr-auto" disabled={saving} onclick={() => (runtimeOpen = true)}>{m['bots.runtime_controls']()}</Button>{/if}
         <Button variant="outline" type="button" onclick={onClose}>{m['bots.cancel']()}</Button>
         <Button type="submit" disabled={saving || metadataLoading || !$data.provider}>{#if saving}<LoaderCircle class="animate-spin" size={15} />{/if}{m['bots.save']()}</Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>
 </Dialog.Root>
+
+{#if bot && runtimeOpen}<AgentRuntimeDialog open {workspaceId} nodeId={bot.id} onChanged={() => {}} onClose={() => (runtimeOpen = false)} />{/if}
+{#if safetyOpen && safetyBot}<BotSafetyEditor {workspaceId} bot={safetyBot} onSaved={() => (safetyOpen = false)} onClose={() => (safetyOpen = false)} />{/if}

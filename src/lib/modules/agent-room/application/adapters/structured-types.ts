@@ -16,6 +16,9 @@ export type StructuredAgentOptions = {
   personalBot?: boolean;
   /** Server-only refresh of a personal bot's owner rules/persona/reference data. */
   loadOwnerInstructions?: () => Promise<string>;
+  /** Fresh per-turn settings; public turns must never load private instructions. */
+  loadModelSettings?: () => Promise<{ model: string | null; effort: string | null }>;
+  loadOwnerConfiguration?: () => Promise<{ instructions: string; model: string | null; effort: string | null }>;
   launchArgs: string[];
   bridgeMcp: { command: string; args: string[]; env?: Record<string, string> };
   /** Issued only by the public bot boundary, never deserialized from a request. */

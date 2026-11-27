@@ -10,6 +10,9 @@ import { tmpdir } from 'node:os';
 import { uuidv7 } from '@beeblock/svelar/support';
 import { workspaceRepository } from '$lib/modules/agent-room/infrastructure/repositories/WorkspaceRepository.js';
 import { workspaceService } from '$lib/modules/agent-room/application/services/WorkspaceService.js';
+import { StructuredAgentProcess } from '$lib/modules/agent-room/infrastructure/pty/StructuredAgentProcess.ts';
+import { agentSessionService } from '$lib/modules/agent-room/application/services/AgentSessionService.js';
+import { getAgentAdapter } from '$lib/modules/agent-room/application/adapters/registry.js';
 import { personalBotService } from '$lib/modules/agent-room/application/services/PersonalBotService.js';
 import { PersonalBotCommandDto } from '$lib/modules/agent-room/application/dto/PersonalBotCommandDto.js';
 import { personalBotGroupRepository } from '$lib/modules/agent-room/infrastructure/repositories/PersonalBotGroupRepository.js';
@@ -119,13 +122,84 @@ describe('personal bot boundaries and persistence', () => {
     expect(shutdown).not.toHaveBeenCalled();
   });
 
-  it('keeps execution edits blocked while a bot has a live session', async () => {
+  it('applies repeated native configuration edits without sleeping or replacing conversation/runtime state', async () => {
     const f = await fixture();
-    vi.spyOn(ptySessionManager, 'listLiveForNode').mockReturnValue([{ id: uuidv7() }] as never);
-    await expect(f.command({ command: 'update', nodeId: f.bot.id, settings: {
-      title: 'Changed title', instructions: 'Changed instructions', provider: 'codex', transport: 'structured',
-    } })).rejects.toThrow('AGENT_TRANSPORT_REQUIRES_SLEEP');
-    expect((await workspaceRepository.getNode(f.bot.id))!.title).toBe('Assistant');
+    const sessionId = uuidv7(), conversation = uuidv7();
+    await workspaceRepository.updateNode(f.bot.id, { payload: { ...f.bot.payload, sessionId, agentSessionId: conversation,
+      structuredConversations: { owner: conversation }, agentRuntimeMode: 'persistent', agentRuntimeConcurrency: 3,
+      botSafety: { publicInstructions: 'PUBLIC_JARVIS', publicKnowledge: 'APPROVED_FACTS' } } as never });
+    const stop = vi.spyOn(ptySessionManager, 'kill');
+    for (const settings of [{ instructions: 'You are Galinha Pintadinha', model: 'selected-model', effort: 'high' },
+      { instructions: 'You are a cactus', model: null, effort: null }]) {
+      const result = await f.command({ command: 'update', nodeId: f.bot.id, settings }) as PersonalBotSummary;
+      expect(result).toMatchObject({ ...settings, sessionId, runtimeMode: 'persistent' });
+      expect((await workspaceRepository.getNode(f.bot.id))!.payload).toMatchObject({ agentSessionId: conversation,
+        structuredConversations: { owner: conversation }, agentRuntimeConcurrency: 3,
+        botSafety: { publicInstructions: 'PUBLIC_JARVIS', publicKnowledge: 'APPROVED_FACTS' } });
+    }
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('uses the most recently edited voice source without copying private instructions to public settings', async () => {
+    const f = await fixture();
+    const update = (instructions: string) => f.command({ command: 'update', nodeId: f.bot.id, settings: { instructions } });
+    const protect = async (name: string) => {
+      const current = (await personalBotService.list(f.workspace.id)).bots.find(item => item.id === f.bot.id)!;
+      await f.command({ command: 'safety_update', nodeId: f.bot.id, revision: current.safetyRevision,
+        settings: { ...current.safety, publicInstructions: name } });
+    };
+    await update('PRIVATE_JARVIS');
+    expect((await workspaceRepository.getNode(f.bot.id))!.payload).toMatchObject({ botVoiceSource: 'private' });
+    await protect('PUBLIC_GALINHA');
+    expect((await workspaceRepository.getNode(f.bot.id))!.payload).toMatchObject({ botVoiceSource: 'public', botInstructions: 'PRIVATE_JARVIS' });
+    await update('PRIVATE_CACTUS');
+    const result = (await workspaceRepository.getNode(f.bot.id))!.payload as any;
+    expect(result.botVoiceSource).toBe('private'); expect(result.botSafety.publicInstructions).toBe('PUBLIC_GALINHA');
+    const current = (await personalBotService.list(f.workspace.id)).bots.find(item => item.id === f.bot.id)!;
+    await f.command({ command: 'safety_update', nodeId: f.bot.id, revision: current.safetyRevision,
+      settings: { ...current.safety, publicKnowledge: 'NEW_FACTS' } });
+    expect((await workspaceRepository.getNode(f.bot.id))!.payload).toMatchObject({ botVoiceSource: 'private' });
+  });
+
+  it('does not overwrite a saved configuration when native startup preflight finishes later', async () => {
+    const f = await fixture();
+    await workspaceRepository.updateNode(f.bot.id, { payload: { ...f.bot.payload, command: '/bin/cat', model: 'old-model' } as never });
+    let release!: () => void, started!: () => void;
+    const ready = new Promise<void>(resolve => { started = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(bridgeService, 'getOrCreateToken').mockImplementation(async () => { started(); await waiting; return 'isolated-fixture-token'; });
+    let configuration: any;
+    vi.spyOn(getAgentAdapter('codex'), 'createStructuredProcess').mockImplementation(options => {
+      configuration = options;
+      return new StructuredAgentProcess({ run: async turn => { turn.accepted('thread', 'turn'); return 'answer'; }, close: () => {} });
+    });
+    const starting = agentSessionService.ensure(f.workspace.id, f.bot.id);
+    await ready;
+    await f.command({ command: 'update', nodeId: f.bot.id, settings: { instructions: 'PRIVATE_NEW_CACTUS', model: 'new-model', effort: 'low' } });
+    release(); const session = await starting;
+    try {
+      expect((await workspaceRepository.getNode(f.bot.id))!.payload).toMatchObject({ botInstructions: 'PRIVATE_NEW_CACTUS', model: 'new-model', effort: 'low', sessionId: session.sessionId });
+      expect(await configuration.loadOwnerConfiguration()).toMatchObject({ model: 'new-model', effort: 'low' });
+      expect((await configuration.loadOwnerConfiguration()).instructions).toContain('PRIVATE_NEW_CACTUS');
+    } finally { ptySessionManager.kill(session.sessionId); }
+  });
+
+  it('merges simultaneous partial edits without restoring untouched stale settings', async () => {
+    const f = await fixture();
+    await Promise.all([
+      f.command({ command: 'update', nodeId: f.bot.id, settings: { instructions: 'PRIVATE_CACTUS', model: 'chosen-model' } }),
+      f.command({ command: 'update', nodeId: f.bot.id, settings: { effort: 'high' } }),
+    ]);
+    expect((await workspaceRepository.getNode(f.bot.id))!.payload).toMatchObject({ botInstructions: 'PRIVATE_CACTUS', model: 'chosen-model', effort: 'high' });
+    const result = await f.command({ command: 'update', nodeId: f.bot.id, settings: { model: null } }) as PersonalBotSummary;
+    expect(result).toMatchObject({ model: null, effort: 'high', instructions: 'PRIVATE_CACTUS' });
+    expect(result.safety.publicInstructions).not.toContain('PRIVATE_CACTUS');
+  });
+
+  it('rejects a provider change while actually working before changing saved settings', async () => {
+    const f = await fixture();
+    vi.spyOn(ptySessionManager, 'listLiveForNode').mockReturnValue([{ id: uuidv7(), waiting: false }] as never);
+    await expect(f.command({ command: 'update', nodeId: f.bot.id, settings: { provider: 'claude', instructions: 'New rules' } })).rejects.toThrow('BOT_CONFIGURATION_BUSY');
+    expect((await workspaceRepository.getNode(f.bot.id))!.payload).toEqual(f.bot.payload);
   });
 
   it('preserves the chosen runtime mode and limits when editing a sleeping bot execution', async () => {

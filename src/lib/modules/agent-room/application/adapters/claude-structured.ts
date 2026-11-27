@@ -2,7 +2,7 @@ import { StructuredAgentProcess, type StructuredAgentDriver, type StructuredTurn
 import { spawnStructuredAgent, stopStructuredAgent } from './structured-launch.js';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { StructuredAgentOptions } from './structured-types.js';
-import type { Options, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { BotStructuredDriver } from './public-bot-structured.js';
 
 type QueryFunction = typeof import('@anthropic-ai/claude-agent-sdk').query;
@@ -40,7 +40,7 @@ export class ClaudeStructuredDriver implements StructuredAgentDriver {
         args: this.options.bridgeMcp.args,
         ...(this.options.bridgeMcp.env?.ELECTRON_RUN_AS_NODE === '1' ? { env: { ELECTRON_RUN_AS_NODE: '1' } } : {}) } },
       mcpServersDelivery: 'argv',
-      systemPrompt: this.options.personalBot ? this.options.instructions : { type: 'preset', preset: 'claude_code', append: this.options.instructions },
+      systemPrompt: this.options.personalBot ? { type: 'custom', prompt: this.options.instructions, snapshot: false } : { type: 'preset', preset: 'claude_code', append: this.options.instructions },
       ...(previous ? { resume: previous } : {}),
       ...(this.options.model ? { model: this.options.model } : {}),
       ...(this.options.effort ? { effort: this.options.effort as Options['effort'] } : {}),
@@ -63,7 +63,7 @@ export class ClaudeStructuredDriver implements StructuredAgentDriver {
       options.tools = this.options.publicWorker.webSearch ? ['WebSearch'] : [];
       options.allowedTools = [`mcp__${serverName}__*`, ...(this.options.publicWorker.webSearch ? ['WebSearch'] : [])];
       options.settingSources = [];
-      options.systemPrompt = this.options.instructions;
+      options.systemPrompt = { type: 'custom', prompt: this.options.instructions, snapshot: false };
       options.persistSession = false;
       options.maxTurns = 32;
       options.strictMcpConfig = true;
@@ -71,13 +71,27 @@ export class ClaudeStructuredDriver implements StructuredAgentDriver {
       options.settings = { disableAllHooks: true, enabledPlugins: {}, autoMemoryEnabled: false, claudeMdExcludes: ['/**', '**'] };
       options.mcpServers = { [serverName]: options.mcpServers!.orkestrai };
     }
-    const stream = query({ prompt: turn.prompt, options });
+    // A resumed CLI can retain model/effort from its saved session. For bots,
+    // hold the user prompt until session-only controls apply the current choice
+    // (including an explicit reset to provider defaults). No settings file writes.
+    let releasePrompt!: () => void;
+    const ready = new Promise<void>(resolve => { releasePrompt = resolve; });
+    async function* prompt(): AsyncGenerator<SDKUserMessage> {
+      await ready;
+      if (!controller.signal.aborted) yield { type: 'user', message: { role: 'user', content: turn.prompt }, parent_tool_use_id: null };
+    }
+    const stream = query({ prompt: this.options.personalBot ? prompt() : turn.prompt, options });
     this.active = stream;
     let accepted = false;
     let sessionId = previous;
     let final = '';
     let resultSeen = false;
     try {
+      if (this.options.personalBot) {
+        await stream.applyFlagSettings({ model: this.options.model ?? null, effortLevel: (this.options.effort ?? null) as Options['effort'] | null });
+        turn.signal.throwIfAborted();
+      }
+      releasePrompt();
       for await (const message of stream) {
         if (turn.signal.aborted) throw new Error('STRUCTURED_TURN_CANCELLED');
         const record = message as SDKMessage & { session_id?: string };
@@ -104,6 +118,7 @@ export class ClaudeStructuredDriver implements StructuredAgentDriver {
       if (!resultSeen) throw new Error('CLAUDE_TURN_INCOMPLETE');
       return final.trim();
     } finally {
+      controller.abort(); releasePrompt();
       turn.signal.removeEventListener('abort', abort);
       stream.close();
       await Promise.all([...this.children].map(child => stopStructuredAgent(child)));

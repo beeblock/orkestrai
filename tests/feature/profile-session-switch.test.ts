@@ -9,6 +9,9 @@ import { workspaceRepository } from '$lib/modules/agent-room/infrastructure/repo
 import { workspaceService } from '$lib/modules/agent-room/application/services/WorkspaceService.js';
 import { providerProfileService } from '$lib/modules/agent-room/application/services/ProviderProfileService.js';
 import { profileSessionContinuityService } from '$lib/modules/agent-room/application/services/ProfileSessionContinuityService.js';
+import { agentRuntimeService } from '$lib/modules/agent-room/application/services/AgentRuntimeService.js';
+import { personalBotService } from '$lib/modules/agent-room/application/services/PersonalBotService.js';
+import { PersonalBotCommandDto } from '$lib/modules/agent-room/application/dto/PersonalBotCommandDto.js';
 import { agentSessionService } from '$lib/modules/agent-room/application/services/AgentSessionService.js';
 import { ptySessionManager } from '$lib/modules/agent-room/infrastructure/pty/PtySessionManager.ts';
 import { getAgentAdapter } from '$lib/modules/agent-room/application/adapters/registry.js';
@@ -68,6 +71,47 @@ describe('switch Claude accounts without replacing the conversation', () => {
     expect(spawn.mock.calls[0][0].args).toContain('--resume');
     expect(spawn.mock.calls[0][0].args).toContain(f.id);
     expect(ptySessionManager.transcriptStorageRoots(resumed.sessionId)).toEqual({ claudeConfigDir: f.b });
+  });
+
+  it('restarts an idle terminal bot automatically on Save, preserving its exact conversation and new instructions', async () => {
+    const f = await fixture();
+    await workspaceRepository.updateNode(f.node.id, { payload: { ...f.node.payload, sessionId: f.process!.id,
+      personalBot: true, botInstructions: 'Old Jarvis', agentTransport: 'terminal', agentRuntimeMode: 'on_demand' } as never });
+    const originalGet = ptySessionManager.get.bind(ptySessionManager);
+    vi.spyOn(ptySessionManager, 'get').mockImplementation(id => { const session = originalGet(id); return session ? { ...session, waiting: true } : null; });
+    const list = ptySessionManager.listLiveForNode.bind(ptySessionManager);
+    vi.spyOn(ptySessionManager, 'listLiveForNode').mockImplementation((workspace, node) => list(workspace, node).map(session => ({ ...session, waiting: true })));
+    const saved = await personalBotService.execute(PersonalBotCommandDto.from(f.workspace.id, { command: 'update', nodeId: f.node.id,
+      settings: { instructions: 'Now you are Galinha Pintadinha', model: 'sonnet', effort: 'low' } })) as any;
+    expect(saved).toMatchObject({ instructions: 'Now you are Galinha Pintadinha', model: 'sonnet', effort: 'low' });
+    expect(saved.sessionId).toBeTruthy(); expect(saved.sessionId).not.toBe(f.process!.id);
+    expect((await workspaceRepository.getNode(f.node.id))!.payload).toMatchObject({ agentSessionId: f.id, agentRuntimeMode: 'on_demand' });
+    expect(f.spawn.mock.calls.at(-1)![0].args).toContain(f.id);
+    expect(JSON.stringify(f.spawn.mock.calls.at(-1)![0].args)).toContain('Now you are Galinha Pintadinha');
+    expect((await workspaceRepository.getNode(f.node.id))!.payload).not.toHaveProperty('botLaunchSelectionOverride');
+  });
+
+  it('applies bot transport changes from Execution and limits through the same automatic restart', async () => {
+    const f = await fixture();
+    await workspaceRepository.updateNode(f.node.id, { payload: { ...f.node.payload, sessionId: f.process!.id,
+      personalBot: true, botInstructions: 'Private rules', agentTransport: 'terminal' } as never });
+    const get = ptySessionManager.get.bind(ptySessionManager), list = ptySessionManager.listLiveForNode.bind(ptySessionManager);
+    vi.spyOn(ptySessionManager, 'get').mockImplementation(id => { const value = get(id); return value ? { ...value, waiting: true } : null; });
+    vi.spyOn(ptySessionManager, 'listLiveForNode').mockImplementation((workspace, node) => list(workspace, node).map(value => ({ ...value, waiting: true })));
+    const result = await agentRuntimeService.configure(f.workspace.id, f.node.id, { transport: 'structured', mode: 'on_demand', idleMinutes: 45, concurrency: 2, usageLimit: 90 });
+    expect(result).toMatchObject({ state: 'awake', transport: 'structured', mode: 'on_demand', concurrency: 2 });
+    expect((await workspaceRepository.getNode(f.node.id))!.payload).toMatchObject({ agentTransport: 'structured', agentRuntimeIdleMinutes: 45, agentRuntimeUsageLimit: 90, agentSessionId: f.id });
+  });
+
+  it('validates and transfers every saved native bot chat when changing Claude accounts', async () => {
+    const f = await fixture(false), otherId = randomUUID();
+    const text = JSON.stringify({ type: 'user', isSidechain: false, sessionId: otherId, message: { content: 'Separate phone conversation' } }) + '\n';
+    await writeFile(join(f.a, f.project, `${otherId}.jsonl`), text);
+    await workspaceRepository.updateNode(f.node.id, { payload: { ...f.node.payload, personalBot: true,
+      agentTransport: 'structured', structuredConversations: { owner: f.id, phone: otherId } } as never });
+    await workspaceService.changeTerminalProvider({ workspaceId: f.workspace.id, nodeId: f.node.id, provider: 'claude', profileId: f.pb.id });
+    expect(await readFile(join(f.b, f.project, `${otherId}.jsonl`), 'utf8')).toBe(text);
+    expect((await workspaceRepository.getNode(f.node.id))!.payload).toMatchObject({ structuredConversations: { owner: f.id, phone: otherId } });
   });
 
   it('resumes an offline agent from its configured profile rather than the default account', async () => {

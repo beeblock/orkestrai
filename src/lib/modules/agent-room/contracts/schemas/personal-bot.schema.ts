@@ -49,7 +49,7 @@ export const personalBotCommandSchema = z.discriminatedUnion('command', [
   z.object({ command: z.literal('history_clear'), channel: z.string().regex(/^(?:dm|botgroup):[a-f0-9-]{36}$/i), throughMessageId: z.string().uuid() }).strict(),
   z.object({ command: z.literal('create'), settings: personalBotCreationSettingsSchema }).strict(),
   z.object({ command: z.literal('preset_list'), locale: z.enum(botPresetLocales).default('en') }).strict(),
-  z.object({ command: z.literal('update'), nodeId: z.string().uuid(), settings: personalBotSettingsSchema.omit({ publicRole: true }) }).strict(),
+  z.object({ command: z.literal('update'), nodeId: z.string().uuid(), settings: personalBotSettingsSchema.omit({ publicRole: true }).partial() }).strict(),
   z.object({ command: z.literal('remove'), nodeId: z.string().uuid() }).strict(),
   z.object({ command: z.literal('repair_artifact_delivery'), nodeId: z.string().uuid(), messageId: z.string().uuid() }).strict(),
   z.object({ command: z.literal('owner_senders'), nodeId: z.string().uuid() }).strict(),

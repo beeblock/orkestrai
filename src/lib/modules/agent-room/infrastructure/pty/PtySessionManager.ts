@@ -10,6 +10,7 @@ import { agentEnv, normalizeWindowsPath, resolveCommand } from '../agent-path.ts
 import { buildWslLaunch, wslHostPath } from '../WslRuntime.ts';
 import { agentStorageRoots, type AgentStorageRoots } from '../transcript/AgentStorageRoots.ts';
 import { acceptsInputDuringTurn, automaticSubmitPrefix, expectsPasteEcho, frameAutomaticPaste, hasPendingAutomaticPaste, interactiveStartupGuard, nativeComposerOpen, nativeComposerState, type InteractiveStartupGuard } from '../../application/adapters/interactive-startup.ts';
+import { profileTransitions } from './ProfileTransitions.ts';
 import { HumanComposerInput } from './HumanComposerInput.ts';
 import { isTerminalReport, type TerminalInputSource } from '../../domain/terminal-input.ts';
 import { integrateNativeShellDirectory } from './ShellDirectoryIntegration.ts';
@@ -1306,6 +1307,7 @@ export class PtySessionManager {
   canAcceptAutomaticMessage(id: string): boolean {
     const session = this.sessions.get(id);
     return Boolean(session && !session.exited && !session.managedTurn && session.nativeComposerState !== 'working'
+      && (!session.nodeId || !profileTransitions().has(session.nodeId))
       && (session.waiting || session.nativeComposerState === 'idle') && session.scrollback.length > 0
       && !session.deliveryInProgress && !session.awaitingDeliveryIdle && !session.deliveryQueue.length
       && session.humanComposerLength === 0
@@ -1316,6 +1318,7 @@ export class PtySessionManager {
   submitStructured(id: string, prompt: string, conversationKey: string, messageId: string, signal?: AbortSignal, publicOrigin?: PublicBotOrigin): Promise<StructuredReceipt> {
     const session = this.requireSession(id);
     if (session.exited || !session.structuredProcess) throw new Error('STRUCTURED_SESSION_UNAVAILABLE');
+    if (session.nodeId && profileTransitions().has(session.nodeId)) throw new Error('STRUCTURED_SESSION_BUSY');
     return session.structuredProcess.submit(prompt, conversationKey, messageId, signal, publicOrigin);
   }
 
@@ -1330,6 +1333,7 @@ export class PtySessionManager {
   canAcceptAutomaticMessageDuringTurn(id: string): boolean {
     const session = this.sessions.get(id);
     return Boolean(session && !session.exited && !session.managedTurn
+      && (!session.nodeId || !profileTransitions().has(session.nodeId))
       && acceptsInputDuringTurn(session.provider, session.nativeComposerOpen)
       && session.initialIdleObserved && session.scrollback.length > 0
       && !session.deliveryInProgress && !session.awaitingDeliveryIdle && !session.deliveryQueue.length

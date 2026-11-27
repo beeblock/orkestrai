@@ -1,3 +1,4 @@
+import { Connection } from '@beeblock/svelar/database';
 import { runtimeUsageBlock } from '../../domain/runtime-usage.js';
 import { taskExecutionService } from './TaskExecutionService.js';
 import { taskExecutionRepository } from '../../infrastructure/repositories/TaskExecutionRepository.js';
@@ -117,25 +118,41 @@ export class AgentRuntimeService {
     };
   }
 
+  private async patchRuntime(workspaceId: string, nodeId: string, patch: Partial<TerminalNodePayload>) {
+    return Connection.transaction(async () => {
+      const fresh = await this.requireAgent(workspaceId, nodeId);
+      return workspaceRepository.updateNode(nodeId, { payload: { ...(fresh.payload as TerminalNodePayload), ...patch } });
+    });
+  }
+
   async configure(workspaceId: string, nodeId: string, input: UpdateAgentRuntimeInput): Promise<AgentRuntimeData> {
-    const node = await this.requireAgent(workspaceId, nodeId);
-    const payload = node.payload as TerminalNodePayload;
-    const transport = input.transport ?? payload.agentTransport ?? 'terminal';
-    if (transport === 'structured' && (!payload.provider || !hasAgentAdapter(payload.provider)
-      || !getAgentAdapter(payload.provider).createStructuredProcess)) throw new Error('AGENT_STRUCTURED_TRANSPORT_UNSUPPORTED');
-    if (transport !== (payload.agentTransport ?? 'terminal') && ptySessionManager.listLiveForNode(workspaceId, nodeId).length) {
-      throw new Error('AGENT_TRANSPORT_REQUIRES_SLEEP');
+    const current = await this.requireAgent(workspaceId, nodeId);
+    const configured = current.payload as TerminalNodePayload;
+    if (configured.personalBot && input.transport && input.transport !== (configured.agentTransport ?? 'terminal')) {
+      const { personalBotService } = await import('./PersonalBotService.js');
+      const { PersonalBotCommandDto } = await import('../dto/PersonalBotCommandDto.js');
+      await personalBotService.execute(PersonalBotCommandDto.from(workspaceId, { command: 'update', nodeId, settings: { transport: input.transport } }));
     }
-    await workspaceRepository.updateNode(nodeId, {
-      payload: {
-        ...payload,
-        agentTransport: transport,
-        agentRuntimeMode: input.mode,
-        agentRuntimeIdleMinutes: input.idleMinutes,
-        agentRuntimeConcurrency: input.concurrency,
-        agentRuntimeUsageLimit: input.usageLimit,
-        agentRuntimeLastError: null,
-      },
+    await Connection.transaction(async () => {
+      const node = await this.requireAgent(workspaceId, nodeId);
+      const payload = node.payload as TerminalNodePayload;
+      const transport = input.transport ?? payload.agentTransport ?? 'terminal';
+      if (transport === 'structured' && (!payload.provider || !hasAgentAdapter(payload.provider)
+        || !getAgentAdapter(payload.provider).createStructuredProcess)) throw new Error('AGENT_STRUCTURED_TRANSPORT_UNSUPPORTED');
+      if (transport !== (payload.agentTransport ?? 'terminal') && ptySessionManager.listLiveForNode(workspaceId, nodeId).length) {
+        throw new Error('AGENT_TRANSPORT_REQUIRES_SLEEP');
+      }
+      await workspaceRepository.updateNode(nodeId, {
+        payload: {
+          ...payload,
+          agentTransport: transport,
+          agentRuntimeMode: input.mode,
+          agentRuntimeIdleMinutes: input.idleMinutes,
+          agentRuntimeConcurrency: input.concurrency,
+          agentRuntimeUsageLimit: input.usageLimit,
+          agentRuntimeLastError: null,
+        },
+      });
     });
     broadcast(workspaceId);
     if (input.mode === 'persistent') await this.wake(workspaceId, nodeId, false);
@@ -143,20 +160,12 @@ export class AgentRuntimeService {
   }
 
   async wake(workspaceId: string, nodeId: string, manual = true): Promise<AgentRuntimeData> {
-    const node = await this.requireAgent(workspaceId, nodeId);
+    await this.requireAgent(workspaceId, nodeId);
     if (!manual) await this.assertAutomaticWorkAllowed(nodeId);
     try {
       const ensured = await agentSessionService.ensure(workspaceId, nodeId);
-      const fresh = await workspaceRepository.getNode(nodeId);
-      await workspaceRepository.updateNode(nodeId, {
-        payload: {
-          ...((fresh?.payload ?? node.payload) as TerminalNodePayload),
-          sessionId: ensured.sessionId,
-          agentRuntimeLastWakeAt: new Date().toISOString(),
-          agentRuntimeSleepReason: null,
-          agentRuntimeLastError: null,
-        },
-      });
+      await this.patchRuntime(workspaceId, nodeId, { sessionId: ensured.sessionId,
+        agentRuntimeLastWakeAt: new Date().toISOString(), agentRuntimeSleepReason: null, agentRuntimeLastError: null });
       // Native sessions publish readiness immediately and each turn owns its
       // busy/idle events. Waking one must not overwrite that with "starting".
       // Reusing an existing terminal likewise does not start a new process.
@@ -176,13 +185,8 @@ export class AgentRuntimeService {
         });
       }
     } catch (error) {
-      const fresh = await workspaceRepository.getNode(nodeId);
-      await workspaceRepository.updateNode(nodeId, {
-        payload: {
-          ...((fresh?.payload ?? node.payload) as TerminalNodePayload),
-          agentRuntimeLastError: error instanceof Error ? error.message.slice(0, 240) : 'AGENT_RUNTIME_START_FAILED',
-        },
-      });
+      await this.patchRuntime(workspaceId, nodeId, {
+        agentRuntimeLastError: error instanceof Error ? error.message.slice(0, 240) : 'AGENT_RUNTIME_START_FAILED' });
       throw error;
     } finally {
       broadcast(workspaceId);
@@ -191,17 +195,8 @@ export class AgentRuntimeService {
   }
 
   async sleep(workspaceId: string, nodeId: string, reason = 'manual'): Promise<AgentRuntimeData> {
-    const node = await this.requireAgent(workspaceId, nodeId);
-    const payload = node.payload as TerminalNodePayload;
-    await workspaceRepository.updateNode(nodeId, {
-      payload: {
-        ...payload,
-        sessionId: undefined,
-        agentRuntimeLastSleepAt: new Date().toISOString(),
-        agentRuntimeSleepReason: reason,
-        agentRuntimeLastError: null,
-      },
-    });
+    await this.patchRuntime(workspaceId, nodeId, { sessionId: undefined, agentRuntimeLastSleepAt: new Date().toISOString(),
+      agentRuntimeSleepReason: reason, agentRuntimeLastError: null });
     broadcast(workspaceId);
     ptySessionManager.killNode(workspaceId, nodeId);
     await controlCenterService.recordActivity({

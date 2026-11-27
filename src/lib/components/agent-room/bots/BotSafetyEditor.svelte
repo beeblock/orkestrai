@@ -26,7 +26,7 @@
       try {
         await botApi(`/api/agent-room/workspaces/${workspaceId}/bots`, { command: 'safety_update', nodeId: bot.id, revision: bot.safetyRevision, settings: validated.data });
         onSaved();
-      } catch (failure) { error = failure instanceof Error && failure.message === 'BOT_PUBLIC_POLICY_CONFLICT' ? m['bots.safety_conflict']() : m['bots.safety_save_failed'](); }
+      } catch (failure) { error = failure instanceof Error && failure.message === 'BOT_PUBLIC_POLICY_CONFLICT' ? m['bots.safety_conflict']() : failure instanceof Error && failure.message === 'BOT_CONFIGURATION_BUSY' ? m['bots.edit_busy']() : m['bots.safety_save_failed'](); }
       finally { saving = false; }
     },
   });

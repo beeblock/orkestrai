@@ -1,3 +1,5 @@
+import { ptySessionManager } from '$lib/modules/agent-room/infrastructure/pty/PtySessionManager.ts';
+import { profileTransitions } from '$lib/modules/agent-room/infrastructure/pty/ProfileTransitions.ts';
 import { describe, expect, it, vi } from 'vitest';
 import { StructuredAgentProcess, type StructuredTurn } from '$lib/modules/agent-room/infrastructure/pty/StructuredAgentProcess.ts';
 import { PtySessionManager } from '$lib/modules/agent-room/infrastructure/pty/PtySessionManager.ts';
@@ -51,3 +53,18 @@ describe('programmatic agent output surface', () => {
     await expect(process.submit('x'.repeat(512_001))).rejects.toThrow('INPUT_INVALID');
   });
 });
+
+ it('does not admit a native turn during an account/configuration transition', async () => {
+   const nodeId = crypto.randomUUID();
+   const run = vi.fn(async (turn: any) => { turn.accepted('conversation', 'turn'); return 'done'; });
+   const native = new StructuredAgentProcess({ run, close: () => {} });
+   const session = ptySessionManager.create({ command: 'codex', cwd: '/tmp', workspaceId: 'fixture', nodeId, provider: 'codex', structuredProcess: native });
+   profileTransitions().set(nodeId, new Promise(() => {}));
+   try {
+     expect(ptySessionManager.canAcceptAutomaticMessage(session.id)).toBe(false);
+     expect(() => ptySessionManager.submitStructured(session.id, 'hello', 'owner', 'request')).toThrow('STRUCTURED_SESSION_BUSY');
+     expect(run).not.toHaveBeenCalled(); profileTransitions().delete(nodeId);
+     const receipt = await ptySessionManager.submitStructured(session.id, 'hello', 'owner', 'request');
+     expect(await receipt.completion).toBe('done');
+   } finally { profileTransitions().delete(nodeId); ptySessionManager.kill(session.id); }
+ });
