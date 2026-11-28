@@ -6,6 +6,12 @@ function map(row: AgentBotDelivery): BotDelivery {
 }
 export class BotDeliveryRepository {
   async find(id: string) { const row = await AgentBotDelivery.find(id); return row ? map(row) : null; }
+  /** Outbox state per message, for the in-app conversation views. */
+  async states(ids: string[]): Promise<Record<string, BotDelivery['state']>> {
+    if (!ids.length) return {};
+    const rows = await AgentBotDelivery.query().select('id', 'state').whereIn('id', ids.slice(0, 200)).get();
+    return Object.fromEntries(rows.map(row => [String(row.getAttribute('id')), row.getAttribute('state') as BotDelivery['state']]));
+  }
   async create(workspaceId: string, nodeId: string, bindingId: string, messageId: string) {
     const previous = await AgentBotDelivery.find(messageId);
     if (previous) return map(previous);

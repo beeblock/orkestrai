@@ -46,7 +46,7 @@ export class BotNotificationService {
       return this.status(workspaceId, actorNodeId, saved.id);
     };
     if (previous) return reuse(previous);
-    const routes = (await channelBindingRepository.list(workspaceId, input.nodeId)).filter(binding => binding.enabled && binding.canvasNotifications && (!input.bindingId || binding.id === input.bindingId));
+    const routes = (await channelBindingRepository.list(workspaceId, input.nodeId)).filter(binding => binding.kind !== 'simulator' && binding.enabled && binding.canvasNotifications && (!input.bindingId || binding.id === input.bindingId));
     if (!routes.length) throw new Error('BOT_NOTIFICATION_DESTINATION_REQUIRED');
     if (routes.length !== 1) throw new Error('BOT_NOTIFICATION_DESTINATION_AMBIGUOUS');
     const binding = routes[0];

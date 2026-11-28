@@ -8,12 +8,15 @@ export class AgentChannelBinding extends Model {
   static fillable = [
     'id', 'workspace_id', 'node_id', 'integration_id', 'kind', 'external_chat_id', 'allowed_senders_json',
     'reply_prefixes_json', 'canvas_notifications', 'canvas_notification_revision', 'cursor', 'enabled', 'last_error', 'last_inbound_at', 'created_at', 'updated_at',
+    'human_takeover_at', 'human_takeover_id', 'closed_notice_period', 'business_hours_held_since',
   ];
 
   static casts = {
     enabled: 'boolean' as const,
     canvas_notifications: 'boolean' as const,
     last_inbound_at: 'date' as const,
+    human_takeover_at: 'date' as const,
+    business_hours_held_since: 'date' as const,
     created_at: 'date' as const,
     updated_at: 'date' as const,
   };
@@ -32,6 +35,10 @@ export class AgentChannelBinding extends Model {
   declare canvas_notification_revision: number;
   declare last_error: string | null;
   declare last_inbound_at: Date | null;
+  declare human_takeover_at: Date | null;
+  declare human_takeover_id: string | null;
+  declare closed_notice_period: string | null;
+  declare business_hours_held_since: Date | null;
   declare created_at: Date;
   declare updated_at: Date;
 }

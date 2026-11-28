@@ -68,10 +68,20 @@ export class BotExternalDeliveryService {
       if (!delivery) return;
       const binding = await channelBindingRepository.find(delivery.workspaceId, delivery.bindingId);
       const message = await channelRepository.find(delivery.workspaceId, delivery.id);
-      if (!message || !binding?.enabled || binding.nodeId !== delivery.nodeId || message.authorNodeId !== delivery.nodeId || message.meta.bindingId !== binding.id) {
+      const { botTakeoverService } = await import('./BotTakeoverService.js');
+      // The owner's own words typed in a taken-over conversation; never model output.
+      const humanReply = Boolean(message && botTakeoverService.isHumanReply(message));
+      if (!message || !binding?.enabled || binding.nodeId !== delivery.nodeId || (humanReply ? message.authorNodeId !== null : message.authorNodeId !== delivery.nodeId)
+        || message.meta.bindingId !== binding.id) {
         await botDeliveryRepository.settle(delivery, 'cancelled'); return;
       }
-      const notificationGuard = message.meta.canvasNotification ? async () => {
+      // While the owner attends this chat, nothing the bot authored is sent there.
+      if (!humanReply && binding.humanTakeoverAt) { await botDeliveryRepository.settle(delivery, 'cancelled'); return; }
+      const notificationGuard = humanReply ? async () => {
+        const current = await channelBindingRepository.find(delivery!.workspaceId, binding.id);
+        if (!current) throw new Error('BOT_PUBLIC_GRANT_REVOKED');
+        botTakeoverService.approvedReply(message, current);
+      } : message.meta.canvasNotification ? async () => {
         const current = await channelBindingRepository.find(delivery!.workspaceId, binding.id);
         if (!current) throw new Error('BOT_PUBLIC_GRANT_REVOKED');
         await (await import('./BotNotificationService.js')).botNotificationService.approved(message, current);
@@ -85,7 +95,7 @@ export class BotExternalDeliveryService {
       let approvedArtifacts: BotArtifact[] = [];
       try {
         const { botSafetyService } = await import('./BotSafetyService.js');
-        const approval = message.meta.canvasNotification
+        const approval = humanReply ? botTakeoverService.approvedReply(message, binding) : message.meta.canvasNotification
           ? await (await import('./BotNotificationService.js')).botNotificationService.approved(message, binding)
           : message.replyToId ? await botSafetyService.approved(delivery.workspaceId, delivery.nodeId, message.replyToId, message.body, message.id)
           : (() => { throw new Error('BOT_PUBLIC_REPLY_UNAPPROVED'); })();
@@ -119,21 +129,27 @@ export class BotExternalDeliveryService {
       if (!await this.routineAllowed(delivery, message, binding)) {
         await botDeliveryRepository.settle(delivery, 'cancelled'); return;
       }
+      if (binding.kind === 'simulator') {
+        // "Testar como cliente": the reviewed reply passed every check above and is
+        // already in the in-app transcript. Nothing leaves Orkestrai.
+        await botDeliveryRepository.settle(delivery, 'accepted'); return;
+      }
       if (binding.kind === 'whatsapp') {
         const { whatsappBotService } = await import('./WhatsAppBotService.js');
         dispatchStarted = true;
         const source = message.replyToId ? await channelRepository.find(delivery.workspaceId, message.replyToId) : null;
         const args = [delivery.workspaceId, delivery.nodeId, binding.id, message.body, delivery.id, artifacts, source ?? undefined] as const;
-        if (notificationGuard) await whatsappBotService.send(...args, notificationGuard);
+        if (humanReply) await whatsappBotService.send(...args, notificationGuard, 'user');
+        else if (notificationGuard) await whatsappBotService.send(...args, notificationGuard);
         else await whatsappBotService.send(...args);
-      } else {
+      } else if (binding.kind === 'telegram' || binding.kind === 'slack') {
         let index = 0;
         for (const part of channelTextChunks(botArtifactText(message.body, artifacts))) {
           await integrationExecutionService.execute(delivery.workspaceId, {
             integrationId: binding.integrationId, action: `${binding.kind}.send_message`,
             input: binding.kind === 'telegram' ? { chatId: binding.externalChatId, text: part } : { channel: binding.externalChatId, text: part },
             idempotencyKey: `bot-reply:${delivery.id}:text:${index++}`,
-          }, { actorType: 'agent', actorId: delivery.nodeId, ...(notificationGuard ? { beforeDispatch: notificationGuard } : {}) });
+          }, { ...(humanReply ? { actorType: 'user' as const, actorId: null } : { actorType: 'agent' as const, actorId: delivery.nodeId }), ...(notificationGuard ? { beforeDispatch: notificationGuard } : {}) });
         }
         index = 0;
         for (const artifact of artifacts) {
@@ -143,6 +159,8 @@ export class BotExternalDeliveryService {
             idempotencyKey: `bot-reply:${delivery.id}:file:${index++}`,
           }, { actorType: 'agent', actorId: delivery.nodeId, ...(notificationGuard ? { beforeDispatch: notificationGuard } : {}) });
         }
+      } else {
+        await botDeliveryRepository.settle(delivery, 'cancelled'); return;
       }
       await botDeliveryRepository.settle(delivery, 'accepted');
       await channelBindingRepository.update(binding.id, { lastError: null });

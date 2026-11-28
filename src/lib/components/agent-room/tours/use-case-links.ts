@@ -1,5 +1,8 @@
 /** Maps every documented use case to the guided tour that exercises it. */
 export const USE_CASE_TOUR_IDS: Record<string, string> = {
+  'bot-test-as-customer': 'bot-test-as-customer',
+  'bot-human-takeover': 'bot-human-takeover',
+  'bot-business-hours': 'bot-business-hours',
   'canvas-bot-updates': 'canvas-bot-updates',
   'bot-presets': 'bot-presets',
   'bot-transfer': 'bot-transfer',

@@ -18,9 +18,9 @@ export class BotStatusService {
       const nodeId = source.channel.slice(3);
       const [binding, node, workspace] = await Promise.all([channelBindingRepository.find(workspaceId, source.meta.bindingId), workspaceRepository.getNode(nodeId), workspaceRepository.getWorkspace(workspaceId)]);
       if (!workspace || workspace.suspendedAt || !binding?.enabled || binding.nodeId !== nodeId || botSafetyService.bindingScope(binding) !== source.meta.bindingScope
-        || node?.workspaceId !== workspaceId || !(node.payload as TerminalNodePayload).personalBot) return null;
+        || node?.workspaceId !== workspaceId || !(node.payload as TerminalNodePayload).personalBot || binding.humanTakeoverAt) return null;
       const message = await channelRepository.save({ workspaceId, channel: source.channel, authorKind: 'agent', authorNodeId: nodeId, replyToId: sourceId,
-        body: botFailureText(kind), meta: { bindingId: binding.id, operationalFailure: { kind, sourceId, bindingScope: source.meta.bindingScope } } }, uuidv7());
+        body: botFailureText(kind), meta: { bindingId: binding.id, ...(source.meta.simulation === true ? { simulation: true } : {}), operationalFailure: { kind, sourceId, bindingScope: source.meta.bindingScope } } }, uuidv7());
       await channelRepository.mergeMeta(workspaceId, sourceId, { failureNoticeId: message.id, modelFailureKind: kind });
       await botDeliveryRepository.create(workspaceId, nodeId, binding.id, message.id);
       return message;

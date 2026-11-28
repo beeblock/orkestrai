@@ -15,6 +15,8 @@
   import BotExportCard from '$lib/components/agent-room/bots/BotExportCard.svelte';
   import BotServiceDesk from '$lib/components/agent-room/bots/BotServiceDesk.svelte';
   import BotUsage from '$lib/components/agent-room/bots/BotUsage.svelte';
+  import BotSimulator from '$lib/components/agent-room/bots/BotSimulator.svelte';
+  import BotBusinessHoursEditor from '$lib/components/agent-room/bots/BotBusinessHoursEditor.svelte';
   import { botApi, type BotProviderOption } from '$lib/components/agent-room/bots/bot-api.js';
   import AgentChatFace from '$lib/components/agent-room/chat/AgentChatFace.svelte';
   import AgentAlwaysOnPanel from '$lib/components/agent-room/chat/AgentAlwaysOnPanel.svelte';
@@ -230,6 +232,7 @@
           <h2>{selected.title}</h2>
           <p data-testid="agent-profile-status"><AgentGlyph tone={agentTone(botActivity(selected))} label={botStatus(selected)} size={10} /><span>{botStatus(selected)}{#if selectedSince}{` · ${selectedSince}`}{/if}</span><span aria-hidden="true">·</span><span class="truncate">{providerName(selected)}</span></p>
         </div>
+        <div class="heading-actions"><BotSimulator {workspaceId} bot={selected} /></div>
       </header>
       {#if selected.usageBlock}
         <div class="notice" role="status" data-testid="bot-quota-notice">
@@ -306,6 +309,7 @@
                   <BotEditor layout="section" part="profile" bot={selected} {workspaceId} {providers} onSaved={bot => void profileSaved(bot)} />
                   <BotSafetyEditor layout="section" bot={selected!} {workspaceId} onSaved={() => void refresh()} />
                   <BotKnowledge bot={selected!} {workspaceId} />
+                  <BotBusinessHoursEditor bot={selected!} {workspaceId} onSaved={() => void refresh()} />
                   <section class="card" aria-labelledby="bot-runtime-heading">
                     <header class="card-head"><h3 id="bot-runtime-heading">{m['bots.runtime_controls']()}</h3><p>{m['bots.settings_runtime_hint']()}</p></header>
                     {@render runtime(false)}

@@ -9,6 +9,8 @@ export type WorkflowRun = {
   /** Who stopped a cancelled run: the owner, or the server after a grant/source/plan change. */
   stopReason?: 'owner' | 'automatic';
   publicScope?: { bindingId: string; bindingDigest: string; policyDigest: string };
+  /** In-app test chat: `dry_run` stops after the acknowledgment and creates no Canvas/Kanban work. */
+  simulation?: 'dry_run' | 'full'; simulatedStop?: boolean;
   steps: Array<{ messageId: string; taskId?: string; output?: string }>;
 };
 function map(row: AgentBotWorkflowRun): WorkflowRun {

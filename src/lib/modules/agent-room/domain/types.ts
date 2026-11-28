@@ -693,6 +693,9 @@ export type TerminalNodePayload = {
   botWorkflow?: import('../contracts/schemas/bot-workflow.schema.js').BotWorkflow | null;
   botSafetyRevision?: number;
   botSafety?: import('../contracts/schemas/bot-safety.schema.js').BotSafetySettings;
+  /** Service hours for customer chats; owner and trusted commands are never gated by them. */
+  botBusinessHours?: import('../contracts/schemas/bot-business-hours.schema.js').BotBusinessHours;
+  botBusinessHoursRevision?: number;
   agentTransport?: 'terminal' | 'structured';
   /** Provider session identifiers only; never credentials or transcript bodies. */
   structuredConversations?: Record<string, string>;

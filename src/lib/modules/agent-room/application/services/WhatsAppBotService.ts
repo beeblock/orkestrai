@@ -526,7 +526,7 @@ export class WhatsAppBotService {
   async disconnectWorkspace(workspaceId: string) {
     for (const connection of await botConnectionRepository.list(workspaceId)) await this.disconnect(workspaceId, connection.id);
   }
-  async send(workspaceId: string, nodeId: string, bindingId: string, body: string, messageId: string, artifacts: BotArtifact[] = [], source?: import('../../domain/channels.js').ChannelMessage, beforeDispatch?: () => Promise<void>) {
+  async send(workspaceId: string, nodeId: string, bindingId: string, body: string, messageId: string, artifacts: BotArtifact[] = [], source?: import('../../domain/channels.js').ChannelMessage, beforeDispatch?: () => Promise<void>, actor: 'agent' | 'user' = 'agent') {
     const binding = await channelBindingRepository.find(workspaceId, bindingId);
     if (!binding?.enabled || binding.kind !== 'whatsapp' || binding.nodeId !== nodeId || !validJid(binding.externalChatId)) throw new Error('BOT_CONNECTION_UNAVAILABLE');
     const connection = await this.require(workspaceId, binding.integrationId), link = await this.open(connection);
@@ -551,7 +551,7 @@ export class WhatsAppBotService {
       files.push({ ...artifact, bytes });
     }
     await autonomyPolicyService.execute({ workspaceId, capability: 'integration', operation: 'whatsapp.linked.send_message',
-      target: binding.externalChatId, mutation: true, risk: 'external_publication', actorType: 'agent', actorId: nodeId,
+      target: binding.externalChatId, mutation: true, risk: 'external_publication', actorType: actor, actorId: actor === 'agent' ? nodeId : null,
       input: { bindingId, messageId }, network: { url: 'https://web.whatsapp.com/', method: 'POST' }, certainty: 'semantic' }, async () => {
       const latest = await channelBindingRepository.find(workspaceId, bindingId);
       if (!latest?.enabled || latest.externalChatId !== binding.externalChatId || link.stopped) throw new Error('BOT_CONNECTION_UNAVAILABLE');

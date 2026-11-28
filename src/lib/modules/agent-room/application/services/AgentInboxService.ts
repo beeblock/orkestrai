@@ -26,6 +26,7 @@ import { providerProfileService } from './ProviderProfileService.js';
 import { agentStorageRoots } from '../../infrastructure/transcript/AgentStorageRoots.js';
 import { resolveWslTrackingContext, terminalExecutionRuntime, wslHostPath } from '../../infrastructure/WslRuntime.js';
 import type { TerminalNodePayload } from '../../domain/types.js';
+import { channelBindingRepository } from '../../infrastructure/repositories/ChannelBindingRepository.js';
 import { hasReplyRecipient, savedExternalReply } from '../../infrastructure/ExternalReplyReceipt.js';
 
 /**
@@ -855,7 +856,10 @@ export class AgentInboxService {
     const live: AgentMessageEnvelope[] = [];
     for (const envelope of queued) {
       if (envelope.workspaceId !== workspaceId) continue;
-      if (await this.isRelevant(envelope)) live.push(envelope);
+      const takeover = await this.humanTakeover(envelope);
+      // A finished workflow's result waits for "Devolver ao bot"; it is not lost.
+      if (takeover === 'hold') continue;
+      if (takeover !== 'obsolete' && await this.isRelevant(envelope)) live.push(envelope);
       else await this.cancel(envelope, 'obsolete');
     }
     if (!live.length) return null;
@@ -903,7 +907,7 @@ export class AgentInboxService {
     }
     if (!batch.length) return null;
     const titles = await this.titles(workspaceId);
-    const ownerBatch = batch.every(envelope => envelope.kind === 'owner' && !['telegram', 'slack', 'whatsapp'].includes(String(envelope.metadata.via)));
+    const ownerBatch = batch.every(envelope => envelope.kind === 'owner' && !['telegram', 'slack', 'whatsapp', 'simulator'].includes(String(envelope.metadata.via)));
     const learningContext = ownerBatch
       ? await agentLearningService.contextForDelivery(workspaceId, nodeId, batch.map(envelope => envelope.content).join('\n').slice(0, 4000))
       : '';
@@ -963,7 +967,7 @@ export class AgentInboxService {
       }
       await agentTerminalDeliveryService.deliver({
         conversationKey: structuredConversation(batch.envelopes[0]),
-        ...((originBindingId || ['telegram', 'slack', 'whatsapp'].includes(String(lead.metadata.via))) ? {
+        ...((originBindingId || ['telegram', 'slack', 'whatsapp', 'simulator'].includes(String(lead.metadata.via))) ? {
           publicOrigin: { type: 'external' as const,
             bindingId: originBindingId,
             channelMessageId: originMessageId },
@@ -1008,7 +1012,7 @@ export class AgentInboxService {
           void submissionWrites.catch(() => undefined);
         },
         isStillRelevant: async () => {
-          for (const envelope of batch.envelopes) if (await this.isRelevant(envelope)) return true;
+          for (const envelope of batch.envelopes) if (await this.humanTakeover(envelope) !== 'obsolete' && await this.isRelevant(envelope)) return true;
           return false;
         },
       });
@@ -1215,6 +1219,28 @@ export class AgentInboxService {
     const waiters = this.waiters.get(messageId);
     if (!waiters) return;
     for (const waiter of [...waiters]) waiter(result);
+  }
+
+  /** "Assumir conversa": withdraw this chat's queued customer messages now, not at the next drain. */
+  async withdrawTakenOver(workspaceId: string, nodeId: string, bindingId: string): Promise<number> {
+    let withdrawn = 0;
+    for (const envelope of await controlCenterRepository.inboxEnvelopes(nodeId, ['queued'])) {
+      if (envelope.workspaceId !== workspaceId || envelope.metadata.bindingId !== bindingId || await this.humanTakeover(envelope) !== 'obsolete') continue;
+      await this.cancel(envelope, 'human_takeover');
+      withdrawn++;
+    }
+    return withdrawn;
+  }
+
+  /**
+   * The owner took this chat over: its queued customer messages never reach the
+   * model (they stay visible in Orkestrai); a workflow result waits for release.
+   */
+  private async humanTakeover(envelope: AgentMessageEnvelope): Promise<'obsolete' | 'hold' | null> {
+    if (envelope.kind !== 'owner' || typeof envelope.metadata.bindingId !== 'string') return null;
+    const binding = await channelBindingRepository.find(envelope.workspaceId, envelope.metadata.bindingId);
+    if (!binding?.humanTakeoverAt) return null;
+    return envelope.metadata.botWorkflowResult === true ? 'hold' : 'obsolete';
   }
 
   private async isRelevant(envelope: AgentMessageEnvelope): Promise<boolean> {

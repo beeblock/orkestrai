@@ -140,9 +140,11 @@ export class ChannelRepository {
   async list(
     workspaceId: string,
     channel: string,
-    input: { before?: string | null; beforeId?: string | null; includeInstant?: boolean; limit?: number } = {},
+    input: { before?: string | null; beforeId?: string | null; includeInstant?: boolean; limit?: number; excludeSimulation?: boolean } = {},
   ): Promise<ChannelMessage[]> {
     const query = AgentChannelMessage.query().where('workspace_id', workspaceId).where('channel', channel).whereNull('hidden_at');
+    // The in-app "test as a customer" chat has its own view; it never mixes into the bot's conversation.
+    if (input.excludeSimulation) query.whereNested(real => real.whereNull('meta_json').orWhere('meta_json', 'not like', '%"simulation":true%'));
     const { before, beforeId } = input;
     if (before && beforeId) {
       query.whereNested((older) => {
@@ -151,6 +153,36 @@ export class ChannelRepository {
     } else if (before) query.where('created_at', input.includeInstant ? '<=' : '<', before);
     const rows = await query.orderBy('created_at', 'desc').orderBy('id', 'desc').limit(Math.min(200, Math.max(1, input.limit ?? 80))).get();
     return rows.map(mapChannelMessage);
+  }
+
+  /**
+   * One connected conversation (a binding) inside a bot's direct channel: inbound
+   * messages, reviewed bot replies, fixed notices and the owner's own replies.
+   * Newest first; binding ids are UUIDs, so the pattern needs no escaping.
+   */
+  async listForBinding(workspaceId: string, channel: string, bindingId: string, limit = 60): Promise<ChannelMessage[]> {
+    if (!/^[0-9a-f-]{36}$/i.test(bindingId)) return [];
+    const rows = await AgentChannelMessage.query().where('workspace_id', workspaceId).where('channel', channel).whereNull('hidden_at')
+      .where('meta_json', 'like', `%"bindingId":"${bindingId}"%`).orderBy('created_at', 'desc').orderBy('id', 'desc')
+      .limit(Math.min(200, Math.max(1, limit))).get();
+    return rows.map(mapChannelMessage).filter(message => message.meta.bindingId === bindingId);
+  }
+
+  /** Customer messages kept for the next opening of one conversation, oldest first. */
+  async listHeldExternal(workspaceId: string, channel: string, bindingId: string, since: string, limit = 50): Promise<ChannelMessage[]> {
+    if (!/^[0-9a-f-]{36}$/i.test(bindingId)) return [];
+    const rows = await AgentChannelMessage.query().where('workspace_id', workspaceId).where('channel', channel).where('author_kind', 'external')
+      .where('created_at', '>=', since).where('meta_json', 'like', '%"businessHoursHeld":true%').where('meta_json', 'like', `%"bindingId":"${bindingId}"%`)
+      .orderBy('created_at', 'asc').orderBy('id', 'asc').limit(Math.min(200, Math.max(1, limit))).get();
+    return rows.map(mapChannelMessage).filter(message => message.meta.bindingId === bindingId && message.meta.businessHoursHeld === true);
+  }
+
+  /** Hides one conversation's local history (the in-app test chat reset). */
+  async hideBinding(workspaceId: string, channel: string, bindingId: string): Promise<void> {
+    if (!/^[0-9a-f-]{36}$/i.test(bindingId)) return;
+    const hiddenAt = new Date().toISOString();
+    await AgentChannelMessage.query().where('workspace_id', workspaceId).where('channel', channel).whereNull('hidden_at')
+      .where('meta_json', 'like', `%"bindingId":"${bindingId}"%`).update({ hidden_at: hiddenAt, updated_at: hiddenAt });
   }
 
   /** A message a Telegram or Slack chat delivered, found by its identity in that chat at any age. */

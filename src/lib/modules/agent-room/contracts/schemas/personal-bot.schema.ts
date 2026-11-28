@@ -8,6 +8,8 @@ import { botPresetIds, botPresetLocales } from '../../domain/bot-preset-types.js
 import { botImportSettingsSchema, botTransferDocumentSchema } from './bot-transfer.schema.js';
 import { botKnowledgeCommandSchemas } from './bot-knowledge.schema.js';
 import { botServiceRequestsCommandSchema, botServiceRequestCommandSchema, botUsageCommandSchema } from './bot-service-desk.schema.js';
+import { botBusinessHoursSchema, type BotBusinessHours } from './bot-business-hours.schema.js';
+import { MAX_CHANNEL_BODY } from '../../domain/channels.js';
 
 export const personalBotSettingsSchema = z.object({
   title: z.string().trim().min(1).max(48),
@@ -80,6 +82,18 @@ export const personalBotCommandSchema = z.discriminatedUnion('command', [
   botServiceRequestsCommandSchema,
   botServiceRequestCommandSchema,
   botUsageCommandSchema,
+  z.object({ command: z.literal('business_hours_update'), nodeId: z.string().uuid(), revision: z.number().int().min(0), settings: botBusinessHoursSchema }).strict(),
+  // Human takeover of one connected conversation. The bot stays silent there until released.
+  z.object({ command: z.literal('conversation_takeover'), bindingId: z.string().uuid(), enabled: z.boolean() }).strict(),
+  // Owner-only (never through the agent bridge): read and answer a taken-over conversation.
+  z.object({ command: z.literal('conversation_messages'), bindingId: z.string().uuid(), limit: z.number().int().min(1).max(100).default(60) }).strict(),
+  z.object({ command: z.literal('conversation_reply'), bindingId: z.string().uuid(), body: z.string().trim().min(1).max(MAX_CHANNEL_BODY) }).strict(),
+  // Owner-only in-app "test as a customer" chat; always public, never sent externally.
+  z.object({ command: z.literal('simulator_transcript'), nodeId: z.string().uuid() }).strict(),
+  z.object({ command: z.literal('simulator_send'), nodeId: z.string().uuid(), body: z.string().trim().min(1).max(4_000),
+    senderName: z.string().trim().max(60).default(''), prefix: z.string().trim().max(80).refine(value => !/[\r\n\x00-\x1f]/.test(value)).default(''),
+    runWorkflows: z.boolean().default(false) }).strict(),
+  z.object({ command: z.literal('simulator_reset'), nodeId: z.string().uuid() }).strict(),
 ]);
 
 export type PersonalBotCommand = z.infer<typeof personalBotCommandSchema>;
@@ -90,6 +104,6 @@ export type PersonalBotSummary = {
   profileId: string | null; instructions: string; transport: 'terminal' | 'structured'; sessionId: string | null;
   runtimeMode: 'interactive' | 'on_demand' | 'persistent';
   usageBlock?: AgentUsageBlock | null;
-  safety: BotSafetySettings; safetyRevision: number; workflows?: import('./bot-workflow.schema.js').BotWorkflow[]; workflow?: import('./bot-workflow.schema.js').BotWorkflow | null;
+  safety: BotSafetySettings; safetyRevision: number; businessHours: BotBusinessHours; businessHoursRevision: number; workflows?: import('./bot-workflow.schema.js').BotWorkflow[]; workflow?: import('./bot-workflow.schema.js').BotWorkflow | null;
 };
 export type PersonalBotGroup = BotGroupSettings & { id: string; workspaceId: string; revision: number; archived: boolean };

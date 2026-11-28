@@ -16,6 +16,7 @@
   import * as m from '$lib/paraglide/messages.js';
   import { getLocale } from '$lib/paraglide/runtime.js';
   import { botApi } from '../bots/bot-api.js';
+  import BotConversationTakeover from '../bots/BotConversationTakeover.svelte';
   import ModelCombobox from '../canvas/ModelCombobox.svelte';
   import { SegmentedControl } from '$lib/components/ui/segmented';
 
@@ -324,6 +325,7 @@
             <div class="min-w-0"><label for={`canvas-notifications-${binding.id}`}>{m['bots.canvas_notifications']()}</label><p class="hint">{m['bots.canvas_notifications_hint']()}</p></div>
             <Switch id={`canvas-notifications-${binding.id}`} checked={binding.canvasNotifications ?? false} disabled={saving} onCheckedChange={(value: boolean) => void toggleCanvasNotifications(binding, value)} aria-label={m['bots.canvas_notifications']()} />
           </div>
+          <BotConversationTakeover {workspaceId} {binding} name={routeName(binding)} {botTitle} />
           {#if editingBindingId === binding.id}
             <form class="route-edit" aria-label={m['bots.edit_route']()} onsubmit={event => { event.preventDefault(); void saveBinding(binding); }}>
               <SegmentedControl fill label={m['bots.reply_when']()} value={editReplyMode} onValueChange={value => (editReplyMode = value)} options={[{ value: 'prefix', label: m['bots.reply_prefix']() }, { value: 'all', label: m['bots.reply_all']() }]} />

@@ -18,6 +18,7 @@ function parseSenders(value: unknown): string[] {
 
 export function mapBinding(model: AgentChannelBinding): ChannelBinding {
   const inbound = model.getAttribute('last_inbound_at');
+  const takeover = model.getAttribute('human_takeover_at');
   return {
     id: model.getAttribute('id'),
     workspaceId: model.getAttribute('workspace_id'),
@@ -33,8 +34,13 @@ export function mapBinding(model: AgentChannelBinding): ChannelBinding {
     lastError: model.getAttribute('last_error') ?? null,
     lastInboundAt: inbound ? toIso(inbound) : null,
     createdAt: toIso(model.getAttribute('created_at')),
+    humanTakeoverAt: takeover ? toIso(takeover) : null,
+    humanTakeoverId: model.getAttribute('human_takeover_id') ?? null,
   };
 }
+
+/** Internal business-hours bookkeeping; never part of the public binding contract. */
+export type BindingHoursState = { closedNoticePeriod: string | null; heldSince: string | null };
 
 export class ChannelBindingRepository {
   async create(input: { workspaceId: string; nodeId: string; integrationId: string; kind: ChannelBindingKind; externalChatId: string; allowedSenders: string[]; replyPrefixes?: string[] }): Promise<ChannelBinding> {
@@ -74,8 +80,13 @@ export class ChannelBindingRepository {
     return model && model.getAttribute('workspace_id') === workspaceId ? mapBinding(model) : null;
   }
 
-  async update(id: string, values: { enabled?: boolean; canvasNotifications?: boolean; canvasNotificationRevision?: number; allowedSenders?: string[]; replyPrefixes?: string[]; cursor?: string | null; lastError?: string | null; lastInboundAt?: string }): Promise<void> {
+  async update(id: string, values: { enabled?: boolean; canvasNotifications?: boolean; canvasNotificationRevision?: number; allowedSenders?: string[]; replyPrefixes?: string[]; cursor?: string | null; lastError?: string | null; lastInboundAt?: string;
+    humanTakeoverAt?: string | null; humanTakeoverId?: string | null; closedNoticePeriod?: string | null; heldSince?: string | null }): Promise<void> {
     await AgentChannelBinding.query().where('id', id).update({
+      ...(values.humanTakeoverAt !== undefined ? { human_takeover_at: values.humanTakeoverAt } : {}),
+      ...(values.humanTakeoverId !== undefined ? { human_takeover_id: values.humanTakeoverId } : {}),
+      ...(values.closedNoticePeriod !== undefined ? { closed_notice_period: values.closedNoticePeriod } : {}),
+      ...(values.heldSince !== undefined ? { business_hours_held_since: values.heldSince } : {}),
       ...(values.enabled !== undefined ? { enabled: values.enabled } : {}),
       ...(values.canvasNotifications !== undefined ? { canvas_notifications: values.canvasNotifications } : {}),
       ...(values.canvasNotificationRevision !== undefined ? { canvas_notification_revision: values.canvasNotificationRevision } : {}),
@@ -86,6 +97,19 @@ export class ChannelBindingRepository {
       ...(values.lastInboundAt !== undefined ? { last_inbound_at: values.lastInboundAt } : {}),
       updated_at: new Date().toISOString(),
     });
+  }
+
+  async hoursState(id: string): Promise<BindingHoursState> {
+    const row = await AgentChannelBinding.find(id);
+    const held = row?.getAttribute('business_hours_held_since');
+    return { closedNoticePeriod: row?.getAttribute('closed_notice_period') ?? null, heldSince: held ? toIso(held) : null };
+  }
+
+  /** Bindings with messages waiting for the next opening. The table is small and indexed by id. */
+  async listHeld(): Promise<Array<ChannelBinding & BindingHoursState>> {
+    const rows = await AgentChannelBinding.query().whereNotNull('business_hours_held_since').limit(500).get();
+    return rows.map(row => ({ ...mapBinding(row), closedNoticePeriod: row.getAttribute('closed_notice_period') ?? null,
+      heldSince: toIso(row.getAttribute('business_hours_held_since')) }));
   }
 
   /** Telegram acknowledges updates per bot token, so every binding of one integration shares its cursor. */
