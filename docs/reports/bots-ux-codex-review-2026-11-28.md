@@ -3,6 +3,7 @@
 ## Branch and scope
 
 - Reviewed Claude commit **637a55e9**, branch **feat/bots-ux**, based on **1126e7b8** from feat/bot-canvas-notifications.
+- Review code commit: **4c3e98f6** (`fix(bots): preserve settings drafts across live updates`), appended without rewriting Claude's commit.
 - Worktree: `/private/tmp/orkestrai-bots-ux-20261128`. Continue here/on this branch; do not resume the older branch or the owner's unrelated checkout.
 - Keep the six-tab UX, existing business rules, APIs, native transports and permissions. This review adds UI concurrency/recovery fixes and regressions. No public release or push is part of the local-preview request.
 
@@ -56,17 +57,24 @@ Do not wrap the forms in a new fieldset layout ancestor. Intermediate review bui
 - Focused workflow/docs/tour/preset checks: **55 passed**, including 31 backend workflow cases. After documentation edits, all **24** catalog/preset checks passed again.
 - Final production build (including adapter-node and native Computer/messages bundles): passed. All five changed Svelte components also compile without component warnings.
 - Final production-browser suite: **47 passed / 0 failed**, one worker, no retries, including ten new concurrency/recovery cases and existing Bots/Conversation coverage in all three UI languages (`browser-final-checked.log`). The final four delayed-save cases pass with per-mount form IDs.
-- Exploratory browser check, ad-hoc package and verified local installation: pending completion below.
+- Exploratory check with agent-browser against a separate isolated production server: saved the support workflow, confirmed native execution, retained an instructions draft across Settings → Channels → Settings and discarded it. Inspected desktop light-theme screenshots and narrow dark-theme fixture evidence. Browser console and error lists were empty. No live provider turn or external message was sent.
 - Claude's reported full-suite result remains 3,656 passed / 42 skipped / three unrelated timing failures. It has not been relabeled as a new clean full-suite result by this review.
 - No Windows hardware or real WhatsApp QR/audio round trip is claimed. Those remain required before teaching the Windows-specific setup on 2026-11-30. Browser transport fixtures do not prove an actual phone connection.
 - Never publish the `before/` screenshots in `/private/tmp/orkestrai-bots-ux-20261128-qa.noindex`: they contain the owner's real conversation text. This review uses only mocked after-screens and its own isolated fixtures.
 
 ## Disk and local handoff
 
-Removed only npm's regenerable download cache (`~/.npm/_cacache`), preserving `_npx` runtimes and account data: **0.73 GiB freed**. Retain the latest app rollback ZIP and the separate profile-switch data rollback. Further owned build/test cleanup follows successful local replacement.
+**Installed and verified:** **0.56.0-beta.4**, ARM64, `/Applications/Orkestrai.app`. Packaged through `scripts/package-macos.sh --arm64 --dir -c.extraMetadata.version=0.56.0-beta.4`, with certificate-signing variables cleared, automatic identity discovery disabled and ad-hoc signing. No push, public tag or release was made.
+
+- Awaited package completion, deep/strict signature verification and microphone/automation entitlement checks on the main app and four helpers. These checks do not prove actual hardware consent or release microphone behavior.
+- Compared **3,373 build/Electron/CLI payload files** against the tested source, before and after replacement. Matching SHA-256 manifest: `3d7f700e989b13872655356c9752a1cfa733c7b960e6e64896dc77318c3179c2`.
+- Gracefully closed the installed app and waited for its Core/helpers/bridge processes to exit. Used `scripts/install-local-macos.mjs` and awaited its complete copy, startup health check and rollback ZIP verification.
+- Read-only fingerprints of the owner's Superapp bot configuration and saved provider-conversation identities were identical before replacement, afterwards and after cleanup. Only hashes were recorded; no credentials or conversation text were exported.
+- Kept the latest verified app rollback ZIP outside Applications and the separate existing profile-switch data rollback. Removed the unpacked package, `.svelte-kit`, isolated test runtimes/results and temporary model-free QA caches, retaining reports, logs and synthetic screenshots. Cleanup removed **1.545 GiB**, in addition to **0.73 GiB** of npm download cache removed earlier (approximately **2.27 GiB** total). Available disk space at handoff: approximately **20 GiB**.
+- To let Claude continue promptly, retained this active worktree's dependencies (about 2.4 GB). Restored `better-sqlite3` and `node-pty` to the Node.js 24.12.0 ABI after Electron packaging; an in-memory SQLite query and an isolated real PTY smoke both passed. No dependency reinstall is required to resume development here. Generated `.svelte-kit` state will be recreated by the normal sync/build commands.
 
 Read-only allocation snapshot: Codex sessions approximately 14 GB, its `thread_history_1.sqlite` 3.45 GiB, all Codex data approximately 19 GB; Orkestrai user data approximately 6.8 GB (including a 2.04 GiB code graph, its latest 1.88 GiB backup, the 0.70 GiB main database and its latest backup); Superapp project approximately 33 GB. These histories, project files and current recovery backups were preserved. The OS also reported about 9 GiB of swap usage during compilation; this is a memory-pressure metric, not a measured attribution of historical disk growth.
 
 ## Handoff for Claude
 
-Continue **feat/bots-ux** in the worktree above, including the Codex review commit(s) recorded at handoff. Keep draft-bound policy revisions, per-field live rebasing, pending-save input protection, local adoption of saved policies without page-level re-keying, workflow selection through UUID replacement and the routine error/retry state. Extend `tests/e2e/bot-settings-concurrency.spec.ts` when changing these flows. The selected-workflow assertion is also in `tests/e2e/bots.spec.ts` in all three locale cases. No API/schema/permission relaxation was needed.
+Continue **feat/bots-ux** in the worktree above, including **4c3e98f6** and this final documentation update. For concurrent work, create another branch/worktree from that reviewed commit; do not alter a worktree while it is packaging. Keep draft-bound policy revisions, per-field live rebasing, pending-save input protection, unique per-mount Superforms IDs, local adoption of saved policies without page-level re-keying, workflow selection through UUID replacement and the routine error/retry state. Extend `tests/e2e/bot-settings-concurrency.spec.ts` when changing these flows. The selected-workflow assertion is also in `tests/e2e/bots.spec.ts` in all three locale cases. No API/schema/permission relaxation was needed. The original owner checkout remains on its unrelated branch; it was not switched or modified.
