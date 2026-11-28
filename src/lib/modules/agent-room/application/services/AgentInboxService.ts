@@ -1012,7 +1012,11 @@ export class AgentInboxService {
           void submissionWrites.catch(() => undefined);
         },
         isStillRelevant: async () => {
-          for (const envelope of batch.envelopes) if (await this.humanTakeover(envelope) !== 'obsolete' && await this.isRelevant(envelope)) return true;
+          for (const envelope of batch.envelopes) {
+            const takeover = await this.humanTakeover(envelope);
+            if (takeover === 'hold') throw new Error('BOT_PUBLIC_HUMAN_TAKEOVER');
+            if (takeover !== 'obsolete' && await this.isRelevant(envelope)) return true;
+          }
           return false;
         },
       });
@@ -1023,6 +1027,16 @@ export class AgentInboxService {
     } catch (error) {
       await submissionWrites.catch(() => undefined);
       const message = error instanceof Error ? error.message : String(error);
+      if (message === 'BOT_PUBLIC_HUMAN_TAKEOVER') {
+        // Takeover can start after a batch was prepared. Keep an unsent workflow
+        // result for release; ordinary customer messages now belong to the human.
+        for (const envelope of batch.envelopes) {
+          const current = await controlCenterRepository.findEnvelope(envelope.id);
+          if (current?.state === 'sent' && current.kind === 'owner' && current.metadata.botWorkflowResult === true) await this.requeue(current, message);
+          else if (current?.state === 'sent') await this.cancel(current, 'human_takeover');
+        }
+        return;
+      }
       if (/^BOT_PUBLIC_[A-Z_]+$/.test(message)) {
         const { botSafetyService } = await import('./BotSafetyService.js');
         for (const envelope of batch.envelopes) {

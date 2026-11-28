@@ -6,10 +6,11 @@ import type { StructuredTurn } from '$lib/modules/agent-room/infrastructure/pty/
 import { publicWorkerEnvironment } from '$lib/modules/agent-room/application/adapters/public-bot-worker.js';
 
 const state = vi.hoisted(() => ({ ownerSource: vi.fn(), begin: vi.fn(), prompt: vi.fn(), tools: vi.fn(), assertCurrent: vi.fn(), call: vi.fn(), readAttachment: vi.fn(),
-  publicInstructions: vi.fn(), workflowIntent: vi.fn(), validateReply: vi.fn(), approve: vi.fn(), notice: vi.fn(), prepare: vi.fn() }));
+  publicInstructions: vi.fn(), workflowIntent: vi.fn(), validateReply: vi.fn(), approve: vi.fn(), notice: vi.fn(), prepare: vi.fn(), usageRecord: vi.fn() }));
 vi.mock('$lib/modules/agent-room/infrastructure/repositories/ChannelRepository.js', () => ({ channelRepository: { find: async () => null } }));
 vi.mock('$lib/modules/agent-room/application/services/BotSafetyService.js', () => ({ botSafetyService: state }));
 vi.mock('$lib/modules/agent-room/application/adapters/public-bot-worker.js', async original => ({ ...await original(), preparePublicWorker: state.prepare }));
+vi.mock('$lib/modules/agent-room/application/services/BotUsageService.js', () => ({ botUsageService: { recordTurn: state.usageRecord } }));
 
 describe('public turn runtime versus owner runtime', () => {
   const options: StructuredAgentOptions = { workspaceId: 'workspace', nodeId: 'bot', cwd: '/owner/work', hostCwd: '/owner/work', workspaceRoot: '/owner/work',
@@ -23,6 +24,25 @@ describe('public turn runtime versus owner runtime', () => {
     state.prompt.mockResolvedValue('CUSTOMER_DATA_ONLY'); state.tools.mockResolvedValue([]); state.publicInstructions.mockReturnValue('PUBLIC_RULES');
     state.workflowIntent.mockResolvedValue(null); state.assertCurrent.mockResolvedValue(undefined); state.approve.mockResolvedValue(undefined); state.notice.mockResolvedValue(undefined);
     state.prepare.mockImplementation(async (_provider, _owner, _proxy, instructions) => ({ options: { ...options, instructions, publicWorker: { serverName: 'public' }, session: () => null }, close: vi.fn() }));
+  });
+  it.each([0, 1, -1])('reports a public turn total only when both answer and review report counters (missing call %s)', async missing => {
+    let call = 0;
+    const driver = new BotStructuredDriver('codex', { ...options, personalBot: true }, () => {
+      const index = call++;
+      return { run: async (input: StructuredTurn) => {
+        input.accepted('session', `turn-${index}`);
+        if (index !== missing) input.usage?.({ inputTokens: 100, outputTokens: 10, cachedInputTokens: 0 });
+        return index === 0 ? 'A reviewed public answer.' : '{"allow":true}';
+      }, close: async () => {} };
+    });
+    const input = { ...turn(), usage: vi.fn() };
+    await expect(driver.run(input)).resolves.toBe('A reviewed public answer.');
+    await vi.waitFor(() => expect(state.usageRecord).toHaveBeenCalledOnce());
+    const expected = missing === -1 ? { inputTokens: 200, outputTokens: 20, cachedInputTokens: 0 } : null;
+    expect(state.usageRecord.mock.calls[0][0].usage).toEqual(expected);
+    if (expected) expect(input.usage).toHaveBeenCalledExactlyOnceWith(expected);
+    else expect(input.usage).not.toHaveBeenCalled();
+    await driver.close();
   });
   it('uses the native owner tools for a server-authenticated phone command without a public reviewer', async () => {
     state.ownerSource.mockResolvedValue({ id: 'source' });

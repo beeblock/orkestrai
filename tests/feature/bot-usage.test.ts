@@ -80,6 +80,15 @@ describe('bot usage records', () => {
     expect(await f.summary(terminal.id)).toMatchObject({ metered: false, windows: [{ turns: 0, inputTokens: null }, { turns: 0 }, { turns: 0 }] });
   });
 
+  it('counts human takeover replies as outbound messages', async () => {
+    const f = await fixture();
+    const channel = `dm:${f.bot.id}`;
+    await channelRepository.save({ workspaceId: f.workspace.id, channel, authorKind: 'owner', body: 'My private request.' });
+    await channelRepository.save({ workspaceId: f.workspace.id, channel, authorKind: 'external', body: 'Customer question.' });
+    await channelRepository.save({ workspaceId: f.workspace.id, channel, authorKind: 'owner', body: 'A personal answer to the customer.', meta: { humanReply: { version: 1, bindingId: uuidv7(), takeoverId: uuidv7() } } });
+    expect((await f.summary()).windows[0]).toMatchObject({ messagesIn: 2, messagesOut: 1 });
+  });
+
   it('classifies owner, public, workflow, routine and group turns from identifiers only', async () => {
     const f = await fixture();
     const source = await channelRepository.save({ workspaceId: f.workspace.id, channel: `dm:${f.bot.id}`, authorKind: 'owner', body: 'Investigate the checkout' });

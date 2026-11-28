@@ -13,7 +13,10 @@ import { botDeliveryRepository } from '$lib/modules/agent-room/infrastructure/re
 import { channelBindingService } from '$lib/modules/agent-room/application/services/ChannelBindingService.js';
 import { channelService } from '$lib/modules/agent-room/application/services/ChannelService.js';
 import { channelBridgeService } from '$lib/modules/agent-room/application/services/ChannelBridgeService.js';
-import { agentInboxService } from '$lib/modules/agent-room/application/services/AgentInboxService.js';
+import { AgentInboxService, agentInboxService } from '$lib/modules/agent-room/application/services/AgentInboxService.js';
+import { agentTerminalDeliveryService } from '$lib/modules/agent-room/application/services/AgentTerminalDeliveryService.js';
+import { ptySessionManager } from '$lib/modules/agent-room/infrastructure/pty/PtySessionManager.js';
+import { controlCenterService } from '$lib/modules/agent-room/application/services/ControlCenterService.js';
 import { botSafetyService } from '$lib/modules/agent-room/application/services/BotSafetyService.js';
 import { botStatusService } from '$lib/modules/agent-room/application/services/BotStatusService.js';
 import { BotExternalDeliveryService, botExternalDeliveryService } from '$lib/modules/agent-room/application/services/BotExternalDeliveryService.js';
@@ -132,6 +135,30 @@ describe('human takeover of one connected conversation', () => {
     expect(prompt).toContain('Olá, aqui é a Ana.');
     // The reply revoked before delivery is not presented to the bot as said.
     expect(prompt).not.toContain('Mais um detalhe.');
+  });
+
+  it('keeps a prepared workflow result queued when takeover races with delivery', async () => {
+    const f = await fixture();
+    const inbox = new AgentInboxService();
+    try {
+      const envelope = await agentInboxService.enqueue({ workspaceId: f.workspace.id, toNodeId: f.bot.id, fromNodeId: null, kind: 'owner',
+        content: 'Return the completed workflow result.', metadata: { bindingId: f.binding.id, botWorkflowResult: true } });
+      await controlCenterService.recordInboxTransition(envelope.id, { state: 'sent' });
+      await command(f.workspace.id, { command: 'conversation_takeover', bindingId: f.binding.id, enabled: true });
+      vi.spyOn(ptySessionManager, 'get').mockReturnValue({ transport: 'structured' } as never);
+      // All other checks on the already prepared workflow remain valid.
+      vi.spyOn(inbox as any, 'isRelevant').mockResolvedValue(true);
+      vi.spyOn(agentTerminalDeliveryService, 'deliver').mockImplementation(async input => {
+        await input.isStillRelevant?.();
+        // The public runtime also checks the current takeover before any model starts.
+        throw new Error('BOT_PUBLIC_HUMAN_TAKEOVER');
+      });
+      await (inbox as any).deliverBatch({ workspaceId: f.workspace.id, nodeId: f.bot.id, sessionId: 'prepared', batchId: uuidv7(),
+        envelopes: [envelope], messageIds: [envelope.id], prompt: envelope.content, since: Date.now(), context: { provider: 'codex' } }, () => {});
+      expect(await controlCenterRepository.findEnvelope(envelope.id)).toMatchObject({ state: 'queued', metadata: { botWorkflowResult: true } });
+      await command(f.workspace.id, { command: 'conversation_takeover', bindingId: f.binding.id, enabled: false });
+      expect(await controlCenterRepository.findEnvelope(envelope.id)).toMatchObject({ state: 'queued' });
+    } finally { inbox.reset(); }
   });
 
   it('keeps the takeover switch available to agents through the existing bot command contract', async () => {

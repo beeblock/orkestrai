@@ -43,6 +43,24 @@ describe('bot export and import', () => {
     return { workspace: created, root, agents: nodes, command, bots };
   }
 
+  it('does not export credentials stored in provider preferences', async () => {
+    const f = await workspace('Safe preferences', []);
+    const bot = await f.command<PersonalBotSummary>({ command: 'create', settings: { title: 'Safe preferences', provider: 'codex', instructions: 'Owner rules.' } });
+    const stored = (await workspaceRepository.getNode(bot.id))!;
+    await workspaceRepository.updateNode(bot.id, { payload: { ...(stored.payload as TerminalNodePayload), model: 'sk-proj-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' } as never });
+    await expect(f.command({ command: 'export', nodeId: bot.id })).rejects.toThrow('BOT_EXPORT_CONTAINS_SECRET');
+  });
+
+  it('rejects an export whose UTF-8 file would exceed the import limit', async () => {
+    const f = await workspace('Bounded export', ['Worker']);
+    const bot = await f.command<PersonalBotSummary>({ command: 'create', settings: { title: 'Bounded export', provider: 'codex', instructions: 'Owner rules.' } });
+    const stored = (await workspaceRepository.getNode(bot.id))!;
+    const workflows = Array.from({ length: 32 }, (_, index) => ({ trigger: `/flow-${index}`, acknowledgment: 'Received.',
+      steps: Array.from({ length: 8 }, () => ({ nodeId: f.agents[0].id, instructions: '界'.repeat(6000), validation: '界'.repeat(3000) })) }));
+    await workspaceRepository.updateNode(bot.id, { payload: { ...(stored.payload as TerminalNodePayload), botWorkflows: workflows } as never });
+    await expect(f.command({ command: 'export', nodeId: bot.id })).rejects.toThrow('BOT_EXPORT_TOO_LARGE');
+  });
+
   /** A configured source bot that carries every kind of data that must never leave its workspace. */
   async function sourceBot() {
     const source = await workspace('Instructor', ['Investigate', 'Validate']);

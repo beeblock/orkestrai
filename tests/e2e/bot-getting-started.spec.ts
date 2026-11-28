@@ -95,3 +95,49 @@ test('bot groups edit their settings in a tab with a draft-bound save bar', asyn
     await expect(page.locator('.bot-header')).toContainText('Equipe comercial BR');
   } finally { await request.delete(base); await rm(root, { recursive: true, force: true }); }
 });
+
+test('an untouched group editor follows a remote save and Discard reloads the current revision', async ({ page, request }) => {
+  const root = await mkdtemp(join(tmpdir(), 'bot-group-live-draft-'));
+  const workspace = (await (await request.post('/api/agent-room/workspaces', { data: { name: 'Group live draft', workingDir: root } })).json()).data;
+  const base = `/api/agent-room/workspaces/${workspace.id}`;
+  try {
+    const bot = (await (await request.post(`${base}/bots`, { data: { command: 'create', settings: { title: 'Support', provider: 'codex', instructions: 'UI fixture.' } } })).json()).data;
+    const settings = { title: 'Support team', instructions: 'Initial rules.', memberIds: [bot.id], coordinatorId: bot.id };
+    const group = (await (await request.post(`${base}/bots`, { data: { command: 'group_create', settings } })).json()).data;
+    await page.goto(`/bots?workspace=${workspace.id}&group=${group.id}`);
+    await page.getByRole('tab', { name: labels['bots.tab_settings'], exact: true }).click();
+    const form = page.getByTestId('bot-group-form');
+    expect((await request.post(`${base}/bots`, { data: { command: 'group_update', groupId: group.id, revision: group.revision, settings: { ...settings, title: 'Updated support team' } } })).ok()).toBe(true);
+    await expect(form.locator('input[name=title]')).toHaveValue('Updated support team');
+    await form.locator('textarea[name=instructions]').fill('Unsaved local rules.');
+    expect((await request.post(`${base}/bots`, { data: { command: 'group_update', groupId: group.id, revision: group.revision + 1, settings: { ...settings, title: 'Newest team', instructions: 'Current shared rules.' } } })).ok()).toBe(true);
+    await expect(page.locator('.bot-header')).toContainText('Newest team');
+    await form.getByRole('button', { name: labels['bots.discard'], exact: true }).click();
+    await expect(form.locator('textarea[name=instructions]')).toHaveValue('Current shared rules.');
+    await form.locator('textarea[name=instructions]').fill('Reviewed current rules.');
+    const committed = page.waitForResponse(result => result.url().endsWith(`${base}/bots`) && result.request().postDataJSON()?.command === 'group_update');
+    await form.getByRole('button', { name: labels['bots.save'], exact: true }).click();
+    expect((await committed).ok()).toBe(true);
+  } finally { await page.goto('about:blank'); await request.delete(base); await rm(root, { recursive: true, force: true }); }
+});
+
+test('the final bot settings index item stays selected at the end of the scroll range', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const root = await mkdtemp(join(tmpdir(), 'bot-settings-index-end-'));
+  const workspace = (await (await request.post('/api/agent-room/workspaces', { data: { name: 'Settings index end', workingDir: root } })).json()).data;
+  const base = `/api/agent-room/workspaces/${workspace.id}`;
+  try {
+    const bot = (await (await request.post(`${base}/bots`, { data: { command: 'create', settings: { title: 'Index support', provider: 'codex', instructions: 'UI fixture.' } } })).json()).data;
+    await page.goto(`/bots?workspace=${workspace.id}&node=${bot.id}&tab=settings`);
+    const index = page.getByRole('navigation', { name: labels['bots.settings_index'], exact: true });
+    const last = index.getByRole('button', { name: labels['bots.remove'], exact: true });
+    await last.click();
+    const panel = page.getByRole('tabpanel', { name: labels['bots.tab_settings'], exact: true });
+    await expect.poll(() => panel.evaluate(element => Math.abs(element.scrollHeight - element.clientHeight - element.scrollTop))).toBeLessThan(2);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(last).toHaveAttribute('aria-current', 'location');
+    await page.getByRole('tab', { name: labels['bots.tab_routines'], exact: true }).click();
+    await page.getByRole('tab', { name: labels['bots.tab_settings'], exact: true }).click();
+    await expect(last).toHaveAttribute('aria-current', 'location');
+  } finally { await page.goto('about:blank'); await request.delete(base); await rm(root, { recursive: true, force: true }); }
+});

@@ -20,7 +20,7 @@
       done = m['bots.export_done']({ file: result.fileName });
     } catch (failure) {
       const code = failure instanceof Error ? failure.message : '';
-      error = code === 'BOT_EXPORT_CONTAINS_SECRET' ? m['bots.export_secret']() : code === 'BOT_EXPORT_AGENT_MISSING' ? m['bots.export_agent_missing']()
+      error = code === 'BOT_EXPORT_CONTAINS_SECRET' ? m['bots.export_secret']() : code === 'BOT_EXPORT_TOO_LARGE' ? m['bots.export_too_large']() : code === 'BOT_EXPORT_AGENT_MISSING' ? m['bots.export_agent_missing']()
         : code === 'BOT_EXPORT_AGENT_AMBIGUOUS' ? m['bots.export_agent_ambiguous']() : m['bots.export_failed']();
     } finally { exporting = false; }
   }

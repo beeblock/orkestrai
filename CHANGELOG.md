@@ -31,6 +31,8 @@ pt-BR, English, and Spanish translations.
 
 ### Fixed
 
+- Correct bot service-desk reply attribution in busy chats and count human takeover replies as outgoing. Preserve live group drafts and explicit Settings navigation, scan all portable fields for credentials, bound UTF-8 exports, report only verifiable complete token totals, and retain prepared workflow results across human takeover.
+
 - Preserve bot permission revocations across concurrently open settings: bind the saved revision to its draft, refresh untouched fields from live updates and reload current rules on Discard. Keep native execution in sync after saving a workflow in another tab, prevent edits from being lost during an in-flight save and retain the selected workflow when its temporary ID becomes permanent. Show routine-loading failures with retry instead of falsely reporting an empty list.
 
 - Apply saved bot instructions, personality, reference information, model and effort to the next native turn in the same conversation, including provider-default resets. Restart idle account/provider/terminal changes automatically; preserve drafts and reject genuinely busy transitions before mutation. Expose personality and runtime controls from the editor, merge partial settings safely, retain native conversation histories and keep public customers isolated from private owner rules.

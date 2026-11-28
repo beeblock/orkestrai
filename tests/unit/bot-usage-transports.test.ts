@@ -65,16 +65,26 @@ describe('native transport token usage', () => {
     child.exitCode = 0 as never; child.emit('exit', 0); await driver.close();
   });
 
-  it('uses the first update of a resumed Codex thread as its baseline and reports nothing without updates', () => {
+  it('keeps a resumed Codex turn unknown without a trusted pre-turn baseline', () => {
     const resumed = new CodexTurnUsage(null);
     resumed.update({ total: breakdown(50_000, 40_000, 2_000), last: breakdown(3_000, 2_500, 100) });
     resumed.update({ total: breakdown(54_000, 43_000, 2_200), last: breakdown(4_000, 3_000, 200) });
-    expect(resumed.result()).toEqual({ inputTokens: 7_000, outputTokens: 300, cachedInputTokens: 5_500 });
+    expect(resumed.result()).toBeNull();
+    const next = new CodexTurnUsage(resumed.total);
+    next.update({ total: breakdown(55_000, 43_500, 2_300), last: breakdown(1_000, 500, 100) });
+    expect(next.result()).toEqual({ inputTokens: 1_000, outputTokens: 100, cachedInputTokens: 500 });
     expect(new CodexTurnUsage(null).result()).toBeNull();
     const malformed = new CodexTurnUsage({ input: 0, cached: 0, output: 0, total: 0 });
     malformed.update({ total: { inputTokens: -1, outputTokens: 'many' }, last: {} });
     expect(malformed.result()).toBeNull();
     expect(codexTokens({ inputTokens: 1, cachedInputTokens: 0, outputTokens: 2, totalTokens: 3 })).toEqual({ input: 1, cached: 0, output: 2, total: 3 });
+  });
+
+  it('does not invent a delta after cumulative counters reset mid-turn', () => {
+    const metering = new CodexTurnUsage({ input: 1_000, cached: 500, output: 100, total: 1_100 });
+    metering.update({ total: breakdown(200, 0, 20) });
+    metering.update({ total: breakdown(1_500, 0, 150) });
+    expect(metering.result()).toBeNull();
   });
 
   it('reports Claude Agent SDK result usage with cache reads and writes counted as input, and unknown otherwise', async () => {

@@ -1,4 +1,4 @@
-import { BOT_TRANSFER_EXTENSION, BOT_TRANSFER_FORMAT, BOT_TRANSFER_VERSION, botTransferDocumentSchema,
+import { BOT_TRANSFER_EXTENSION, BOT_TRANSFER_FORMAT, BOT_TRANSFER_VERSION, BOT_TRANSFER_MAX_BYTES, botTransferDocumentSchema,
   type BotImportSettings, type BotTransferDocument } from '../contracts/schemas/bot-transfer.schema.js';
 import type { BotSafetySettings } from '../contracts/schemas/bot-safety.schema.js';
 import type { BotWorkflow } from '../contracts/schemas/bot-workflow.schema.js';
@@ -38,14 +38,16 @@ export function buildBotTransferDocument(source: BotTransferSource, agentTitles:
   });
   // The strict schema is the last gate: a stored value outside the portable bounds fails loudly.
   if (!parsed.success) throw new Error('BOT_EXPORT_INVALID');
+  // UI and CLI save the same pretty-printed UTF-8 JSON; every export must fit the importer.
+  if (new TextEncoder().encode(`${JSON.stringify(parsed.data, null, 2)}\n`).byteLength > BOT_TRANSFER_MAX_BYTES) throw new Error('BOT_EXPORT_TOO_LARGE');
   return parsed.data;
 }
 
 /** Every owner-authored text in the file, for the shared credential scan. */
 export function botTransferTexts(document: BotTransferDocument): string[] {
-  return [document.title, document.instructions, document.publicRole, document.publicKnowledge,
-    ...document.workflows.flatMap(plan => [plan.name ?? '', plan.when ?? '', plan.acknowledgment,
-      ...plan.steps.flatMap(step => [step.agent, step.instructions, step.validation ?? ''])])];
+  const strings = (value: unknown): string[] => typeof value === 'string' ? [value]
+    : Array.isArray(value) ? value.flatMap(strings) : value && typeof value === 'object' ? Object.values(value).flatMap(strings) : [];
+  return strings(document);
 }
 
 export function botTransferFileName(title: string): string {

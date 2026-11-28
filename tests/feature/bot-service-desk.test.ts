@@ -62,6 +62,28 @@ describe('bot service desk read model', () => {
     return { workspace, workers, plan, bot, binding, channel, owner, customer, reply, run, list, service: new BotWorkflowService() };
   }
 
+  it('does not create an incoming request for a human takeover reply', async () => {
+    const f = await fixture();
+    const source = await f.customer('Please help with my order.');
+    const human = await f.owner('I am checking your order personally.', new Date().toISOString(), {
+      bindingId: f.binding.id, humanReply: { version: 1, bindingId: f.binding.id, takeoverId: uuidv7() },
+    });
+    const result = await f.list();
+    expect(result.items.map(item => item.id)).toEqual([source.id]);
+    await expect(botServiceDeskService.detail(f.workspace.id, f.bot.id, human.id, false)).rejects.toThrow('BOT_SERVICE_REQUEST_NOT_FOUND');
+  });
+
+  it('finds the exact final answer after more than 200 unrelated replies', async () => {
+    const f = await fixture();
+    const source = await f.owner('Give me the final report.', ago(90_000));
+    const unrelated = uuidv7();
+    for (let index = 0; index < 205; index++) await f.reply(unrelated, `Progress ${index}`, { createdAt: ago(60_000 - index) });
+    await f.reply(source.id, 'The exact final report.', { createdAt: ago(1_000) });
+    const result = await f.list('all', { limit: 1 });
+    expect(result.items).toMatchObject([{ id: source.id, state: 'completed', result: { text: 'The exact final report.' } }]);
+    expect(await botServiceDeskService.detail(f.workspace.id, f.bot.id, source.id, false)).toMatchObject({ answer: { text: 'The exact final report.' } });
+  });
+
   it('derives each request state from stored messages, replies, deliveries and workflow runs', async () => {
     const f = await fixture();
     const qa = await f.owner('What is on my agenda today?', ago(60_000));

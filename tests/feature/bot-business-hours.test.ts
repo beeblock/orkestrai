@@ -100,12 +100,13 @@ describe('business hours', () => {
     it('sends the fixed notice at most once per conversation per closed period, without a model, and never blocks owner commands', async () => {
       const f = await fixture();
       await f.inbound('Vocês estão abertos?');
+      const first = (await f.messages()).find(message => message.body === 'Vocês estão abertos?')!;
       await f.inbound('Alô?');
       expect(await f.queued()).toHaveLength(0);
       const all = await f.messages();
       const notices = all.filter(message => message.authorKind === 'agent');
       expect(notices).toHaveLength(1);
-      expect(notices[0]).toMatchObject({ body: 'Estamos fechados agora. Respondemos amanhã a partir das 9h.', replyToId: all[0].id,
+      expect(notices[0]).toMatchObject({ body: 'Estamos fechados agora. Respondemos amanhã a partir das 9h.', replyToId: first.id,
         meta: { bindingId: f.binding.id, businessHoursNotice: { periodKey: '2026-12-01T12:00:00.000Z' } } });
       expect(all.filter(message => message.authorKind === 'external').every(message => message.meta.businessHoursClosed)).toBe(true);
 

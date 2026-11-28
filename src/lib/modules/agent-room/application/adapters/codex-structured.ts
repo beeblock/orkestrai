@@ -20,18 +20,19 @@ export function codexTokens(value: unknown): CodexTokens | null {
 /**
  * Codex reports thread-cumulative totals plus the last response. A turn is the
  * difference between its final total and the total before it: zero for a new
- * thread, the previous turn's total when this process saw it, otherwise the
- * first update's total minus that update's last response.
+ * thread or the previous turn's total when this process saw it. A resumed
+ * thread without that baseline stays unknown: its first update may repeat an
+ * earlier response, and `last` does not identify every response of this turn.
  */
 export class CodexTurnUsage {
   private base: CodexTokens | null;
   private latest: CodexTokens | null = null;
   constructor(base: CodexTokens | null) { this.base = base; }
   update(tokenUsage: unknown): void {
-    const info = object(tokenUsage), total = codexTokens(info.total), last = codexTokens(info.last);
+    const info = object(tokenUsage), total = codexTokens(info.total);
     if (!total) return;
-    if (!this.base) this.base = last && last.total <= total.total ? { input: total.input - last.input, cached: total.cached - last.cached, output: total.output - last.output, total: total.total - last.total } : null;
-    if (!this.latest || total.total >= this.latest.total) this.latest = total;
+    if (this.base && (total.input < this.base.input || total.cached < this.base.cached || total.output < this.base.output || total.total < this.base.total)) this.base = null;
+    this.latest = total;
   }
   get total(): CodexTokens | null { return this.latest; }
   result(): StructuredTurnUsage | null {

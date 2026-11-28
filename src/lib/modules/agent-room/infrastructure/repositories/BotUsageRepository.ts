@@ -2,6 +2,7 @@ import { uuidv7 } from '@beeblock/svelar/support';
 import { AgentBotUsageRecord } from '../../domain/models/AgentBotUsageRecord.js';
 import { AgentChannelMessage } from '../../domain/models/AgentChannelMessage.js';
 import { BOT_TURN_KINDS, type BotTurnKind } from '../../contracts/schemas/bot-service-desk.schema.js';
+import { HUMAN_REPLY_SQL } from './channel-message-projections.js';
 
 export type BotUsageInput = {
   workspaceId: string; nodeId: string; provider: string; kind: BotTurnKind; conversationKey: string | null;
@@ -73,8 +74,11 @@ export class BotUsageRepository {
   async messageCounts(workspaceId: string, nodeId: string, since: string): Promise<{ in: number; out: number }> {
     const channel = `dm:${nodeId}`;
     const [inbound, outbound] = await Promise.all([
-      AgentChannelMessage.query().where('workspace_id', workspaceId).where('channel', channel).where('created_at', '>=', since).whereIn('author_kind', ['owner', 'external']).count(),
-      AgentChannelMessage.query().where('workspace_id', workspaceId).where('channel', channel).where('created_at', '>=', since).where('author_kind', 'agent').where('author_node_id', nodeId).count(),
+      AgentChannelMessage.query().where('workspace_id', workspaceId).where('channel', channel).where('created_at', '>=', since)
+        .whereIn('author_kind', ['owner', 'external']).whereRaw(`${HUMAN_REPLY_SQL} = 0`).count(),
+      AgentChannelMessage.query().where('workspace_id', workspaceId).where('channel', channel).where('created_at', '>=', since)
+        .whereNested(sent => sent.whereNested(bot => bot.where('author_kind', 'agent').where('author_node_id', nodeId))
+          .orWhereRaw(`${HUMAN_REPLY_SQL} = 1`)).count(),
     ]);
     return { in: inbound, out: outbound };
   }

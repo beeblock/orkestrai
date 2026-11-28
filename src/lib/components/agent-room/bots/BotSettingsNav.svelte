@@ -1,5 +1,6 @@
 <script lang="ts">
   import * as m from '$lib/paraglide/messages.js';
+  import { createSettingsSectionSelection } from '../settings-section-navigation.js';
 
   /**
    * Builds an index from the Settings cards actually rendered (each card is a section labelled by its
@@ -8,13 +9,24 @@
   let { root }: { root: HTMLElement | null } = $props();
   type Entry = { id: string; label: string; target: HTMLElement };
   let entries = $state<Entry[]>([]), active = $state('');
-  let lastKey = '';
+  let go: (entry: Entry) => void = () => {};
 
   $effect(() => {
     const container = root;
     if (!container) return;
-    const scroller = container.closest<HTMLElement>('.tab-panel') ?? undefined;
-    let observer: IntersectionObserver | undefined;
+    const scroller = container.closest<HTMLElement>('.tab-panel') ?? container;
+    const selection = createSettingsSectionSelection();
+    let current: Entry[] = [], frame = 0;
+    const update = () => {
+      frame = 0;
+      if (!current.length || scroller.clientHeight === 0) return;
+      const top = scroller.getBoundingClientRect().top + scroller.clientTop + 24;
+      const maximum = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+      const observed = maximum > 0 && scroller.scrollTop >= maximum - 1 ? current.at(-1)!
+        : current.find(entry => entry.target.getBoundingClientRect().bottom > top) ?? current.at(-1)!;
+      active = selection.update(scroller.scrollTop, observed.id);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(update); };
     const collect = () => {
       const next: Entry[] = [];
       for (const section of container.querySelectorAll<HTMLElement>('section[aria-labelledby]')) {
@@ -23,26 +35,27 @@
         const label = heading?.textContent?.trim();
         if (label) next.push({ id: section.getAttribute('aria-labelledby')!, label, target: section });
       }
-      const key = next.map(entry => entry.id + entry.label).join('|');
-      if (key !== lastKey) { lastKey = key; entries = next; }
-      observer?.disconnect();
-      observer = new IntersectionObserver(items => {
-        const visible = items.filter(item => item.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-        if (visible) active = (visible.target as HTMLElement).getAttribute('aria-labelledby') ?? active;
-      }, { root: scroller, rootMargin: '0px 0px -60% 0px', threshold: 0 });
-      for (const entry of next) observer.observe(entry.target);
+      if (next.length !== current.length || next.some((entry, index) => entry.id !== current[index]?.id || entry.label !== current[index]?.label || entry.target !== current[index]?.target)) {
+        current = next; entries = next;
+      }
+      schedule();
+    };
+    go = entry => {
+      const margin = parseFloat(getComputedStyle(entry.target).scrollMarginTop) || 0;
+      const target = Math.min(Math.max(0, scroller.scrollHeight - scroller.clientHeight),
+        Math.max(0, scroller.scrollTop + entry.target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientTop - margin));
+      active = selection.select(entry.id, target, scroller.scrollTop);
+      scroller.scrollTo({ top: target, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      entry.target.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex="0"]')?.focus({ preventScroll: true });
+      schedule();
     };
     collect();
     const mutations = new MutationObserver(() => collect());
     mutations.observe(container, { childList: true, subtree: true, characterData: true });
-    return () => { mutations.disconnect(); observer?.disconnect(); };
+    scroller.addEventListener('scroll', schedule, { passive: true });
+    const resize = new ResizeObserver(schedule); resize.observe(scroller);
+    return () => { mutations.disconnect(); resize.disconnect(); scroller.removeEventListener('scroll', schedule); cancelAnimationFrame(frame); go = () => {}; };
   });
-
-  function go(entry: Entry) {
-    active = entry.id;
-    entry.target.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    entry.target.querySelector<HTMLElement>('input, textarea, button, [tabindex]')?.focus({ preventScroll: true });
-  }
 </script>
 
 {#if entries.length > 1}

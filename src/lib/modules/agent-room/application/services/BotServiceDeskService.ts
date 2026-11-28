@@ -145,8 +145,7 @@ export class BotServiceDeskService {
   private async summarize(context: Context, sources: ServiceMessageRow[]) {
     if (!sources.length) return [];
     const runs = await botServiceDeskRepository.runs(sources.map(source => source.id));
-    const oldest = sources.reduce((value, source) => source.createdAt < value ? source.createdAt : value, sources[0].createdAt);
-    const window = await botServiceDeskRepository.replies(context.workspaceId, context.channel, context.nodeId, oldest, context.replyLength);
+    const window = await botServiceDeskRepository.replies(context.workspaceId, context.channel, context.nodeId, sources, context.replyLength);
     const known = new Set(window.map(reply => reply.id));
     const fixed = [...runs.values()].flatMap(run => [run.acknowledgmentId, run.finalId, run.errorId, run.resultMessageId]
       .filter((id): id is string => typeof id === 'string' && !known.has(id)));

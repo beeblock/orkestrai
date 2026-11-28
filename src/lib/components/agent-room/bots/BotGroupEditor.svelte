@@ -20,7 +20,7 @@
   } = $props();
   const initial = untrack(() => ({ title: group?.title ?? '', instructions: group?.instructions ?? '', memberIds: group?.memberIds ?? [], coordinatorId: group?.coordinatorId ?? '' }));
   // The revision belongs to the draft: a stale draft must receive the existing conflict, never borrow a newer revision.
-  let draftRevision = untrack(() => group?.revision);
+  let draftRevision = $state(untrack(() => group?.revision));
   let saving = $state(false), error = $state(false);
   function instanceOptions() { return { id: `bot-group-${layout}-${crypto.randomUUID()}`, resetForm: layout === 'dialog' }; }
   const form = superForm(defaults(initial, zod(botGroupSettingsSchema)), {
@@ -42,12 +42,21 @@
   const { form: data, errors, enhance } = form;
   let baseline = $state.raw(structuredClone(get(data)));
   const dirty = $derived(JSON.stringify($data) !== JSON.stringify(baseline));
+  function adoptCurrent() {
+    if (!group || group.revision < (draftRevision ?? -1)) { data.set(structuredClone(baseline)); return; }
+    const current = { title: group.title, instructions: group.instructions, memberIds: [...group.memberIds], coordinatorId: group.coordinatorId };
+    baseline = structuredClone(current); draftRevision = group.revision; data.set(current);
+  }
+  $effect(() => {
+    if (layout !== 'section' || !group || group.revision <= (draftRevision ?? -1) || dirty || saving) return;
+    untrack(adoptCurrent);
+  });
   const members = $derived(bots.filter(bot => $data.memberIds.includes(bot.id)));
   function toggle(id: string, checked: boolean) {
     $data.memberIds = checked ? [...new Set([...$data.memberIds, id])] : $data.memberIds.filter(value => value !== id);
     if (!$data.memberIds.includes($data.coordinatorId)) $data.coordinatorId = $data.memberIds[0] ?? '';
   }
-  function discard() { if (!saving) { error = false; data.set(structuredClone(baseline)); } }
+  function discard() { if (!saving) { error = false; adoptCurrent(); } }
   const canSave = $derived(!saving && Boolean($data.title.trim()) && Boolean($data.coordinatorId) && (layout === 'dialog' || dirty));
 </script>
 
@@ -83,7 +92,7 @@
 <Dialog.Root open onOpenChange={value => !value && onClose()}>
   <Dialog.Content class="max-h-[90dvh] overflow-y-auto sm:max-w-[540px]">
     <Dialog.Header><Dialog.Title>{group ? m['bots.edit_group']() : m['bots.create_group']()}</Dialog.Title><Dialog.Description>{m['bots.group_hint']()}</Dialog.Description></Dialog.Header>
-    <form use:enhance class="grid gap-4">
+    <form use:enhance class="grid gap-4" inert={saving} aria-busy={saving}>
       {@render fields()}
       <Dialog.Footer><Button variant="outline" type="button" onclick={onClose}>{m['bots.cancel']()}</Button><Button type="submit" disabled={!canSave}>{m['bots.save']()}</Button></Dialog.Footer>
     </form>

@@ -4,6 +4,7 @@ import { AgentBotDelivery } from '../../domain/models/AgentBotDelivery.js';
 import { AgentBoardTask } from '../../domain/models/AgentBoardTask.js';
 import { AgentCanvasNode } from '../../domain/models/AgentCanvasNode.js';
 import type { WorkflowRun } from './BotWorkflowRepository.js';
+import { HUMAN_REPLY_SQL, OPERATIONAL_FAILURE_SQL, REPLY_SOURCE_SQL } from './channel-message-projections.js';
 
 /** A channel message projected for the service desk: the body arrives already clipped. */
 export type ServiceMessageRow = {
@@ -49,7 +50,7 @@ export class BotServiceDeskRepository {
   /** Inbound requests of one bot conversation, newest first, strictly after `before`. */
   async sources(workspaceId: string, channel: string, before: ServiceCursor | null, limit: number, previewLength: number): Promise<ServiceMessageRow[]> {
     const query = projected(previewLength).where('workspace_id', workspaceId).where('channel', channel).whereNull('hidden_at')
-      .whereIn('author_kind', ['owner', 'external']);
+      .whereIn('author_kind', ['owner', 'external']).whereRaw(`${HUMAN_REPLY_SQL} = 0`);
     if (before) query.whereNested(older => older.where('created_at', '<', before.createdAt)
       .orWhereNested(same => same.where('created_at', before.createdAt).where('id', '<', before.id)));
     const rows = await query.orderBy('created_at', 'desc').orderBy('id', 'desc').limit(Math.max(1, Math.min(50, limit))).get();
@@ -58,16 +59,20 @@ export class BotServiceDeskRepository {
 
   async source(workspaceId: string, channel: string, id: string, previewLength: number): Promise<ServiceMessageRow | null> {
     const found = await projected(previewLength).where('id', id).where('workspace_id', workspaceId).where('channel', channel)
-      .whereNull('hidden_at').whereIn('author_kind', ['owner', 'external']).first();
+      .whereNull('hidden_at').whereIn('author_kind', ['owner', 'external']).whereRaw(`${HUMAN_REPLY_SQL} = 0`).first();
     return found ? row(found) : null;
   }
 
-  /** The bot's own messages in that conversation from `since`, oldest first and bounded. */
-  async replies(workspaceId: string, channel: string, nodeId: string, since: string, previewLength: number, limit = 200): Promise<ServiceMessageRow[]> {
-    const rows = await projected(previewLength).where('workspace_id', workspaceId).where('channel', channel)
-      .whereNull('hidden_at').where('author_kind', 'agent').where('author_node_id', nodeId).where('created_at', '>=', since)
-      .orderBy('created_at', 'asc').orderBy('id', 'asc').limit(Math.max(1, Math.min(200, limit))).get();
-    return rows.map(row);
+  /** At most one final answer and failure per source, regardless of unrelated chat traffic. */
+  async replies(workspaceId: string, channel: string, nodeId: string, sources: Array<{ id: string; createdAt: string }>, previewLength: number): Promise<ServiceMessageRow[]> {
+    const found = await Promise.all(sources.slice(0, 50).flatMap(source => [false, true].map(async failure => {
+      const match = await projected(previewLength).where('workspace_id', workspaceId).where('channel', channel)
+        .whereNull('hidden_at').where('author_kind', 'agent').where('author_node_id', nodeId).where('created_at', '>=', source.createdAt)
+        .whereRaw(`${REPLY_SOURCE_SQL} = ?`, [source.id]).whereRaw(`${OPERATIONAL_FAILURE_SQL} = ?`, [failure ? 1 : 0])
+        .orderBy('created_at', 'desc').orderBy('id', 'desc').first();
+      return match ? row(match) : null;
+    })));
+    return found.filter((item): item is ServiceMessageRow => item !== null);
   }
 
   async messages(workspaceId: string, channel: string, ids: string[], previewLength: number): Promise<ServiceMessageRow[]> {
