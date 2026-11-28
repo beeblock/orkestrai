@@ -342,7 +342,6 @@
   .bot-card h3 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
   .field-label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .visibility { padding: 1px 8px; border-radius: 999px; background: var(--app-hover); color: var(--app-text-soft); font-size: 11px; font-weight: 500; }
-  .visibility[data-scope='everyone'] { background: var(--app-accent-soft); color: var(--app-text); }
   .bot-card header p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--app-text-muted); text-wrap: pretty; }
   .bot-save-bar { position: static; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 0; background: linear-gradient(to bottom, transparent, var(--app-canvas) 30%); }
   .bot-save-state { margin-right: auto; font-size: 12px; color: var(--app-text-soft); }

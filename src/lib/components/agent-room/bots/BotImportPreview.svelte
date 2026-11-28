@@ -278,7 +278,7 @@
   @media (min-width: 640px) { .agent-map li { grid-template-columns: minmax(0, 1fr) minmax(0, 200px); align-items: center; } .agent-status { grid-column: 2; } }
   .agent-source { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 2px; }
   .agent-title { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-  .agent-uses { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 11px; line-height: 1.45; color: var(--app-text-muted); }
+  .agent-uses { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-size: 11px; line-height: 1.45; color: var(--app-text-muted); }
   .agent-status { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--app-text-soft); }
   .agent-status[data-tone='warn'] { color: var(--app-text); }
   .agent-status :global(svg) { flex: none; color: var(--app-success); } .agent-status[data-tone='warn'] :global(svg) { color: var(--app-warning); }

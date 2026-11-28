@@ -14,9 +14,9 @@
   import * as m from '$lib/paraglide/messages.js';
 
   let { workspaceId, bot }: { workspaceId: string; bot: PersonalBotSummary } = $props();
-  type Upload = { key: string; name: string; progress: number; error: string };
+  type PendingUpload = { key: string; name: string; progress: number; error: string };
   let overview = $state<BotKnowledgeOverview | null>(null), loading = $state(true), failed = $state(false);
-  let uploads = $state<Upload[]>([]), dragging = $state(false), dragDepth = 0;
+  let uploads = $state<PendingUpload[]>([]), dragging = $state(false), dragDepth = 0;
   let pendingRemoval = $state<BotKnowledgeFileSummary | null>(null), busyFile = $state(''), actionError = $state('');
   let picker = $state<HTMLInputElement | null>(null);
   let generation = 0, refreshed = $state(0);
@@ -78,7 +78,7 @@
     return '';
   }
 
-  function send(file: File, item: Upload, nodeId: string): Promise<string> {
+  function send(file: File, item: PendingUpload, nodeId: string): Promise<string> {
     return new Promise(resolve => {
       // XHR reports upload progress; fetch cannot.
       const request = new XMLHttpRequest();
@@ -106,7 +106,7 @@
     const nodeId = bot.id;
     const accepted = { count: files.length, total: files.reduce((sum, file) => sum + file.size, 0) };
     for (const file of selected) {
-      const item: Upload = { key: crypto.randomUUID(), name: file.name, progress: 0, error: '' };
+      const item: PendingUpload = { key: crypto.randomUUID(), name: file.name, progress: 0, error: '' };
       uploads = [...uploads, item];
       const tracked = uploads.at(-1)!;
       const problem = precheck(file, accepted);
