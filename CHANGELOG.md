@@ -7,6 +7,10 @@ pt-BR, English, and Spanish translations.
 
 ## Unreleased
 
+### Changed
+
+- Organize each bot into Chat, Channels, Workflows, Routines, Activity and Settings tabs instead of a narrow side panel and stacked dialogs. Settings brings identity, model and account, chat replies, phone control, actions and limits, execution and removal onto one page; each section has its own Save, an unsaved-changes indicator and Discard. Workflows list beside the selected workflow, use segmented controls for two-option choices and number their stages. Channels separate connected accounts from the conversations a bot answers, show readable chat names, guide Add conversation in three steps and confirm before removing a conversation. Business rules, APIs and saved data are unchanged.
+
 ### Added
 
 - Configure several named bot workflows, route requests by content or command, and generate an initial reply from the actual message and attachments in the saved voice. Add a support recipe and separate agent work/acceptance fields. Explicit customer grants enable only fixed approved stages; review acknowledgments before dispatch and final results/files before exact-chat delivery, preserve legacy plans and revoke pending work/output on cancellation or policy changes. Expose matching CLI/MCP commands, guides and onboarding tours.

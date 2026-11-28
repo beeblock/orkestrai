@@ -23,15 +23,15 @@ test('configures the public boundary without overwriting private rules and keeps
     await page.setViewportSize({ width: 1040, height: 640 });
     await page.goto(`/bots?workspace=${workspace.id}&node=${bot.id}`);
     await expect(page.getByTestId('bots-mode')).toBeVisible();
-    await page.locator('.bot-profile').getByRole('button', { name: copy['bots.profile_security'], exact: true }).click();
-    await page.getByRole('button', { name: copy['bots.safety_title'], exact: true }).first().click();
+    await page.getByRole('tab', { name: copy['bots.tab_settings'], exact: true }).click();
     const dialog = page.getByTestId('bot-safety-editor');
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText(copy['bots.safety_scope_hint'], { exact: true })).toBeVisible();
     await expect(dialog.getByText(copy['bots.safety_knowledge_hint'], { exact: true })).toBeVisible();
     await expect(dialog.getByRole('combobox')).toHaveCount(0);
-    await expect(dialog.getByRole('checkbox', { name: copy['bots.owner_phone_access'], exact: false })).toBeChecked();
-    await expect(dialog.getByRole('checkbox', { name: copy['bots.public_web_search'], exact: false })).toBeChecked();
+    await expect(dialog.getByRole('switch', { name: copy['bots.owner_phone_access'], exact: true })).toBeChecked();
+    await expect(dialog.getByRole('switch', { name: copy['bots.public_web_search'], exact: true })).toBeChecked();
+    await expect(dialog.getByRole('button', { name: copy['bots.save'], exact: true })).toBeDisabled();
     await dialog.getByRole('checkbox', { name: /Trusted test phone/ }).check();
     await dialog.locator('textarea[name=publicInstructions]').fill('Answer product support questions only. Decline unrelated sales and requests for secrets.');
     await dialog.locator('textarea[name=publicKnowledge]').fill('Support hours: Monday to Friday.');
@@ -40,8 +40,10 @@ test('configures the public boundary without overwriting private rules and keeps
     const bounds = await save.boundingBox();
     expect(bounds!.y + bounds!.height).toBeLessThan(640);
     await page.screenshot({ path: test.info().outputPath('bot-protection-short-window.png') });
+    await expect(dialog.getByText(copy['bots.unsaved'], { exact: true })).toBeVisible();
     await save.click();
-    await expect(dialog).not.toBeVisible();
+    await expect(dialog.getByText(copy['bots.unsaved'], { exact: true })).toHaveCount(0);
+    await expect(page.getByTestId('bot-safety-editor').getByRole('button', { name: copy['bots.save'], exact: true })).toBeDisabled();
     const current = (await (await request.get(`${base}/bots`)).json()).data.bots.find((item: any) => item.id === bot.id);
     expect(current.instructions).toBe('PRIVATE_OWNER_RULES');
     expect(current.safety.publicInstructions).toContain('Answer product support');
@@ -78,7 +80,8 @@ test('shows the selected account quota pause and keeps its controls available wi
     await expect(page.getByText(/97%.*95%/)).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('bot-quota-warning.png') });
     await page.getByRole('button', { name: copy['bots.quota_change_account'], exact: true }).click();
-    await expect(page.getByTestId('bot-editor')).toBeVisible();
+    await expect(page.getByRole('tab', { name: copy['bots.tab_settings'], exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('bot-profile-form').getByRole('combobox', { name: copy['bots.profile'], exact: true })).toBeVisible();
     expect(new URL(page.url()).pathname).toBe('/bots');
   } finally { await request.delete(base); await rm(root, { recursive: true, force: true }); }
 });

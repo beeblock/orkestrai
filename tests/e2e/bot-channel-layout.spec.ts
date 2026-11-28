@@ -17,9 +17,9 @@ for (const provider of ['Telegram', 'Slack']) {
       for (const theme of ['light', 'dark']) {
         const themeId = `orkestrai-${theme}`;
         expect((await request.put('/api/agent-room/settings', { data: { ...originalSettings, appTheme: themeId, uiLanguage: 'pt-BR' } })).ok()).toBe(true);
-        await page.goto(`/bots?workspace=${workspace.id}`);
+        await page.goto(`/bots?workspace=${workspace.id}&tab=channels`);
         await expect(page.locator('html')).toHaveAttribute('data-app-theme', themeId);
-        const profile = page.locator('.bot-profile');
+        const profile = page.getByRole('tabpanel');
         for (const [width, height] of [[1280, 800], [960, 600], [560, 480], [375, 480]]) {
           await page.setViewportSize({ width, height });
           await profile.getByRole('button', { name: labels['bots.setup_title'].replace('{provider}', provider), exact: true }).click();

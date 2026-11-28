@@ -1,25 +1,33 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { get } from 'svelte/store';
   import { defaults, superForm } from 'sveltekit-superforms';
   import { zod } from 'sveltekit-superforms/adapters';
-  import { ShieldCheck, LoaderCircle, CircleAlert } from '@lucide/svelte';
+  import { ShieldCheck, LoaderCircle, CircleAlert, ChevronDown } from '@lucide/svelte';
   import * as Dialog from '$lib/components/ui/dialog';
   import * as Select from '$lib/components/ui/select';
   import { Button } from '$lib/components/ui/button';
   import { Textarea } from '$lib/components/ui/textarea';
   import { Checkbox } from '$lib/components/ui/checkbox';
+  import { Switch } from '$lib/components/ui/switch';
   import { botSafetySchema, type BotSafetySettings } from '$lib/modules/agent-room/contracts/schemas/bot-safety.schema.js';
   import type { PersonalBotSummary } from '$lib/modules/agent-room/contracts/schemas/personal-bot.schema.js';
   import { botApi } from './bot-api.js';
   import * as m from '$lib/paraglide/messages.js';
 
-  let { workspaceId, bot, onSaved, onClose }: { workspaceId: string; bot: PersonalBotSummary; onSaved: () => void; onClose: () => void } = $props();
+  let { workspaceId, bot, layout = 'dialog', onSaved, onClose = () => {} }: {
+    workspaceId: string; bot: PersonalBotSummary; layout?: 'dialog' | 'section'; onSaved: () => void; onClose?: () => void;
+  } = $props();
   type Action = { id: string; name: string; revision: number; outputFields: string[] };
   let ownerContacts = $state<Array<{ kind: 'whatsapp' | 'telegram' | 'slack'; senderId: string; name: string }>>([]);
   let options = $state<Action[]>([]), loading = $state(false), saving = $state(false), error = $state('');
   let advanced = $state(false), loaded = false;
   const controller = new AbortController();
-  const form = superForm(defaults(bot.safety, zod(botSafetySchema)), { SPA: true, dataType: 'json', validators: zod(botSafetySchema),
+  // The form is initialized once from the bot it was opened for; the page re-keys it after a save.
+  function instanceOptions() { return { id: `bot-safety-${layout}`, resetForm: layout === 'dialog' }; }
+  function snapshotSafety() { return structuredClone($state.snapshot(bot.safety)) as BotSafetySettings; }
+  const initial = snapshotSafety();
+  const form = superForm(defaults(initial, zod(botSafetySchema)), { ...instanceOptions(), SPA: true, dataType: 'json', validators: zod(botSafetySchema),
     async onUpdate({ form: validated }) {
       if (!validated.valid || saving) return;
       saving = true; error = '';
@@ -31,6 +39,10 @@
     },
   });
   const { form: data, enhance, allErrors } = form;
+  // Compare against the normalized form data, not the raw prop, so defaults never count as edits.
+  const baseline = structuredClone(get(data)) as BotSafetySettings;
+  const dirty = $derived(JSON.stringify($data) !== JSON.stringify(baseline));
+  function discard() { if (!saving) { error = ''; data.set(structuredClone(baseline)); } }
   onMount(() => {
     void botApi<typeof ownerContacts>(`/api/agent-room/workspaces/${workspaceId}/bots`, { command: 'owner_senders', nodeId: bot.id }, controller.signal)
       .then(contacts => { if (!controller.signal.aborted) ownerContacts = contacts; }).catch(() => {});
@@ -61,6 +73,84 @@
   }
 </script>
 
+{#snippet publicFields()}
+  <label class="grid gap-2 text-sm font-medium">{m['bots.safety_scope']()}<Textarea name="publicInstructions" bind:value={$data.publicInstructions} maxlength={6000} rows={5} placeholder={m['bots.safety_scope_example']()} /></label>
+  <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.safety_scope_hint']()}</p>
+  <label class="grid gap-2 text-sm font-medium">{m['bots.safety_knowledge']()}<Textarea name="publicKnowledge" bind:value={$data.publicKnowledge} maxlength={24000} rows={layout === 'section' ? 6 : 4} /></label>
+  <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.safety_knowledge_hint']()}</p>
+{/snippet}
+
+{#snippet ownerContactList()}
+  <div class="grid gap-1"><p class="text-sm font-medium">{m['bots.owner_contacts']()}</p><p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.owner_contacts_hint']()}</p></div>
+  {#each ownerContacts as contact (`${contact.kind}:${contact.senderId}`)}<label class="flex items-start gap-3 text-sm"><Checkbox checked={$data.ownerSenders.some(owner => owner.kind === contact.kind && owner.senderId === contact.senderId)} onCheckedChange={(value: unknown) => { $data.ownerSenders = value === true ? [...$data.ownerSenders.filter(owner => owner.kind !== contact.kind || owner.senderId !== contact.senderId), { kind: contact.kind, senderId: contact.senderId }] : $data.ownerSenders.filter(owner => owner.kind !== contact.kind || owner.senderId !== contact.senderId); }} /><span class="min-w-0"><span class="block break-words">{contact.name}</span><span class="block break-all text-xs text-[var(--app-text-muted)]">{contact.kind} · {contact.senderId}</span></span></label>{/each}
+  {#if !ownerContacts.length}<p class="text-xs text-[var(--app-text-muted)]">{m['bots.owner_contacts_empty']()}</p>{/if}
+{/snippet}
+
+{#snippet advancedFields()}
+  <section class="space-y-3" aria-label={m['bots.safety_actions']()}>
+    <h3 class="text-sm font-medium">{m['bots.safety_actions']()}</h3><p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.safety_actions_hint']()}</p>
+    {#if loading}<LoaderCircle size={18} class="animate-spin" />{:else if !options.length}<p class="text-sm text-[var(--app-text-muted)]">{m['bots.safety_no_actions']()}</p>{/if}
+    {#each options as action (action.id)}
+      {@const grant = $data.actions.find(item => item.toolId === action.id)}
+      <div class="rounded-lg border border-[var(--app-border)] p-3">
+        <label class="flex items-center gap-3 text-sm font-medium"><Checkbox checked={!!grant} onCheckedChange={(checked: boolean | "indeterminate") => toggleAction(action, checked === true)} />{action.name}<span class="ml-auto text-xs font-normal text-[var(--app-text-muted)]">r{action.revision}</span></label>
+        {#if grant}
+          {#if grant.revision !== action.revision}<p role="alert" class="mt-3 text-xs text-[var(--app-danger)]">{m['bots.safety_action_changed']()}</p>{/if}
+          <p class="mb-2 mt-3 text-xs text-[var(--app-text-muted)]">{m['bots.safety_fields']()}</p>
+          <div class="space-y-3">{#each action.outputFields as field}<div class="flex flex-wrap items-center justify-between gap-3"><label class="flex min-w-0 items-center gap-2 text-sm"><Checkbox checked={grant.outputFields.includes(field)} onCheckedChange={(checked: boolean | "indeterminate") => toggleField(action.id, field, checked === true)} /><span class="break-all font-mono text-xs">{field}</span></label>{#if grant.outputFields.includes(field)}<label class="flex items-center gap-2 text-xs text-[var(--app-text-muted)]"><Checkbox checked={grant.artifactFields.includes(field)} onCheckedChange={(checked: boolean | "indeterminate") => toggleField(action.id, field, checked === true, true)} />{m['bots.safety_file_field']()}</label>{/if}</div>{/each}</div>
+        {/if}
+      </div>
+    {/each}
+    {#each $data.actions.filter(grant => !options.some(option => option.id === grant.toolId)) as stale}<div class="flex items-center justify-between gap-3 text-sm"><span>{m['bots.safety_action_changed']()}</span><Button type="button" variant="outline" size="sm" onclick={() => ($data.actions = $data.actions.filter(item => item.toolId !== stale.toolId))}>{m['bots.remove']()}</Button></div>{/each}
+  </section>
+  <div class="grid gap-4 border-t border-[var(--app-border)] pt-4 sm:grid-cols-3">
+    {#each [{ key: 'requestsPerMinute', label: m['bots.safety_rate'](), values: [1, 3, 6, 10, 20, 30] }, { key: 'maxActionsPerTurn', label: m['bots.safety_action_limit'](), values: [0, 1, 3, 5, 10, 20] }, { key: 'maxReplyCharacters', label: m['bots.safety_reply_limit'](), values: [500, 1000, 2000, 4000, 8000] }] as limit}
+      <div class="grid gap-2"><span class="text-xs font-medium">{limit.label}</span><Select.Root type="single" value={String($data[limit.key as 'requestsPerMinute'])} onValueChange={value => { if (value) $data[limit.key as 'requestsPerMinute'] = Number(value); }}><Select.Trigger class="w-full" aria-label={limit.label}>{$data[limit.key as 'requestsPerMinute']}</Select.Trigger><Select.Content>{#each [...new Set([...limit.values, $data[limit.key as 'requestsPerMinute']])].sort((a, b) => a - b) as value}<Select.Item value={String(value)}>{value}</Select.Item>{/each}</Select.Content></Select.Root></div>
+    {/each}
+  </div>
+  <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.safety_review_cost']()}</p>
+{/snippet}
+
+{#snippet messages()}
+  {#if $allErrors.length}<p role="alert" class="text-sm text-[var(--app-danger)]">{m['bots.safety_invalid']()}</p>{/if}
+  {#if error}<p role="alert" class="flex gap-2 text-sm text-[var(--app-danger)]"><CircleAlert size={16} class="mt-0.5 shrink-0" />{error}</p>{/if}
+{/snippet}
+
+{#if layout === 'section'}
+  <form use:enhance class="bot-section-form" data-testid="bot-safety-editor">
+    {#if bot.transport !== 'structured'}<p role="alert" class="text-sm text-[var(--app-danger)]">{m['bots.safety_structured_required']()}</p>{/if}
+    <section class="bot-card" id="bot-public-settings" aria-labelledby="bot-public-heading">
+      <header><h3 id="bot-public-heading">{m['bots.settings_public']()}</h3><p>{m['bots.settings_public_hint']()}</p></header>
+      {@render publicFields()}
+      <div class="bot-toggle-row">
+        <div><label for="bot-public-web" class="text-sm font-medium">{m['bots.public_web_search']()}</label><p>{m['bots.public_web_search_hint']()}</p></div>
+        <Switch id="bot-public-web" checked={$data.webSearch} onCheckedChange={(value: boolean) => ($data.webSearch = value)} aria-label={m['bots.public_web_search']()} />
+      </div>
+      <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.safety_simple_cost']()}</p>
+    </section>
+    <section class="bot-card" aria-labelledby="bot-owner-heading">
+      <header><h3 id="bot-owner-heading">{m['bots.settings_owner']()}</h3><p>{m['bots.settings_owner_hint']()}</p></header>
+      <div class="bot-toggle-row">
+        <div><label for="bot-owner-phone" class="text-sm font-medium">{m['bots.owner_phone_access']()}</label><p>{m['bots.owner_phone_access_hint']()}</p></div>
+        <Switch id="bot-owner-phone" checked={$data.ownerMessages} onCheckedChange={(value: boolean) => ($data.ownerMessages = value)} aria-label={m['bots.owner_phone_access']()} />
+      </div>
+      {#if $data.ownerMessages}<div class="grid gap-3 border-t border-[var(--app-border)] pt-3">{@render ownerContactList()}</div>{/if}
+    </section>
+    <section class="bot-card" aria-labelledby="bot-limits-heading">
+      <button type="button" class="bot-disclosure" aria-expanded={advanced} onclick={showAdvanced}>
+        <span><span id="bot-limits-heading" class="block text-sm font-semibold">{m['bots.settings_limits']()}</span><span class="mt-1 block text-xs font-normal leading-relaxed text-[var(--app-text-muted)]">{m['bots.settings_limits_hint']()}</span></span>
+        <ChevronDown size={16} class="shrink-0 transition-transform {advanced ? 'rotate-180' : ''}" />
+      </button>
+      {#if advanced}<div class="grid gap-4 border-t border-[var(--app-border)] pt-4">{@render advancedFields()}</div>{/if}
+    </section>
+    {@render messages()}
+    <div class="bot-save-bar" data-dirty={dirty || undefined}>
+      <span class="bot-save-state" aria-live="polite">{dirty ? m['bots.unsaved']() : ''}</span>
+      <Button variant="ghost" type="button" size="sm" disabled={!dirty || saving} onclick={discard}>{m['bots.discard']()}</Button>
+      <Button type="submit" size="sm" disabled={saving || !dirty}>{#if saving}<LoaderCircle class="animate-spin" size={15} />{/if}{m['bots.save']()}</Button>
+    </div>
+  </form>
+{:else}
 <Dialog.Root open onOpenChange={open => !open && onClose()}>
   <Dialog.Content class="flex max-h-[90dvh] flex-col overflow-hidden sm:max-w-[680px]" data-testid="bot-safety-editor">
     <Dialog.Header class="shrink-0">
@@ -73,48 +163,34 @@
         {#if bot.transport !== 'structured'}<p role="alert" class="text-sm text-[var(--app-danger)]">{m['bots.safety_structured_required']()}</p>{/if}
         <div class="space-y-3 rounded-lg border border-[var(--app-border)] p-3">
           <label class="flex items-start gap-3 text-sm"><Checkbox checked={$data.ownerMessages} onCheckedChange={(value: unknown) => ($data.ownerMessages = value === true)} /><span><strong class="font-medium">{m['bots.owner_phone_access']()}</strong><span class="mt-1 block text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.owner_phone_access_hint']()}</span></span></label>
-          {#if $data.ownerMessages}
-            <div class="border-t border-[var(--app-border)] pt-3"><p class="text-sm font-medium">{m['bots.owner_contacts']()}</p><p class="mt-1 text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.owner_contacts_hint']()}</p>
-              {#each ownerContacts as contact (`${contact.kind}:${contact.senderId}`)}<label class="mt-3 flex items-start gap-3 text-sm"><Checkbox checked={$data.ownerSenders.some(owner => owner.kind === contact.kind && owner.senderId === contact.senderId)} onCheckedChange={(value: unknown) => { $data.ownerSenders = value === true ? [...$data.ownerSenders.filter(owner => owner.kind !== contact.kind || owner.senderId !== contact.senderId), { kind: contact.kind, senderId: contact.senderId }] : $data.ownerSenders.filter(owner => owner.kind !== contact.kind || owner.senderId !== contact.senderId); }} /><span class="min-w-0"><span class="block break-words">{contact.name}</span><span class="block break-all text-xs text-[var(--app-text-muted)]">{contact.kind} · {contact.senderId}</span></span></label>{/each}
-              {#if !ownerContacts.length}<p class="mt-2 text-xs text-[var(--app-text-muted)]">{m['bots.owner_contacts_empty']()}</p>{/if}
-            </div>
-          {/if}
+          {#if $data.ownerMessages}<div class="grid gap-3 border-t border-[var(--app-border)] pt-3">{@render ownerContactList()}</div>{/if}
           <label class="flex items-start gap-3 text-sm"><Checkbox checked={$data.webSearch} onCheckedChange={(value: unknown) => ($data.webSearch = value === true)} /><span><strong class="font-medium">{m['bots.public_web_search']()}</strong><span class="mt-1 block text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.public_web_search_hint']()}</span></span></label>
         </div>
-        <label class="grid gap-2 text-sm font-medium">{m['bots.safety_scope']()}<Textarea name="publicInstructions" bind:value={$data.publicInstructions} maxlength={6000} rows={5} placeholder={m['bots.safety_scope_example']()} /></label>
-        <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.safety_scope_hint']()}</p>
-        <label class="grid gap-2 text-sm font-medium">{m['bots.safety_knowledge']()}<Textarea name="publicKnowledge" bind:value={$data.publicKnowledge} maxlength={24000} rows={4} /></label>
-        <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.safety_knowledge_hint']()}</p>
+        {@render publicFields()}
         <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.safety_simple_cost']()}</p>
         <Button type="button" variant="ghost" size="sm" class="justify-start" aria-expanded={advanced} onclick={showAdvanced}>{m['bots.advanced']()}</Button>
-        {#if advanced}
-        <section class="space-y-3 border-t border-[var(--app-border)] pt-4" aria-label={m['bots.safety_actions']()}>
-          <h3 class="text-sm font-medium">{m['bots.safety_actions']()}</h3><p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.safety_actions_hint']()}</p>
-          {#if loading}<LoaderCircle size={18} class="animate-spin" />{:else if !options.length}<p class="text-sm text-[var(--app-text-muted)]">{m['bots.safety_no_actions']()}</p>{/if}
-          {#each options as action (action.id)}
-            {@const grant = $data.actions.find(item => item.toolId === action.id)}
-            <div class="rounded-lg border border-[var(--app-border)] p-3">
-              <label class="flex items-center gap-3 text-sm font-medium"><Checkbox checked={!!grant} onCheckedChange={(checked: boolean | "indeterminate") => toggleAction(action, checked === true)} />{action.name}<span class="ml-auto text-xs font-normal text-[var(--app-text-muted)]">r{action.revision}</span></label>
-              {#if grant}
-                {#if grant.revision !== action.revision}<p role="alert" class="mt-3 text-xs text-[var(--app-danger)]">{m['bots.safety_action_changed']()}</p>{/if}
-                <p class="mb-2 mt-3 text-xs text-[var(--app-text-muted)]">{m['bots.safety_fields']()}</p>
-                <div class="space-y-3">{#each action.outputFields as field}<div class="flex flex-wrap items-center justify-between gap-3"><label class="flex min-w-0 items-center gap-2 text-sm"><Checkbox checked={grant.outputFields.includes(field)} onCheckedChange={(checked: boolean | "indeterminate") => toggleField(action.id, field, checked === true)} /><span class="break-all font-mono text-xs">{field}</span></label>{#if grant.outputFields.includes(field)}<label class="flex items-center gap-2 text-xs text-[var(--app-text-muted)]"><Checkbox checked={grant.artifactFields.includes(field)} onCheckedChange={(checked: boolean | "indeterminate") => toggleField(action.id, field, checked === true, true)} />{m['bots.safety_file_field']()}</label>{/if}</div>{/each}</div>
-              {/if}
-            </div>
-          {/each}
-          {#each $data.actions.filter(grant => !options.some(option => option.id === grant.toolId)) as stale}<div class="flex items-center justify-between gap-3 text-sm"><span>{m['bots.safety_action_changed']()}</span><Button type="button" variant="outline" size="sm" onclick={() => ($data.actions = $data.actions.filter(item => item.toolId !== stale.toolId))}>{m['bots.remove']()}</Button></div>{/each}
-        </section>
-        <div class="grid gap-4 border-t border-[var(--app-border)] pt-4 sm:grid-cols-3">
-          {#each [{ key: 'requestsPerMinute', label: m['bots.safety_rate'](), values: [1, 3, 6, 10, 20, 30] }, { key: 'maxActionsPerTurn', label: m['bots.safety_action_limit'](), values: [0, 1, 3, 5, 10, 20] }, { key: 'maxReplyCharacters', label: m['bots.safety_reply_limit'](), values: [500, 1000, 2000, 4000, 8000] }] as limit}
-            <div class="grid gap-2"><span class="text-xs font-medium">{limit.label}</span><Select.Root type="single" value={String($data[limit.key as 'requestsPerMinute'])} onValueChange={value => { if (value) $data[limit.key as 'requestsPerMinute'] = Number(value); }}><Select.Trigger class="w-full" aria-label={limit.label}>{$data[limit.key as 'requestsPerMinute']}</Select.Trigger><Select.Content>{#each [...new Set([...limit.values, $data[limit.key as 'requestsPerMinute']])].sort((a, b) => a - b) as value}<Select.Item value={String(value)}>{value}</Select.Item>{/each}</Select.Content></Select.Root></div>
-          {/each}
-        </div>
-        <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.safety_review_cost']()}</p>
-        {/if}
-        {#if $allErrors.length}<p role="alert" class="text-sm text-[var(--app-danger)]">{m['bots.safety_invalid']()}</p>{/if}
-        {#if error}<p role="alert" class="flex gap-2 text-sm text-[var(--app-danger)]"><CircleAlert size={16} />{error}</p>{/if}
+        {#if advanced}<div class="grid gap-4 border-t border-[var(--app-border)] pt-4">{@render advancedFields()}</div>{/if}
+        {@render messages()}
       </div>
       <Dialog.Footer class="shrink-0 border-t border-[var(--app-border)] pt-4"><Button variant="outline" type="button" onclick={onClose}>{m['bots.cancel']()}</Button><Button type="submit" disabled={saving}>{#if saving}<LoaderCircle class="animate-spin" size={15} />{/if}{m['bots.save']()}</Button></Dialog.Footer>
     </form>
   </Dialog.Content>
 </Dialog.Root>
+{/if}
+
+<style>
+  .bot-section-form { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 16px; }
+  .bot-card { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 14px; padding: 18px; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-surface); scroll-margin-top: 16px; }
+  .bot-card header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .bot-card h3 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
+  .bot-card header p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--app-text-muted); text-wrap: pretty; }
+  .bot-toggle-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  .bot-toggle-row > div { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 4px; }
+  .bot-toggle-row p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--app-text-muted); text-wrap: pretty; }
+  .bot-disclosure { display: flex; width: 100%; align-items: flex-start; justify-content: space-between; gap: 12px; border: 0; padding: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+  .bot-disclosure:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 4px; border-radius: 6px; }
+  .bot-save-bar { position: static; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 0; background: linear-gradient(to bottom, transparent, var(--app-canvas) 30%); }
+  .bot-save-state { margin-right: auto; font-size: 12px; color: var(--app-text-soft); }
+  .bot-save-bar[data-dirty] { position: sticky; bottom: 0; }
+  .bot-save-bar[data-dirty] .bot-save-state::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 999px; background: var(--app-accent); vertical-align: 1px; }
+</style>

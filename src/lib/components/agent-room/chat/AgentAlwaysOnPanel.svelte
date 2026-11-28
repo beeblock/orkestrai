@@ -2,7 +2,8 @@
   import { untrack, type Snippet } from 'svelte';
   import { getCsrfToken } from '@beeblock/svelar/http';
   import { toast } from '@beeblock/svelar/ui';
-  import { Activity, CirclePower, Link2, Pencil, Plus, Trash2 } from '@lucide/svelte';
+  import { Activity, CirclePower, Hash, Link2, MessageCircle, Pencil, Plus, Send, Trash2 } from '@lucide/svelte';
+  import * as AlertDialog from '$lib/components/ui/alert-dialog';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Select from '$lib/components/ui/select';
@@ -18,8 +19,18 @@
   import ModelCombobox from '../canvas/ModelCombobox.svelte';
   import { SegmentedControl } from '$lib/components/ui/segmented';
 
-  type PanelSections = { runtime: Snippet<[boolean]>; channels: Snippet<[boolean]>; activity: Snippet<[boolean]> };
-  let { workspaceId, nodeId, payload, botEvents = false, botTitle = 'Bot', onSetupChannel, children }: { workspaceId: string; nodeId: string; payload: TerminalNodePayload; botEvents?: boolean; botTitle?: string; onSetupChannel?: (provider: 'telegram' | 'slack') => void; children?: Snippet<[PanelSections]> } = $props();
+  type PanelSections = { runtime: Snippet<[boolean]>; channels: Snippet<[boolean]>; activity: Snippet<[boolean]>; accounts: Snippet; routes: Snippet; bindingCount: number };
+  let { workspaceId, nodeId, payload, botEvents = false, botTitle = 'Bot', onSetupChannel, chatNames = {}, children }: { workspaceId: string; nodeId: string; payload: TerminalNodePayload; botEvents?: boolean; botTitle?: string; onSetupChannel?: (provider: 'telegram' | 'slack') => void; chatNames?: Record<string, string>; children?: Snippet<[PanelSections]> } = $props();
+  let removingBinding = $state<ChannelBinding | null>(null);
+  function kindLabel(kind: string) { return kind === 'telegram' ? 'Telegram' : kind === 'whatsapp' ? 'WhatsApp' : 'Slack'; }
+  /** A readable conversation name; the raw external ID stays available as secondary text. */
+  function routeName(binding: ChannelBinding): string {
+    const known = chatNames[binding.externalChatId];
+    if (known) return known;
+    if (binding.kind === 'whatsapp' && binding.externalChatId.endsWith('@s.whatsapp.net')) return `+${binding.externalChatId.split('@')[0]}`;
+    if (binding.kind === 'whatsapp' && binding.externalChatId.endsWith('@g.us')) return m['bots.route_group_unnamed']();
+    return binding.externalChatId;
+  }
 
   let bindings = $state<ChannelBinding[]>([]);
   let integrations = $state<AutomationIntegration[]>([]);
@@ -244,6 +255,11 @@
       </form>
     {/if}
   {/each}
+  {@render addForm()}
+</section>
+{/snippet}
+
+{#snippet addForm()}
   {#if adding}
     <form class="add" onsubmit={(event) => { event.preventDefault(); void connect(); }}>
       {#if chatIntegrations.length}
@@ -271,7 +287,59 @@
   {:else if !botEvents}
     <Button size="sm" variant="ghost" class="h-7 justify-start gap-1.5 text-ui-sm" onclick={() => (adding = true)}><Plus size={13} />{m['always_on.add_channel']()}</Button>
   {/if}
-</section>
+{/snippet}
+
+{#snippet accountsSection()}
+<div class="accounts">
+  <div class="account-buttons">
+    <Button size="sm" variant="outline" class="justify-start" onclick={() => chooseChannel('telegram')}><Send size={14} />{m['bots.setup_title']({ provider: 'Telegram' })}</Button>
+    <Button size="sm" variant="outline" class="justify-start" onclick={() => chooseChannel('slack')}><Hash size={14} />{m['bots.setup_title']({ provider: 'Slack' })}</Button>
+  </div>
+  {@render addForm()}
+</div>
+{/snippet}
+
+{#snippet routesSection()}
+<div class="routes">
+  {#if bindings.length}
+    <ul class="route-list">
+      {#each bindings as binding (binding.id)}
+        <li class="route" class:error={Boolean(binding.lastError)} class:off={!binding.enabled} data-testid="bot-route">
+          <div class="route-row">
+            <span class="route-kind" data-kind={binding.kind} aria-hidden="true">{#if binding.kind === 'whatsapp'}<MessageCircle size={15} />{:else if binding.kind === 'telegram'}<Send size={15} />{:else}<Hash size={15} />{/if}</span>
+            <div class="route-text">
+              <b class="route-name">{routeName(binding)}</b>
+              <span class="route-meta">{kindLabel(binding.kind)} · {binding.replyPrefixes?.length ? m['bots.route_trigger']({ prefixes: binding.replyPrefixes.join(', ') }) : m['bots.route_trigger_all']()} · {binding.allowedSenders.length ? m['always_on.allowed']({ names: binding.allowedSenders.join(', ') }) : m['always_on.anyone']()}</span>
+              {#if binding.lastError}<span class="err" title={binding.lastError}>{binding.lastError === 'BOT_DELIVERY_PENDING' ? m['bots.delivery_pending']() : binding.lastError === 'BOT_DELIVERY_UNCERTAIN' ? m['bots.delivery_uncertain']() : binding.lastError}</span>
+              {:else if binding.lastInboundAt}<span class="route-meta">{m['always_on.last_message']({ time: time(binding.lastInboundAt) })}</span>{/if}
+              <span class="route-id" title={binding.externalChatId}>{binding.externalChatId}</span>
+            </div>
+            <div class="route-actions">
+              <Switch checked={binding.enabled} disabled={saving} onCheckedChange={(value: boolean) => void toggle(binding, value)} aria-label={m['bots.route_active']()} title={m['bots.route_active']()} />
+              <Button size="icon-sm" variant="ghost" disabled={saving} aria-label={m['bots.edit_route']()} title={m['bots.edit_route']()} onclick={() => (editingBindingId === binding.id ? (editingBindingId = '') : editBinding(binding))}><Pencil size={14} /></Button>
+              <Button size="icon-sm" variant="ghost" disabled={saving} aria-label={m['always_on.remove']()} title={m['always_on.remove']()} onclick={() => (removingBinding = binding)}><Trash2 size={14} /></Button>
+            </div>
+          </div>
+          <div class="route-notify">
+            <div class="min-w-0"><label for={`canvas-notifications-${binding.id}`}>{m['bots.canvas_notifications']()}</label><p class="hint">{m['bots.canvas_notifications_hint']()}</p></div>
+            <Switch id={`canvas-notifications-${binding.id}`} checked={binding.canvasNotifications ?? false} disabled={saving} onCheckedChange={(value: boolean) => void toggleCanvasNotifications(binding, value)} aria-label={m['bots.canvas_notifications']()} />
+          </div>
+          {#if editingBindingId === binding.id}
+            <form class="route-edit" aria-label={m['bots.edit_route']()} onsubmit={event => { event.preventDefault(); void saveBinding(binding); }}>
+              <SegmentedControl fill label={m['bots.reply_when']()} value={editReplyMode} onValueChange={value => (editReplyMode = value)} options={[{ value: 'prefix', label: m['bots.reply_prefix']() }, { value: 'all', label: m['bots.reply_all']() }]} />
+              {#if editReplyMode === 'prefix'}<label class="grid gap-1 text-xs">{m['bots.prefixes']()}<Input bind:value={editPrefixes} maxlength={809} required disabled={saving} /></label><p class="hint">{m['bots.prefixes_hint']()}</p>{/if}
+              <label class="grid gap-1 text-xs">{m['bots.allowed_senders']()}<Input bind:value={editSenders} maxlength={6000} disabled={saving} /></label>
+              <p class="hint">{binding.kind === 'whatsapp' ? m['bots.allowed_senders_hint']() : m['bots.route_senders_hint']()}</p>
+              <div class="row"><Button size="sm" variant="ghost" type="button" disabled={saving} onclick={() => (editingBindingId = '')}>{m['always_on.cancel']()}</Button><Button size="sm" type="submit" disabled={saving || editReplyMode === 'prefix' && !editPrefixRules.length || Boolean(editSenders.trim()) && !editSenderRules.length}>{m['bots.save']()}</Button></div>
+            </form>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  {:else}
+    <p class="routes-empty">{m['bots.channels_routes_empty']()}</p>
+  {/if}
+</div>
 {/snippet}
 
 {#snippet activitySection(showHeading: boolean)}
@@ -290,12 +358,19 @@
 {/snippet}
 
 {#if children}
-  {@render children({ runtime: runtimeSection, channels: channelSection, activity: activitySection })}
+  {@render children({ runtime: runtimeSection, channels: channelSection, activity: activitySection, accounts: accountsSection, routes: routesSection, bindingCount: bindings.length })}
 {:else}
   {@render runtimeSection(true)}
   {@render channelSection(true)}
   {@render activitySection(true)}
 {/if}
+
+<AlertDialog.Root open={Boolean(removingBinding)} onOpenChange={open => { if (!open) removingBinding = null; }}>
+  <AlertDialog.Content>
+    <AlertDialog.Header><AlertDialog.Title>{m['bots.route_remove_title']()}</AlertDialog.Title><AlertDialog.Description>{m['bots.route_remove_hint']()}</AlertDialog.Description></AlertDialog.Header>
+    <AlertDialog.Footer><AlertDialog.Cancel>{m['always_on.cancel']()}</AlertDialog.Cancel><AlertDialog.Action onclick={() => { const target = removingBinding; removingBinding = null; if (target) void remove(target); }}>{m['always_on.remove']()}</AlertDialog.Action></AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
 
 <AgentRuntimeDialog
   open={runtimeOpen}
@@ -306,6 +381,27 @@
 />
 
 <style>
+  .accounts, .routes { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 10px; }
+  .account-buttons { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); }
+  .route-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .route { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 0; overflow: hidden; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-surface); }
+  .route.error { border-color: color-mix(in srgb, var(--app-danger) 45%, var(--app-border)); }
+  .route.off .route-text { opacity: .6; }
+  .route-row { display: flex; flex-wrap: wrap; min-width: 0; align-items: flex-start; gap: 12px; padding: 14px; }
+  .route-kind { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--app-hover); color: var(--app-text-soft); }
+  .route-kind[data-kind='whatsapp'] { background: color-mix(in srgb, var(--app-success) 14%, var(--app-surface)); color: var(--app-success); }
+  .route-text { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1 1 180px; min-width: 0; gap: 3px; }
+  .route-name { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  .route-meta { font-size: 12px; line-height: 1.45; color: var(--app-text-muted); overflow-wrap: anywhere; }
+  .route-id { overflow: hidden; font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; color: var(--app-text-muted); text-overflow: ellipsis; white-space: nowrap; }
+  .route-actions { display: flex; flex: none; align-items: center; gap: 2px; }
+  .route-actions :global([data-slot='switch']) { margin-right: 6px; }
+  .route-notify { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 12px 14px; border-top: 1px solid var(--app-border); background: color-mix(in srgb, var(--app-text) 2%, transparent); }
+  .route-notify label { font-size: 12px; font-weight: 600; }
+  .route-notify .hint { margin-top: 2px; }
+  .route-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 14px; border-top: 1px solid var(--app-border); }
+  .routes-empty { margin: 0; padding: 18px; border: 1px dashed var(--app-border); border-radius: 12px; font-size: 13px; line-height: 1.55; color: var(--app-text-muted); text-wrap: pretty; }
+
   .block {
     min-inline-size: 0;
     overflow-wrap: anywhere;

@@ -44,12 +44,13 @@ test('reuses one linked account for two bots in a group and edits their reply ru
       }
       Object.assign(binding, input); return route.fulfill({ json: { data: binding } });
     });
-    await page.goto(`/bots?workspace=${workspace.id}`);
-    const profile = page.locator('.bot-profile');
+    await page.goto(`/bots?workspace=${workspace.id}&tab=channels`);
+    const profile = page.getByRole('tabpanel');
     for (const bot of bots) {
       await page.locator('.bot-row').filter({ hasText: bot.title }).click();
       const whatsapp = profile.getByTestId('bot-whatsapp');
-      await expect(whatsapp.getByRole('combobox', { name: labels['bots.whatsapp_account'], exact: true })).toContainText('Shared account');
+      await expect(whatsapp).toContainText('Shared account');
+      await whatsapp.getByRole('button', { name: labels['bots.whatsapp_add_chat'], exact: true }).click();
       await whatsapp.getByRole('combobox', { name: labels['bots.whatsapp_chat'], exact: true }).click();
       await page.getByRole('option', { name: `Equipe · ${labels['bots.whatsapp_group']}`, exact: true }).click();
       const refresh = page.waitForResponse(response => response.url().endsWith(`${base}/bots`) && response.request().method() === 'GET');
@@ -62,6 +63,7 @@ test('reuses one linked account for two bots in a group and edits their reply ru
       await whatsapp.getByRole('textbox', { name: labels['bots.prefixes'], exact: true }).fill(`@${bot.title}`);
       await whatsapp.getByRole('button', { name: labels['bots.connect'], exact: true }).click();
       await expect(profile.getByRole('button', { name: labels['bots.edit_route'], exact: true })).toBeVisible();
+      await expect(profile.getByTestId('bot-route')).toContainText('Equipe');
     }
     expect(linkedAgain).toBe(false);
     expect(bindings.map(binding => [binding.nodeId, binding.integrationId, binding.externalChatId, binding.replyPrefixes])).toEqual([
@@ -113,7 +115,7 @@ test('retries a failed WhatsApp link in place and refreshes its QR without recre
       reconnects.push(input); phase = reconnects.length === 1 ? 'qr' : 'connected';
       return route.fulfill({ json: { data: { id: accountId } } });
     });
-    await page.goto(`/bots?workspace=${workspace.id}`);
+    await page.goto(`/bots?workspace=${workspace.id}&tab=channels`);
     await page.locator('.bot-row').filter({ hasText: 'QR Bot' }).click();
     const whatsapp = page.getByTestId('bot-whatsapp');
     await expect(whatsapp.getByRole('alert')).toHaveText(labels['bots.whatsapp_passkey_required']);

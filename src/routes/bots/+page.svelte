@@ -1,15 +1,19 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { replaceState } from '$app/navigation';
-  import { CircleAlert, Bot, UsersRound, Plus, Settings2, RadioTower, Wrench, PanelRight, LoaderCircle, X, Workflow, CalendarClock } from '@lucide/svelte';
+  import { CircleAlert, Bot, UsersRound, Plus, Settings2, RadioTower, LoaderCircle, Trash2, MessagesSquare, Link2, Workflow, CalendarClock, Activity, SlidersHorizontal } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
-  import * as Select from '$lib/components/ui/select';
+  import * as Tabs from '$lib/components/ui/tabs';
   import BotEditor from '$lib/components/agent-room/bots/BotEditor.svelte';
   import BotSafetyEditor from '$lib/components/agent-room/bots/BotSafetyEditor.svelte';
   import BotGroupEditor from '$lib/components/agent-room/bots/BotGroupEditor.svelte';
+  import BotRoutines from '$lib/components/agent-room/bots/BotRoutines.svelte';
+  import BotMemory from '$lib/components/agent-room/bots/BotMemory.svelte';
   import { botApi, type BotProviderOption } from '$lib/components/agent-room/bots/bot-api.js';
   import AgentChatFace from '$lib/components/agent-room/chat/AgentChatFace.svelte';
-  import AgentProfilePanel from '$lib/components/agent-room/chat/AgentProfilePanel.svelte';
+  import AgentAlwaysOnPanel from '$lib/components/agent-room/chat/AgentAlwaysOnPanel.svelte';
+  import AgentAvatar from '$lib/components/agent-room/AgentAvatar.svelte';
+  import AgentGlyph from '$lib/components/agent-room/AgentGlyph.svelte';
   import WhatsAppConnections from '$lib/components/agent-room/bots/WhatsAppConnections.svelte';
   import BotGroupChat from '$lib/components/agent-room/bots/BotGroupChat.svelte';
   import AutomationWorkspace from '$lib/components/agent-room/AutomationWorkspace.svelte';
@@ -17,22 +21,27 @@
   import * as Dialog from '$lib/components/ui/dialog';
   import * as AlertDialog from '$lib/components/ui/alert-dialog';
   import AgentRuntimeDialog from '$lib/components/agent-room/canvas/AgentRuntimeDialog.svelte';
-  import { retainAgentStatus, agentStatus } from '$lib/components/agent-room/agent-status.svelte.js';
-  import { agentStateLabel } from '$lib/components/agent-room/agent-status-labels.js';
+  import { retainAgentStatus, agentStatus, statusClock } from '$lib/components/agent-room/agent-status.svelte.js';
+  import { agentStateLabel, elapsedLabel } from '$lib/components/agent-room/agent-status-labels.js';
+  import { agentTone, elapsedParts } from '$lib/components/agent-room/agent-identity.js';
   import { clearWorkspaceContext, publishWorkspaceContext, registerWorkspaceSelector } from '$lib/components/agent-room/workspace-context.svelte.js';
   import type { PersonalBotSummary, PersonalBotGroup } from '$lib/modules/agent-room/contracts/schemas/personal-bot.schema.js';
   import type { TerminalNodePayload, Workspace } from '$lib/modules/agent-room/domain/types.js';
   import type { ChannelMessage } from '$lib/modules/agent-room/domain/channels.js';
   import * as m from '$lib/paraglide/messages.js';
 
+  const TABS = ['chat', 'channels', 'flows', 'routines', 'activity', 'settings'] as const;
+  type BotTab = typeof TABS[number];
+  const isTab = (value: string | null): value is BotTab => TABS.includes(value as BotTab);
+
   let workspaces = $state<Workspace[]>([]), workspaceId = $state('');
   let bots = $state<PersonalBotSummary[]>([]), groups = $state<PersonalBotGroup[]>([]), providers = $state<BotProviderOption[]>([]);
   let selectedId = $state(''), groupId = $state(''), loading = $state(true), failed = $state(false), connected = $state(false);
-  let editorOpen = $state(false), editing = $state<PersonalBotSummary | null>(null), groupEditor = $state(false), runtimeOpen = $state(false);
-  let profileOpen = $state(true);
-  let profilePanel = $state<{ openRoutines: () => Promise<void> } | undefined>();
-  let editingWorkflow = $state(false);
-  let safetyOpen = $state(false);
+  let creating = $state(false), groupEditor = $state(false), runtimeOpen = $state(false);
+  let tab = $state<BotTab>('chat');
+  let visited = $state<BotTab[]>(['chat']);
+  let safetyKey = $state(0);
+  let chatNames = $state<Record<string, string>>({});
   let generation = 0;
   let automationOpen = $state(false), groupEditing = $state<PersonalBotGroup | null>(null), confirmRemove = $state(false);
   let viewportWidth = $state(1200);
@@ -41,6 +50,15 @@
   const group = $derived(groups.find(item => item.id === groupId) ?? null);
   const selectedPayload = $derived(selected ? ({ provider: selected.provider, model: selected.model, effort: selected.effort,
     profileId: selected.profileId, personalBot: true, agentTransport: selected.transport, agentRuntimeMode: selected.runtimeMode }) as TerminalNodePayload : null);
+  // Only the open bot header needs a per-second clock; the shared Canvas clock stays at its slower cadence.
+  let headerNow = $state(Date.now());
+  const selectedSince = $derived.by(() => {
+    if (!selected || selected.usageBlock || botActivity(selected) === 'idle' && selected.runtimeMode === 'on_demand' && !agentStatus.agents[selected.id]?.sessionAlive) return null;
+    const status = agentStatus.agents[selected.id];
+    const parts = status ? elapsedParts(status.stateSince, Math.max(statusClock.now, headerNow)) : null;
+    return parts ? elapsedLabel(parts) : null;
+  });
+  const flowCount = $derived(selected ? (selected.workflows ?? (selected.workflow ? [selected.workflow] : [])).length : 0);
 
   async function refresh() {
     if (!workspaceId) return;
@@ -64,6 +82,7 @@
     url.searchParams.set('workspace', workspaceId);
     if (selectedId) url.searchParams.set('node', selectedId); else url.searchParams.delete('node');
     if (groupId) url.searchParams.set('group', groupId); else url.searchParams.delete('group');
+    if (selectedId && tab !== 'chat') url.searchParams.set('tab', tab); else url.searchParams.delete('tab');
     untrack(() => replaceState(url, {}));
   });
   $effect(() => {
@@ -71,9 +90,14 @@
     if (!id) return;
     return untrack(() => { void refresh(); return retainAgentStatus(id); });
   });
+  // Each bot starts with its conversation mounted; other sections mount on first visit and keep their drafts.
+  $effect(() => { void selectedId; untrack(() => { visited = [tab]; chatNames = {}; }); });
 
   onMount(() => {
+    const clock = setInterval(() => { if (document.visibilityState === 'visible') headerNow = Date.now(); }, 1_000);
     const params = new URLSearchParams(location.search);
+    const requestedTab = params.get('tab');
+    if (isTab(requestedTab)) { tab = requestedTab; visited = [requestedTab]; }
     void botApi<Workspace[]>('/api/agent-room/workspaces').then(list => {
       workspaces = list;
       const preferred = params.get('workspace') ?? localStorage.getItem('orkestrai.activeWorkspaceId');
@@ -118,124 +142,254 @@
       if (Date.now() - lastFrame > 30_000) { socket.close(); return; }
       socket.send(JSON.stringify({ type: 'ping' }));
     }, 10_000);
-    return () => { stopped = true; generation++; unregister(); clearWorkspaceContext('bots'); clearInterval(heartbeat); clearTimeout(retry); clearTimeout(refreshTimer); socket?.close(); };
+    return () => { stopped = true; generation++; clearInterval(clock); unregister(); clearWorkspaceContext('bots'); clearInterval(heartbeat); clearTimeout(retry); clearTimeout(refreshTimer); socket?.close(); };
   });
 
+  function selectTab(value: string) {
+    if (!isTab(value)) return;
+    tab = value;
+    if (!visited.includes(value)) visited = [...visited, value];
+  }
+  async function openSection(value: BotTab, anchor?: string) {
+    selectTab(value);
+    if (!anchor) return;
+    await tick();
+    document.getElementById(anchor)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
   async function removeSelected() {
     try {
       await botApi(`/api/agent-room/workspaces/${workspaceId}/bots`, selected ? { command: 'remove', nodeId: selected.id } : { command: 'group_archive', groupId: group!.id, revision: group!.revision });
       confirmRemove = false; await refresh();
     } catch { failed = true; }
   }
-  function saved(bot: PersonalBotSummary) { selectedId = bot.id; groupId = ''; editorOpen = false; void refresh(); }
-  function edit(bot: PersonalBotSummary | null, workflow = false) { editing = bot; editingWorkflow = workflow; editorOpen = true; }
+  function created(bot: PersonalBotSummary) { selectedId = bot.id; groupId = ''; creating = false; tab = 'channels'; visited = ['channels']; void refresh(); }
+  function applySaved(bot: PersonalBotSummary) { if (bot?.id) bots = bots.map(item => item.id === bot.id ? bot : item); }
+  async function profileSaved(bot: PersonalBotSummary) { applySaved(bot); await refresh(); }
+  async function flowsSaved(bot: PersonalBotSummary) { applySaved(bot); await refresh(); }
+  async function safetySaved() { await refresh(); safetyKey++; }
+  function botActivity(bot: PersonalBotSummary) {
+    const status = agentStatus.agents[bot.id];
+    if (bot.usageBlock) return 'blocked';
+    const sleeping = bot.runtimeMode === 'on_demand' && !status?.sessionAlive && (!status || status.state === 'disconnected' || status.state === 'idle');
+    return sleeping ? 'idle' : status ? (status.sessionAlive ? status.state : 'disconnected') : 'idle';
+  }
   function botStatus(bot: PersonalBotSummary) {
     if (bot.usageBlock) return m['bots.quota_paused']();
     const status = agentStatus.agents[bot.id];
     return bot.runtimeMode === 'on_demand' && !status?.sessionAlive && (!status || status.state === 'disconnected' || status.state === 'idle')
       ? m['agent_runtime.sleeping']() : agentStateLabel(status?.state ?? 'idle');
   }
+  function providerName(bot: PersonalBotSummary) {
+    const name = providers.find(item => item.id === bot.provider)?.displayName ?? bot.provider;
+    return bot.model ? `${name} · ${bot.model}` : name;
+  }
+  const tabItems = $derived([
+    { value: 'chat' as const, label: m['bots.tab_chat'](), icon: MessagesSquare },
+    { value: 'channels' as const, label: m['bots.tab_channels'](), icon: Link2 },
+    { value: 'flows' as const, label: m['bots.tab_flows'](), icon: Workflow, count: flowCount },
+    { value: 'routines' as const, label: m['bots.tab_routines'](), icon: CalendarClock },
+    { value: 'activity' as const, label: m['bots.tab_activity'](), icon: Activity },
+    { value: 'settings' as const, label: m['bots.tab_settings'](), icon: SlidersHorizontal },
+  ]);
 </script>
 
 <svelte:window bind:innerWidth={viewportWidth} />
 <div class="bots-mode" data-testid="bots-mode">
-  <aside class="bot-sidebar">
-    <div class="sidebar-heading"><div><h1>{m['bots.title']()}</h1><p>{m['bots.subtitle']()}</p></div><Button size="icon-sm" aria-label={m['bots.create']()} disabled={!workspaceId} onclick={() => edit(null)}><Plus size={16} /></Button></div>
-    <Select.Root type="single" value={workspaceId} onValueChange={id => { workspaceId = id; selectedId = ''; groupId = ''; loading = true; }}>
-      <Select.Trigger aria-label={m['bots.workspace']()} class="w-full"><span class="truncate">{workspaces.find(item => item.id === workspaceId)?.name ?? m['bots.choose_workspace']()}</span></Select.Trigger>
-      <Select.Content>{#each workspaces as item}<Select.Item value={item.id}>{item.name}</Select.Item>{/each}</Select.Content>
-    </Select.Root>
-    <div class="bot-list">
+  <aside class="bot-sidebar" aria-label={m['bots.title']()}>
+    <div class="sidebar-heading">
+      <h1>{m['bots.title']()}</h1>
+      <Button size="sm" variant="outline" class="h-7 gap-1 px-2" aria-label={m['bots.create']()} title={m['bots.create']()} disabled={!workspaceId} onclick={() => (creating = true)}><Plus size={14} /><span class="new-bot-label">{m['bots.new']()}</span></Button>
+    </div>
+    <nav class="bot-list" aria-label={m['bots.list_label']()}>
       {#each bots as bot (bot.id)}
-        <button class="bot-row" class:active={selectedId === bot.id && !groupId} onclick={() => { selectedId = bot.id; groupId = ''; }}>
-          <span class="bot-avatar"><Bot size={20} strokeWidth={1.7} /></span><span class="bot-info"><strong>{bot.title}</strong><small>{botStatus(bot)}</small></span>
+        <button class="bot-row" title={bot.title} aria-label={`${bot.title}, ${botStatus(bot)}`} aria-current={selectedId === bot.id && !groupId ? 'page' : undefined} onclick={() => { selectedId = bot.id; groupId = ''; }}>
+          <AgentAvatar nodeId={bot.id} title={bot.title} size={30} />
+          <span class="bot-info"><strong>{bot.title}</strong><small><AgentGlyph tone={agentTone(botActivity(bot))} label={botStatus(bot)} size={10} />{botStatus(bot)}</small></span>
         </button>
       {/each}
-      <div class="group-heading"><span>{m['bots.groups']()}</span><Button size="icon-sm" variant="ghost" aria-label={m['bots.create_group']()} disabled={!bots.length} onclick={() => { groupEditing = null; groupEditor = true; }}><Plus size={14} /></Button></div>
-      {#each groups as item (item.id)}<button class="bot-row" class:active={groupId === item.id} onclick={() => { groupId = item.id; selectedId = ''; }}><span class="bot-avatar group"><UsersRound size={19} /></span><span class="bot-info"><strong>{item.title}</strong><small>{item.memberIds.length} · {m['bots.members']()}</small></span></button>{/each}
-    </div>
-    <div class="connection-state" class:online={connected}><RadioTower size={13} />{connected ? m['bots.connected']() : m['bots.reconnecting']()}</div>
+      <div class="group-heading"><span>{m['bots.groups']()}</span><Button size="icon-sm" variant="ghost" aria-label={m['bots.create_group']()} title={m['bots.create_group']()} disabled={!bots.length} onclick={() => { groupEditing = null; groupEditor = true; }}><Plus size={14} /></Button></div>
+      {#each groups as item (item.id)}<button class="bot-row" title={item.title} aria-label={item.title} aria-current={groupId === item.id ? 'page' : undefined} onclick={() => { groupId = item.id; selectedId = ''; }}><span class="group-avatar" aria-hidden="true"><UsersRound size={16} /></span><span class="bot-info"><strong>{item.title}</strong><small>{item.memberIds.length} · {m['bots.members']()}</small></span></button>{/each}
+      {#if !groups.length && bots.length}<p class="group-empty">{m['bots.no_groups']()}</p>{/if}
+    </nav>
+    <div class="connection-state" class:online={connected} role="status"><RadioTower size={13} aria-hidden="true" /><span class="connection-label">{connected ? m['bots.connected']() : m['bots.reconnecting']()}</span></div>
   </aside>
+
   <main class="bot-main">
     {#if loading}<div class="bot-empty"><LoaderCircle class="animate-spin" size={24} /><p>{m['bots.loading']()}</p></div>
-    {:else if selected || group}
-      <header class="chat-heading"><div><h2>{selected?.title ?? group?.title}</h2><p>{selected ? providers.find(item => item.id === selected?.provider)?.displayName : m['bots.group_hint']()}</p></div><div class="heading-actions">{#if group}<Button variant="ghost" size="icon-sm" aria-label={m['bots.edit_group']()} onclick={() => { groupEditing = group; groupEditor = true; }}><Settings2 size={16} /></Button><Button variant="ghost" size="sm" onclick={() => (confirmRemove = true)}>{m['bots.archive_group']()}</Button>{/if}{#if selected}<Button variant="ghost" size="icon-sm" aria-label={m['bots.edit']()} onclick={() => edit(selected)}><Settings2 size={16} /></Button><Button variant="ghost" size="icon-sm" aria-label={m['bots.profile_tab']()} onclick={() => (profileOpen = !profileOpen)}><PanelRight size={16} /></Button>{/if}</div></header>
-      {#if selected?.usageBlock}
-        <div class="quota-notice" role="status" data-testid="bot-quota-notice">
-          <CircleAlert size={19} aria-hidden="true" class="shrink-0" />
+    {:else if selected && selectedPayload}
+      <header class="bot-header">
+        <AgentAvatar nodeId={selected.id} title={selected.title} size={36} />
+        <div class="bot-identity">
+          <h2>{selected.title}</h2>
+          <p data-testid="agent-profile-status"><AgentGlyph tone={agentTone(botActivity(selected))} label={botStatus(selected)} size={10} /><span>{botStatus(selected)}{#if selectedSince}{` · ${selectedSince}`}{/if}</span><span aria-hidden="true">·</span><span class="truncate">{providerName(selected)}</span></p>
+        </div>
+      </header>
+      {#if selected.usageBlock}
+        <div class="notice" role="status" data-testid="bot-quota-notice">
+          <CircleAlert size={18} aria-hidden="true" class="shrink-0" />
           <div class="min-w-0 flex-1"><strong>{m['bots.quota_paused']()}</strong><p>{m['bots.quota_notice']({ provider: providers.find(item => item.id === selected?.provider)?.displayName ?? selected.provider, used: selected.usageBlock.usedPercent, limit: selected.usageBlock.limit })}</p></div>
-          <div class="flex flex-wrap gap-2"><Button size="sm" variant="outline" onclick={() => edit(selected)}>{m['bots.quota_change_account']()}</Button><Button size="sm" variant="ghost" onclick={() => (runtimeOpen = true)}>{m['bots.quota_limits']()}</Button></div>
+          <div class="flex flex-wrap gap-2"><Button size="sm" variant="outline" onclick={() => void openSection('settings', 'bot-model-heading')}>{m['bots.quota_change_account']()}</Button><Button size="sm" variant="ghost" onclick={() => (runtimeOpen = true)}>{m['bots.quota_limits']()}</Button></div>
         </div>
       {/if}
-      {#if selected && !selected.safety.publicInstructions}<div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-[var(--app-border)] px-5 py-3 text-sm text-[var(--app-text-muted)]"><span>{m['bots.safety_setup_required']()}</span><Button size="sm" variant="outline" onclick={() => (safetyOpen = true)}>{m['bots.safety_title']()}</Button></div>{/if}
-      {#if failed}<p class="bot-error" role="alert">{m['bots.error']()}</p>{/if}
-      {#if selected}
-        {#key `${workspaceId}:${selected.id}`}<div class="bot-conversation"><AgentChatFace {workspaceId} nodeId={selected.id} title={selected.title} voice personalBot /></div>{/key}
-      {:else if group}
-        {#key `${workspaceId}:${group.id}`}<BotGroupChat {workspaceId} {group} {bots} />{/key}
+      {#if !selected.safety.publicInstructions}
+        <div class="notice subtle" role="status"><span class="min-w-0 flex-1">{m['bots.safety_setup_required']()}</span><Button size="sm" variant="outline" onclick={() => void openSection('settings', 'bot-public-settings')}>{m['bots.setup_replies']()}</Button></div>
       {/if}
-    {:else}<div class="bot-empty"><span class="empty-avatar"><Bot size={34} strokeWidth={1.4} /></span><h2>{m['bots.empty']()}</h2><p>{failed ? m['bots.error']() : m['bots.empty_hint']()}</p><Button disabled={!workspaceId} onclick={() => edit(null)}><Plus size={16} />{m['bots.create']()}</Button></div>{/if}
+      {#if failed}<p class="bot-error" role="alert">{m['bots.error']()}</p>{/if}
+      {#key `${workspaceId}:${selected.id}`}
+      <Tabs.Root value={tab} onValueChange={selectTab} class="bot-tabs">
+        <Tabs.List variant="line" class="bot-tab-list" aria-label={m['bots.tabs_label']()}>
+          {#each tabItems as item (item.value)}
+            {@const Icon = item.icon}
+            <Tabs.Trigger value={item.value} class="bot-tab" aria-label={item.label} title={item.label}><Icon size={14} aria-hidden="true" /><span>{item.label}</span>{#if item.count}<span class="tab-count">{item.count}</span>{/if}</Tabs.Trigger>
+          {/each}
+        </Tabs.List>
+        <AgentAlwaysOnPanel {workspaceId} nodeId={selected.id} payload={selectedPayload} botEvents botTitle={selected.title} {chatNames} onSetupChannel={provider => (channelSetup = { provider, workspaceId, nodeId: selected!.id })}>
+          {#snippet children({ runtime, activity, accounts, routes })}
+            <Tabs.Content value="chat" class="tab-panel chat-panel">
+              <div class="bot-conversation"><AgentChatFace {workspaceId} nodeId={selected!.id} title={selected!.title} voice personalBot /></div>
+            </Tabs.Content>
+            <Tabs.Content value="channels" class="tab-panel">
+              {#if visited.includes('channels')}
+                <div class="panel-inner channels-grid">
+                  <section class="card" aria-labelledby="bot-accounts-heading">
+                    <header class="card-head"><h3 id="bot-accounts-heading">{m['bots.channels_accounts']()}</h3><p>{m['bots.channels_accounts_hint']()}</p></header>
+                    <WhatsAppConnections {workspaceId} title={selected!.title} nodeId={selected!.id} onChats={list => (chatNames = Object.fromEntries(list.map(chat => [chat.id, chat.name])))} onChanged={() => window.dispatchEvent(new CustomEvent('orkestrai:bots-changed'))} />
+                    <div class="divider"></div>
+                    {@render accounts()}
+                  </section>
+                  <section class="routes-col" aria-labelledby="bot-routes-heading">
+                    <header class="card-head"><h3 id="bot-routes-heading">{m['bots.channels_routes']()}</h3><p>{m['bots.channels_routes_hint']()}</p></header>
+                    {@render routes()}
+                  </section>
+                </div>
+              {/if}
+            </Tabs.Content>
+            <Tabs.Content value="flows" class="tab-panel">
+              {#if visited.includes('flows')}
+                <div class="panel-inner wide">
+                  <BotEditor layout="section" part="workflows" bot={selected} {workspaceId} {providers} onSaved={bot => void flowsSaved(bot)} />
+                </div>
+              {/if}
+            </Tabs.Content>
+            <Tabs.Content value="routines" class="tab-panel">
+              {#if visited.includes('routines')}
+                <div class="panel-inner"><BotRoutines {workspaceId} nodeId={selected!.id} title={selected!.title} onAutomations={() => (automationOpen = true)} /></div>
+              {/if}
+            </Tabs.Content>
+            <Tabs.Content value="activity" class="tab-panel">
+              {#if visited.includes('activity')}
+                <div class="panel-inner activity-grid">
+                  <section class="card" aria-labelledby="bot-recent-heading"><header class="card-head"><h3 id="bot-recent-heading">{m['always_on.recent']()}</h3></header>{@render activity(false)}</section>
+                  <section class="card" aria-labelledby="bot-memory-heading"><header class="card-head"><h3 id="bot-memory-heading">{m['bots.activity_memory']()}</h3><p>{m['bots.activity_memory_hint']()}</p></header><BotMemory {workspaceId} nodeId={selected!.id} /></section>
+                </div>
+              {/if}
+            </Tabs.Content>
+            <Tabs.Content value="settings" class="tab-panel">
+              {#if visited.includes('settings')}
+                <div class="panel-inner settings-col">
+                  <BotEditor layout="section" part="profile" bot={selected} {workspaceId} {providers} onSaved={bot => void profileSaved(bot)} />
+                  {#key `${selected!.id}:${safetyKey}`}<BotSafetyEditor layout="section" bot={selected!} {workspaceId} onSaved={() => void safetySaved()} />{/key}
+                  <section class="card" aria-labelledby="bot-runtime-heading">
+                    <header class="card-head"><h3 id="bot-runtime-heading">{m['bots.runtime_controls']()}</h3><p>{m['bots.settings_runtime_hint']()}</p></header>
+                    {@render runtime(false)}
+                  </section>
+                  <section class="card danger" aria-labelledby="bot-remove-heading">
+                    <div class="min-w-0 flex-1"><h3 id="bot-remove-heading">{m['bots.remove']()}</h3><p>{m['bots.settings_remove_hint']()}</p></div>
+                    <Button variant="outline" size="sm" class="text-[var(--app-danger)]" onclick={() => (confirmRemove = true)}><Trash2 size={14} />{m['bots.remove']()}</Button>
+                  </section>
+                </div>
+              {/if}
+            </Tabs.Content>
+          {/snippet}
+        </AgentAlwaysOnPanel>
+      </Tabs.Root>
+      {/key}
+    {:else if group}
+      <header class="bot-header">
+        <span class="group-avatar large" aria-hidden="true"><UsersRound size={18} /></span>
+        <div class="bot-identity"><h2>{group.title}</h2><p><span>{m['bots.group_hint']()}</span></p></div>
+        <div class="heading-actions"><Button variant="ghost" size="sm" onclick={() => { groupEditing = group; groupEditor = true; }}><Settings2 size={14} />{m['bots.edit_group']()}</Button><Button variant="ghost" size="sm" onclick={() => (confirmRemove = true)}>{m['bots.archive_group']()}</Button></div>
+      </header>
+      {#if failed}<p class="bot-error" role="alert">{m['bots.error']()}</p>{/if}
+      {#key `${workspaceId}:${group.id}`}<BotGroupChat {workspaceId} {group} {bots} />{/key}
+    {:else}<div class="bot-empty"><span class="empty-avatar"><Bot size={34} strokeWidth={1.4} /></span><h2>{m['bots.empty']()}</h2><p>{failed ? m['bots.error']() : m['bots.empty_hint']()}</p><Button disabled={!workspaceId} onclick={() => (creating = true)}><Plus size={16} />{m['bots.create']()}</Button></div>{/if}
   </main>
-  {#if selected && profileOpen && selectedPayload}
-    <aside class="bot-profile" aria-label={m['bots.profile_tab']()}>
-      <div class="profile-heading"><h2>{m['bots.profile_tab']()}</h2><div class="flex shrink-0 items-center gap-1">
-        <Button variant="ghost" size="icon-sm" aria-label={m['bots.settings']()} title={m['bots.settings']()} onclick={() => edit(selected)}><Settings2 size={15} /></Button>
-        <Button variant="ghost" size="icon-sm" aria-label={m['chat.profile_close']()} onclick={() => (profileOpen = false)}><X size={15} /></Button>
-      </div></div>
-      <div class="profile-shortcuts" data-testid="bot-profile-shortcuts">
-        <Button variant="outline" size="sm" class="h-10 min-w-0 whitespace-nowrap" aria-label={m['bots.workflow_title']()} title={m['bots.workflow_title']()} onclick={() => edit(selected, true)}><Workflow size={15} class="shrink-0" /><span>{m['bots.workflow_short']()}</span></Button>
-        <Button variant="outline" size="sm" class="h-auto min-h-10 min-w-0 whitespace-normal" onclick={() => void profilePanel?.openRoutines()}><CalendarClock size={15} class="shrink-0" /><span>{m['chat.profile_routines']()}</span></Button>
-      </div>
-      <AgentProfilePanel bind:this={profilePanel} embedded usageBlock={selected.usageBlock} {workspaceId}
-        onSetupChannel={provider => (channelSetup = { provider, workspaceId, nodeId: selected!.id })}
-        onAutomations={() => (automationOpen = true)} nodeId={selected.id} title={selected.title} payload={selectedPayload} onClose={() => (profileOpen = false)} onDirect={() => {}}>
-        <WhatsAppConnections {workspaceId} title={selected.title} nodeId={selected.id} onChanged={() => window.dispatchEvent(new CustomEvent('orkestrai:bots-changed'))} />
-        {#snippet instructions()}<p class="bot-instructions">{selected?.instructions}</p>{/snippet}
-        {#snippet security()}<div class="grid min-w-0 gap-3"><div class="tools-card"><Wrench size={17} /><div><strong>{m['bots.all_tools']()}</strong><p>{m['bots.all_tools_hint']()}</p></div></div><Button variant="outline" size="sm" class="h-auto min-h-8 w-full min-w-0 whitespace-normal" onclick={() => (safetyOpen = true)}>{m['bots.safety_title']()}</Button></div>{/snippet}
-      </AgentProfilePanel>
-      <Button variant="ghost" size="sm" class="h-auto min-h-8 w-full min-w-0 whitespace-normal text-[var(--app-danger)]" onclick={() => (confirmRemove = true)}>{m['bots.remove']()}</Button>
-    </aside>
-  {/if}
 </div>
-{#if editorOpen}<BotEditor {workspaceId} {providers} bot={editing} focusWorkflow={editingWorkflow} onSaved={saved} onClose={() => (editorOpen = false)} />{/if}
-{#if safetyOpen && selected}<BotSafetyEditor {workspaceId} bot={selected} onSaved={() => { safetyOpen = false; void refresh(); }} onClose={() => (safetyOpen = false)} />{/if}
+{#if creating}<BotEditor {workspaceId} {providers} bot={null} onSaved={created} onClose={() => (creating = false)} />{/if}
 {#if groupEditor}<BotGroupEditor {workspaceId} {bots} group={groupEditing} onSaved={item => { groupId = item.id; selectedId = ''; groupEditor = false; void refresh(); }} onClose={() => (groupEditor = false)} />{/if}
 {#if selected}<AgentRuntimeDialog open={runtimeOpen} {workspaceId} nodeId={selected.id} onChanged={() => void refresh()} onClose={() => (runtimeOpen = false)} />{/if}
 
 <style>
   .bots-mode { display: flex; height: 100%; min-height: 0; color: var(--app-text); background: var(--app-canvas); }
-  .bot-sidebar { display: flex; width: 264px; min-width: 216px; flex-direction: column; gap: 18px; border-right: 1px solid var(--app-border); padding: 22px 14px 12px; background: var(--app-sidebar); }
-  .sidebar-heading, .chat-heading, .profile-heading, .group-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  h1, h2, p { margin: 0; } h1 { font-size: 20px; letter-spacing: -.025em; font-weight: 650; }
-  .sidebar-heading p { margin-top: 5px; color: var(--app-text-muted); font-size: 12px; line-height: 1.5; text-wrap: pretty; }
-  .bot-list { flex: 1; min-height: 0; overflow-y: auto; } .bot-row { display: flex; width: 100%; gap: 11px; align-items: center; border: 0; border-radius: 10px; padding: 10px; margin-bottom: 3px; text-align: left; background: transparent; cursor: pointer; }
-  .bot-row:hover { background: color-mix(in srgb,var(--app-text) 5%,transparent); } .bot-row.active { background: var(--app-accent-soft); }
+  .bot-sidebar { display: flex; width: 248px; min-width: 200px; flex-direction: column; gap: 12px; border-right: 1px solid var(--app-border); padding: 16px 10px 12px; background: var(--app-sidebar); }
+  .sidebar-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 6px; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+  .bot-list { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 2px; overflow-y: auto; }
+  .bot-row { display: flex; width: 100%; gap: 10px; align-items: center; border: 0; border-radius: 8px; padding: 7px 8px; text-align: left; color: inherit; background: transparent; cursor: pointer; transition: background-color 120ms ease; }
+  .bot-row:hover { background: var(--app-hover); }
+  .bot-row[aria-current='page'] { background: color-mix(in srgb, var(--app-text) 8%, transparent); }
   .bot-row:focus-visible { outline: 2px solid var(--app-accent); outline-offset: -2px; }
-  .bot-avatar { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: color-mix(in srgb,var(--app-accent) 10%,var(--app-surface)); color: var(--app-accent); flex: 0 0 auto; }
-  .bot-avatar.group { background: color-mix(in srgb,var(--app-text) 6%,var(--app-surface)); color: var(--app-text-soft); }
-  .bot-info { min-width: 0; display: grid; gap: 4px; } .bot-info strong { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .bot-info small { font-size: 11px; color: var(--app-text-muted); }
-  .group-heading { margin: 22px 8px 6px; color: var(--app-text-muted); font-size: 11px; font-weight: 600; }
-  .connection-state { display: flex; gap: 7px; align-items: center; color: var(--app-text-muted); font-size: 11px; } .connection-state.online { color: var(--app-success); }
-  .bot-main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: var(--app-surface); }
-  .chat-heading { min-height: 76px; padding: 18px 26px; border-bottom: 1px solid var(--app-border); } .chat-heading > div:first-child { min-width: 0; } .chat-heading h2 { overflow-wrap: anywhere; font-size: 16px; font-weight: 600; letter-spacing: -.015em; } .chat-heading p { margin-top: 5px; font-size: 12px; color: var(--app-text-muted); text-wrap: pretty; } .heading-actions { display: flex; gap: 5px; }
-  .quota-notice { display:flex; flex-shrink:0; flex-wrap:wrap; align-items:center; gap:12px; padding:14px 24px; border-bottom:1px solid var(--app-border); background:var(--app-accent-soft); color:var(--app-text); }
-  .quota-notice strong { font-size:13px; font-weight:600; } .quota-notice p { margin-top:4px; font-size:12px; line-height:1.5; color:var(--app-text-soft); overflow-wrap:anywhere; }
-  .bot-conversation { flex: 1; min-height: 0; padding: 12px 18px; }
-  .bot-empty { display: flex; flex: 1; gap: 16px; flex-direction: column; align-items: center; justify-content: center; padding: 32px; text-align: center; } .bot-empty h2 { font-size: 23px; letter-spacing: -.025em; font-weight: 600; } .bot-empty p { max-width: 390px; color: var(--app-text-muted); font-size: 14px; line-height: 1.65; text-wrap: pretty; } .empty-avatar { display: grid; place-items: center; width: 76px; height: 76px; border-radius: 22px; background: var(--app-accent-soft); color: var(--app-accent); }
-  .bot-profile { display: flex; flex-direction: column; gap: 16px; width: 336px; min-width: 0; flex: 0 0 auto; border-left: 1px solid var(--app-border); padding: 22px; overflow-y: auto; background: var(--app-sidebar); } .profile-heading h2 { min-width: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
-  .bot-profile > :global(*) { min-width: 0; }
-  .profile-shortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .profile-shortcuts span { min-width: 0; }
-  .tools-card { display: flex; min-width: 0; overflow-wrap: anywhere; align-items: flex-start; gap: 10px; padding: 13px; border: 1px solid var(--app-border); border-radius: 12px; } .tools-card > div { min-width: 0; } .tools-card :global(svg) { flex: 0 0 auto; color: var(--app-accent); } .tools-card strong { display: block; font-size: 12px; font-weight: 600; } .tools-card p { margin-top: 5px; font-size: 11px; line-height: 1.65; color: var(--app-text-muted); text-wrap: pretty; }
-  .bot-instructions { max-height: 160px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.7; color: var(--app-text-soft); }
-  .bot-instructions, .profile-heading, .tools-card { flex-shrink: 0; }
-  .bot-error { padding: 12px 24px; color: var(--app-danger); font-size: 13px; }
+  .bot-info { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 2px; }
+  .bot-info strong { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  .bot-info small { display: flex; align-items: center; gap: 6px; overflow: hidden; font-size: 11px; color: var(--app-text-muted); white-space: nowrap; }
+  .group-avatar { display: grid; grid-template-columns: minmax(0, 1fr); flex: none; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--app-hover); color: var(--app-text-soft); }
+  .group-avatar.large { width: 36px; height: 36px; border-radius: 11px; }
+  .group-heading { display: flex; align-items: center; justify-content: space-between; margin: 16px 6px 4px 8px; color: var(--app-text-muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+  .group-empty { padding: 2px 8px; font-size: 12px; line-height: 1.5; color: var(--app-text-muted); }
+  .connection-state { display: flex; gap: 7px; align-items: center; padding: 0 6px; color: var(--app-text-muted); font-size: 11px; } .connection-state.online { color: var(--app-success); }
+
+  .bot-main { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; background: var(--app-canvas); }
+  .bot-header { display: flex; flex-shrink: 0; align-items: center; gap: 12px; padding: 14px 24px 10px; }
+  .bot-identity { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-width: 0; gap: 3px; }
+  .bot-identity h2 { overflow: hidden; font-size: 16px; font-weight: 650; letter-spacing: -.015em; text-overflow: ellipsis; white-space: nowrap; }
+  .bot-identity p { display: flex; min-width: 0; align-items: center; gap: 6px; font-size: 12px; color: var(--app-text-muted); }
+  .heading-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+  .notice { display: flex; flex-shrink: 0; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 24px 10px; padding: 12px 14px; border: 1px solid var(--app-border); border-radius: 10px; background: var(--app-accent-soft); color: var(--app-text); }
+  .notice.subtle { background: var(--app-surface); font-size: 13px; color: var(--app-text-soft); }
+  .notice strong { font-size: 13px; font-weight: 600; } .notice p { margin-top: 4px; font-size: 12px; line-height: 1.5; color: var(--app-text-soft); overflow-wrap: anywhere; }
+  .bot-error { padding: 0 24px 10px; color: var(--app-danger); font-size: 13px; }
+
+  :global(.bot-tabs) { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 0; }
+  :global(.bot-tab-list) { flex-shrink: 0; width: 100% !important; justify-content: flex-start !important; gap: 2px !important; padding: 0 18px !important; border-bottom: 1px solid var(--app-border); overflow-x: auto; scrollbar-width: none; height: 40px !important; border-radius: 0 !important; }
+  :global(.bot-tab) { flex: none !important; gap: 6px !important; height: 100% !important; padding: 0 10px !important; font-size: 13px !important; color: var(--app-text-muted) !important; }
+  :global(.bot-tab[data-state='active']), :global(.bot-tab[data-active]), :global(.bot-tab:hover) { color: var(--app-text) !important; }
+  :global(.bot-tab)::after { bottom: -1px !important; height: 2px !important; background: var(--app-accent) !important; }
+  :global(.bot-tab[data-state='active'])::after { opacity: 1 !important; }
+  .tab-count { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--app-hover); font-size: 11px; font-variant-numeric: tabular-nums; line-height: 18px; text-align: center; color: var(--app-text-soft); }
+  :global(.tab-panel) { min-height: 0; overflow-y: auto; }
+  :global(.tab-panel[hidden]) { display: none; }
+  :global(.chat-panel) { display: flex; flex-direction: column; overflow: hidden; }
+  .bot-conversation { flex: 1; min-height: 0; padding: 8px 18px 12px; }
+  .panel-inner { width: 100%; max-width: 820px; margin: 0 auto; padding: 24px 24px 40px; }
+  .panel-inner.wide { max-width: 1120px; }
+  .settings-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .channels-grid { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 1120px; gap: 20px; align-items: start; }
+  @media (min-width: 1180px) { .channels-grid { grid-template-columns: minmax(0, 440px) minmax(0, 1fr); } }
+  .activity-grid { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 1120px; gap: 16px; align-items: start; }
+  @media (min-width: 1100px) { .activity-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .card { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 14px; padding: 18px; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-surface); }
+  .card.danger { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+  .card.danger p { margin-top: 4px; font-size: 12px; line-height: 1.5; color: var(--app-text-muted); }
+  .card h3, .card-head h3 { font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
+  .card-head { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .card-head p { font-size: 12px; line-height: 1.5; color: var(--app-text-muted); text-wrap: pretty; }
+  .routes-col { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 14px; }
+  .divider { height: 1px; background: var(--app-border); }
+
+  .bot-empty { display: flex; flex: 1; gap: 16px; flex-direction: column; align-items: center; justify-content: center; padding: 32px; text-align: center; } .bot-empty h2 { font-size: 22px; letter-spacing: -.025em; font-weight: 600; } .bot-empty p { max-width: 390px; color: var(--app-text-muted); font-size: 14px; line-height: 1.65; text-wrap: pretty; } .empty-avatar { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; width: 72px; height: 72px; border-radius: 20px; background: var(--app-accent-soft); color: var(--app-accent); }
   .bot-automations-body > :global([data-testid="automation-workspace"]) { width: 100%; border-left: 0; }
-  .group-conversation { flex: 1; min-height: 0; overflow-y: auto; padding: 24px; } .group-conversation article { max-width: 780px; margin: 0 auto 22px; } .group-conversation small { display: block; margin-bottom: 7px; color: var(--app-text-muted); font-size: 11px; } .group-conversation article.owner { padding: 13px 16px; background: var(--app-accent-soft); border-radius: 14px; }
-  .group-composer { display: flex; align-items: flex-end; gap: 10px; margin: 12px 24px 22px; } .group-composer :global(textarea) { flex: 1; resize: vertical; }
-  @media (max-width: 1150px) { .bot-profile { width: 310px; padding: 16px; } .bot-sidebar { width: 224px; } }
-  @media (max-width: 960px) { .bot-profile { position: absolute; right: 0; top: 0; bottom: 0; z-index: 20; width: min(360px,calc(100% - 16px)); box-shadow: var(--app-shadow-lg); } .bots-mode { position: relative; } }
-  @media (max-width: 640px) { .bot-sidebar { width: 168px; min-width: 150px; padding: 16px 8px; } .sidebar-heading p { display: none; } .bot-row { padding: 8px 5px; gap: 7px; } .bot-avatar { width: 30px; height: 30px; border-radius: 9px; } .chat-heading { padding: 14px; } .bot-conversation { padding: 8px; } }
+  @media (max-width: 760px) { .bot-sidebar { width: 180px; min-width: 160px; } .bot-header { padding: 12px 14px 8px; } .notice { margin: 0 14px 10px; } .panel-inner { padding: 16px 12px 32px; } :global(.bot-tab-list) { padding: 0 4px !important; } :global(.bot-tab) { padding: 0 8px !important; } :global(.bot-tab) span:not(.tab-count) { display: none; } }
+  /* Phones: the bot list collapses to avatars so the open bot keeps most of the width. */
+  @media (max-width: 640px) {
+    .bot-sidebar { width: 60px; min-width: 60px; padding: 12px 6px; align-items: center; }
+    .sidebar-heading { padding: 0; } .sidebar-heading h1, .bot-info, .group-heading span, .group-empty, :global(.new-bot-label) { display: none; }
+    .connection-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .group-heading { justify-content: center; margin: 12px 0 4px; }
+    .bot-row { justify-content: center; padding: 6px; }
+    .connection-state { justify-content: center; padding: 0; }
+    .bot-conversation { padding: 4px 6px 8px; }
+  }
 </style>
 
 <Dialog.Root bind:open={automationOpen}>
@@ -249,7 +403,7 @@
     </div>
   </Dialog.Content>
 </Dialog.Root>
-<AlertDialog.Root bind:open={confirmRemove}><AlertDialog.Content><AlertDialog.Header><AlertDialog.Title>{group ? m['bots.archive_group']() : m['bots.remove']()}</AlertDialog.Title><AlertDialog.Description>{m['bots.confirm_remove']()}</AlertDialog.Description></AlertDialog.Header><AlertDialog.Footer><AlertDialog.Cancel>{m['bots.cancel']()}</AlertDialog.Cancel><AlertDialog.Action onclick={() => void removeSelected()}>{m['bots.remove']()}</AlertDialog.Action></AlertDialog.Footer></AlertDialog.Content></AlertDialog.Root>
+<AlertDialog.Root bind:open={confirmRemove}><AlertDialog.Content><AlertDialog.Header><AlertDialog.Title>{group ? m['bots.archive_group']() : m['bots.remove']()}</AlertDialog.Title><AlertDialog.Description>{m['bots.confirm_remove']()}</AlertDialog.Description></AlertDialog.Header><AlertDialog.Footer><AlertDialog.Cancel>{m['bots.cancel']()}</AlertDialog.Cancel><AlertDialog.Action onclick={() => void removeSelected()}>{group ? m['bots.archive_group']() : m['bots.remove']()}</AlertDialog.Action></AlertDialog.Footer></AlertDialog.Content></AlertDialog.Root>
 
 {#if channelSetup}
   <IntegrationCenterPanel workspaceId={channelSetup.workspaceId} setupProvider={channelSetup.provider} onCloseSetup={() => (channelSetup = null)} onConnected={integration => {
