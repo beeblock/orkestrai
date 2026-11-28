@@ -9,6 +9,7 @@ export const USE_CASE_TOUR_IDS: Record<string, string> = {
   'bot-request-workflows': 'bot-request-workflows',
   'bot-chat-history': 'bot-chat-history',
   'public-bot-protection': 'public-bot-protection',
+  'bot-knowledge-base': 'bot-knowledge-base',
   'whatsapp-group-routing': 'whatsapp-group-routing',
   'external-agent-messages': 'external-agent-messages',
   'attention-read-all': 'attention-read-all',

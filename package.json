@@ -143,6 +143,7 @@
     "embla-carousel-svelte": "^8.6.0",
     "exceljs": "4.4.0",
     "fast-xml-parser": "^5.12.1",
+    "fflate": "0.8.3",
     "formsnap": "^2.1.0",
     "graphology": "^0.26.0",
     "graphology-communities-louvain": "2.0.2",

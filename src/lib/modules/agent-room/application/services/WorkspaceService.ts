@@ -850,6 +850,11 @@ export class WorkspaceService {
       await workspaceRepository.deleteNode(nodeId);
     });
     await attentionService.resolveNode(workspaceId, nodeId).catch(() => 0);
+    if (node.type === 'terminal' && (node.payload as TerminalNodePayload).personalBot) {
+      // Knowledge base files and their cached text leave with the bot (after the commit: file I/O).
+      const { botKnowledgeService } = await import('./BotKnowledgeService.js');
+      await botKnowledgeService.removeAll(workspaceId, nodeId).catch(() => undefined);
+    }
     if (node.type === 'terminal') {
       const workspace = await workspaceRepository.getWorkspace(workspaceId);
       if (workspace) await this.reprovisionBridge(workspace);

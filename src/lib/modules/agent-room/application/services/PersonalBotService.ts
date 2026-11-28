@@ -285,6 +285,28 @@ export class PersonalBotService {
       case 'safety_options':
         await this.requireBot(workspaceId, input.nodeId);
         return botSafetyService.options(workspaceId);
+      case 'knowledge_list':
+      case 'knowledge_search': {
+        await this.requireBot(workspaceId, input.nodeId);
+        // Read-only, but still scoped: the bot itself or the workspace leader/deputy.
+        if (dto.actorNodeId && dto.actorNodeId !== input.nodeId) {
+          const { workspaceLeadershipService } = await import('./WorkspaceLeadershipService.js');
+          const pair = await workspaceLeadershipService.configuration(workspaceId);
+          if (pair.leaderNodeId !== dto.actorNodeId && pair.deputyNodeId !== dto.actorNodeId) throw new Error('BOT_KNOWLEDGE_READER_DENIED');
+        }
+        const { botKnowledgeService } = await import('./BotKnowledgeService.js');
+        return input.command === 'knowledge_list' ? botKnowledgeService.overview(workspaceId, input.nodeId)
+          : botKnowledgeService.searchForAgent(workspaceId, input.nodeId, input.query, input.limit);
+      }
+      case 'knowledge_add':
+      case 'knowledge_remove':
+      case 'knowledge_reprocess': {
+        await this.requireBot(workspaceId, input.nodeId);
+        const { botKnowledgeService } = await import('./BotKnowledgeService.js');
+        if (input.command === 'knowledge_add') return botKnowledgeService.addFromWorkspace(workspaceId, input.nodeId, input.path);
+        return input.command === 'knowledge_remove' ? botKnowledgeService.remove(workspaceId, input.nodeId, input.fileId)
+          : botKnowledgeService.reprocess(workspaceId, input.nodeId, input.fileId);
+      }
       case 'safety_update': return this.configure(input.nodeId, async () => {
         const existing = await this.requireBot(workspaceId, input.nodeId);
         const old = existing.payload as TerminalNodePayload;

@@ -33,6 +33,10 @@ try {
   if (workerData.extension === 'pdf') {
     const result = await extractPdf(bytes, result => send('progress', result), workerData.directory);
     send('complete', result);
+  } else if (workerData.extension === 'docx') {
+    const { extractDocx } = await import('./docx-extractor.mjs');
+    for (const passage of extractDocx(bytes)) append(passage);
+    send('complete', { passages, truncated, status: passages.length ? 'ready' : 'empty' });
   } else {
     const { default: ExcelJS } = await import('exceljs');
     const workbook = new ExcelJS.Workbook();
