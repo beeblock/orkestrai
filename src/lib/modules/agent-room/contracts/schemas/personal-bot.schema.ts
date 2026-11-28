@@ -7,7 +7,7 @@ import { botSafetySchema, type BotSafetySettings } from './bot-safety.schema.js'
 import { botPresetIds, botPresetLocales } from '../../domain/bot-preset-types.js';
 import { botImportSettingsSchema, botTransferDocumentSchema } from './bot-transfer.schema.js';
 import { botKnowledgeCommandSchemas } from './bot-knowledge.schema.js';
-import { botServiceRequestsCommandSchema, botServiceRequestCommandSchema } from './bot-service-desk.schema.js';
+import { botServiceRequestsCommandSchema, botServiceRequestCommandSchema, botUsageCommandSchema } from './bot-service-desk.schema.js';
 
 export const personalBotSettingsSchema = z.object({
   title: z.string().trim().min(1).max(48),
@@ -79,6 +79,7 @@ export const personalBotCommandSchema = z.discriminatedUnion('command', [
   ...botKnowledgeCommandSchemas,
   botServiceRequestsCommandSchema,
   botServiceRequestCommandSchema,
+  botUsageCommandSchema,
 ]);
 
 export type PersonalBotCommand = z.infer<typeof personalBotCommandSchema>;

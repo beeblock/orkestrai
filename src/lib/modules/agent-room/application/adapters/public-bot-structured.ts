@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import type { StructuredAgentDriver, StructuredTurn } from '../../infrastructure/pty/StructuredAgentProcess.ts';
+import type { StructuredAgentDriver, StructuredTurn, StructuredTurnUsage } from '../../infrastructure/pty/StructuredAgentProcess.ts';
 import type { StructuredAgentOptions } from './structured-types.js';
 import { preparePublicWorker } from './public-bot-worker.js';
 
@@ -67,6 +67,35 @@ export class BotStructuredDriver implements StructuredAgentDriver {
 
   async run(turn: StructuredTurn): Promise<string> {
     if (this.closed) throw new Error('STRUCTURED_SESSION_CLOSED');
+    // Meter every model call of this bot turn (answer and public review alike).
+    let accepted = false, usage: StructuredTurnUsage | null = null, audience: 'owner' | 'public' = 'owner';
+    const metered: StructuredTurn = { ...turn,
+      accepted: (sessionId, turnId) => { accepted = true; turn.accepted(sessionId, turnId); },
+      usage: value => {
+        const previous: StructuredTurnUsage | null = usage;
+        usage = { inputTokens: (previous?.inputTokens ?? 0) + value.inputTokens, outputTokens: (previous?.outputTokens ?? 0) + value.outputTokens,
+          // Cached input stays known only while every call of the turn reported it.
+          cachedInputTokens: value.cachedInputTokens === null || previous?.cachedInputTokens === null ? null : (previous?.cachedInputTokens ?? 0) + value.cachedInputTokens };
+        turn.usage?.(value);
+      } };
+    const record = (outcome: 'completed' | 'failed') => {
+      const { workspaceId, nodeId } = this.options;
+      if (!this.options.personalBot || !workspaceId || !nodeId || !accepted && !usage) return;
+      // Recorded after the turn and never awaited: metering cannot delay or fail a reply.
+      void import('../services/BotUsageService.js').then(({ botUsageService }) => botUsageService.recordTurn({ workspaceId, nodeId, provider: this.provider,
+        turnId: turn.messageId, conversationKey: turn.conversationKey, audience, sourceId: turn.publicOrigin?.channelMessageId ?? null, usage, outcome })).catch(() => undefined);
+    };
+    try {
+      const answer = await this.route(metered, value => { audience = value; });
+      record('completed');
+      return answer;
+    } catch (error) {
+      record('failed');
+      throw error;
+    }
+  }
+
+  private async route(turn: StructuredTurn, mark: (audience: 'owner' | 'public') => void): Promise<string> {
     if (!turn.publicOrigin && !turn.conversationKey.startsWith('binding:')) {
       return this.runOwner(turn);
     }
@@ -80,6 +109,7 @@ export class BotStructuredDriver implements StructuredAgentDriver {
       if (!await botSafetyService.ownerSource(this.options.workspaceId, this.options.nodeId, origin.bindingId, origin.channelMessageId)) throw new Error('BOT_PUBLIC_GRANT_REVOKED');
       return answer;
     }
+    mark('public');
     const { channelRepository } = await import('../../infrastructure/repositories/ChannelRepository.js');
     const source = await channelRepository.find(this.options.workspaceId, origin.channelMessageId);
     if (source?.meta.ownerIntent === true) throw new Error('BOT_PUBLIC_GRANT_REVOKED');

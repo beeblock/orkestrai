@@ -1,11 +1,46 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { StructuredAgentProcess, type StructuredAgentDriver, type StructuredTurn } from '../../infrastructure/pty/StructuredAgentProcess.ts';
+import { StructuredAgentProcess, type StructuredAgentDriver, type StructuredTurn, type StructuredTurnUsage } from '../../infrastructure/pty/StructuredAgentProcess.ts';
 import { spawnStructuredAgent, stopStructuredAgent } from './structured-launch.js';
 import type { StructuredAgentOptions } from './structured-types.js';
 import { BotStructuredDriver } from './public-bot-structured.js';
 
 type Json = Record<string, unknown>;
 const object = (value: unknown): Json => value && typeof value === 'object' && !Array.isArray(value) ? value as Json : {};
+type CodexTokens = { input: number; cached: number; output: number; total: number };
+const ZERO_TOKENS: CodexTokens = { input: 0, cached: 0, output: 0, total: 0 };
+
+/** One `TokenUsageBreakdown` of `thread/tokenUsage/updated`; null unless every counter is a whole number. */
+export function codexTokens(value: unknown): CodexTokens | null {
+  const breakdown = object(value);
+  const whole = (key: string) => typeof breakdown[key] === 'number' && Number.isSafeInteger(breakdown[key]) && (breakdown[key] as number) >= 0 ? breakdown[key] as number : null;
+  const input = whole('inputTokens'), cached = whole('cachedInputTokens'), output = whole('outputTokens'), total = whole('totalTokens');
+  return input === null || cached === null || output === null || total === null ? null : { input, cached, output, total };
+}
+
+/**
+ * Codex reports thread-cumulative totals plus the last response. A turn is the
+ * difference between its final total and the total before it: zero for a new
+ * thread, the previous turn's total when this process saw it, otherwise the
+ * first update's total minus that update's last response.
+ */
+export class CodexTurnUsage {
+  private base: CodexTokens | null;
+  private latest: CodexTokens | null = null;
+  constructor(base: CodexTokens | null) { this.base = base; }
+  update(tokenUsage: unknown): void {
+    const info = object(tokenUsage), total = codexTokens(info.total), last = codexTokens(info.last);
+    if (!total) return;
+    if (!this.base) this.base = last && last.total <= total.total ? { input: total.input - last.input, cached: total.cached - last.cached, output: total.output - last.output, total: total.total - last.total } : null;
+    if (!this.latest || total.total >= this.latest.total) this.latest = total;
+  }
+  get total(): CodexTokens | null { return this.latest; }
+  result(): StructuredTurnUsage | null {
+    if (!this.base || !this.latest) return null;
+    const input = this.latest.input - this.base.input, cached = this.latest.cached - this.base.cached, output = this.latest.output - this.base.output;
+    if (input < 0 || cached < 0 || output < 0 || input + output === 0) return null;
+    return { inputTokens: input, outputTokens: output, cachedInputTokens: cached };
+  }
+}
 
 /** Codex's documented JSON-RPC transport. There is no terminal input here. */
 export class CodexStructuredDriver implements StructuredAgentDriver {
@@ -17,6 +52,8 @@ export class CodexStructuredDriver implements StructuredAgentDriver {
   private notification: ((method: string, params: Json) => void) | null = null;
   private failure: ((error: Error) => void) | null = null;
   private readonly loaded = new Set<string>();
+  /** Last cumulative token total seen per thread, the baseline of its next turn. */
+  private readonly threadTotals = new Map<string, CodexTokens>();
   private closed = false;
   get pid() { return this.child?.pid ?? 0; }
 
@@ -129,6 +166,7 @@ export class CodexStructuredDriver implements StructuredAgentDriver {
     if (turn.signal.aborted) throw new Error('STRUCTURED_TURN_CANCELLED');
     const { model, effort } = await this.selection();
     let sessionId = this.options.session(turn.conversationKey);
+    const freshThread = !sessionId;
     const configuration = { cwd: this.options.cwd, approvalPolicy: 'never', sandbox: this.options.publicWorker ? 'read-only' : 'danger-full-access',
       // Private bots already carry the complete policy/persona in their base
       // instructions. Do not send the same rules and knowledge twice.
@@ -146,6 +184,19 @@ export class CodexStructuredDriver implements StructuredAgentDriver {
       this.loaded.add(sessionId);
     }
     const threadId = sessionId;
+    const metering = new CodexTurnUsage(freshThread ? ZERO_TOKENS : this.threadTotals.get(threadId) ?? null);
+    let metered = false;
+    const report = () => {
+      if (metered) return;
+      metered = true;
+      const total = metering.total;
+      if (total) {
+        this.threadTotals.delete(threadId); this.threadTotals.set(threadId, total);
+        while (this.threadTotals.size > 256) this.threadTotals.delete(this.threadTotals.keys().next().value!);
+      }
+      const usage = metering.result();
+      if (usage) turn.usage?.(usage);
+    };
     let text = '';
     let finalText = '';
     let phased = false;
@@ -159,6 +210,7 @@ export class CodexStructuredDriver implements StructuredAgentDriver {
     const done = new Promise<string>((yes, no) => { resolve = yes; reject = no; });
     void done.catch(() => undefined);
     const finish = (result: Json) => {
+      report();
       if (cancelled) reject(new Error('STRUCTURED_TURN_CANCELLED'));
       else if (result.status !== 'completed') reject(new Error('CODEX_TURN_FAILED'));
       else resolve((finalText || (phased ? '' : text)).trim());
@@ -182,6 +234,7 @@ export class CodexStructuredDriver implements StructuredAgentDriver {
         if (item.type === 'agentMessage' && (item.phase === 'commentary' || item.phase === 'final_answer')) phased = true;
         if (item.type === 'agentMessage' && typeof item.text === 'string' && item.phase !== 'commentary') finalText = item.text.slice(0, 2_000_000);
       }
+      if (method === 'thread/tokenUsage/updated') metering.update(params.tokenUsage);
       if (method === 'turn/completed') {
         const result = object(params.turn);
         if (result.id === turnId) finish(result);
@@ -217,6 +270,7 @@ export class CodexStructuredDriver implements StructuredAgentDriver {
       if (this.child) await stopStructuredAgent(this.child);
       throw error;
     } finally {
+      report();
       if (cancelDeadline) clearTimeout(cancelDeadline);
       turn.signal.removeEventListener('abort', cancel);
       this.notification = null; this.failure = null;

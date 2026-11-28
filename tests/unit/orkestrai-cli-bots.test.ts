@@ -110,7 +110,7 @@ describe('personal bot CLI/MCP parity', () => {
     expect(bridge).toHaveBeenLastCalledWith('POST', '/api/agent-room/bridge/bots', { input: { command: 'knowledge_search', nodeId: bot, query: 'returns', limit: 2 } });
   });
 
-  it('reads the service desk read-only, without a task, through the same bridge on CLI and MCP', async () => {
+  it('reads the service desk and usage read-only, without a task, through the same bridge on CLI and MCP', async () => {
     expect(await run(['bot', 'requests', '--bot', 'bot-id', '--filter', 'failed', '--limit', '5'], options())).toBe(0);
     expect(requests.at(-1)).toMatchObject({ method: 'POST', path: '/api/agent-room/bridge/bots', identity: 'private-test-identity' });
     expect(requests.at(-1).body).toEqual({ input: { command: 'service_requests', nodeId: 'bot-id', filter: 'failed', limit: 5 } });
@@ -118,6 +118,8 @@ describe('personal bot CLI/MCP parity', () => {
     expect(requests.at(-1).body).toEqual({ input: { command: 'service_requests', nodeId: 'bot-id', cursor: 'next-page' } });
     expect(await run(['bot', 'requests', '--bot', 'bot-id', '--request', 'request-id', '--filter', 'failed'], options())).toBe(0);
     expect(requests.at(-1).body).toEqual({ input: { command: 'service_request', nodeId: 'bot-id', requestId: 'request-id' } });
+    expect(await run(['bot', 'usage', '--bot', 'bot-id'], options())).toBe(0);
+    expect(requests.at(-1).body).toEqual({ input: { command: 'usage', nodeId: 'bot-id' } });
     await expect(run(['bot', 'requests'], options())).rejects.toThrow('orkestrai bot requests --bot');
 
     const bridge = vi.fn().mockResolvedValue({});
@@ -126,7 +128,9 @@ describe('personal bot CLI/MCP parity', () => {
     expect(bridge).toHaveBeenLastCalledWith('POST', '/api/agent-room/bridge/bots', { input: { command: 'service_requests', nodeId: 'bot-id', filter: 'in_progress', limit: 10, cursor: 'next-page' } });
     await executeMcpTool(context, 'bot_requests', { nodeId: 'bot-id', requestId: 'request-id' });
     expect(bridge).toHaveBeenLastCalledWith('POST', '/api/agent-room/bridge/bots', { input: { command: 'service_request', nodeId: 'bot-id', requestId: 'request-id' } });
-    for (const name of ['bot_requests']) {
+    await executeMcpTool(context, 'bot_usage', { nodeId: 'bot-id' });
+    expect(bridge).toHaveBeenLastCalledWith('POST', '/api/agent-room/bridge/bots', { input: { command: 'usage', nodeId: 'bot-id' } });
+    for (const name of ['bot_requests', 'bot_usage']) {
       const tool = MCP_TOOLS.find(item => item.name === name)!;
       expect(tool.inputSchema).toMatchObject({ additionalProperties: false, required: ['nodeId'] });
       expect(tool.description).toMatch(/never message (?:text|content)/);

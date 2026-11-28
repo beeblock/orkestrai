@@ -7,6 +7,7 @@ export const USE_CASE_TOUR_IDS: Record<string, string> = {
   'bot-contextual-support': 'bot-contextual-support',
   'bot-getting-started': 'bot-getting-started',
   'bot-service-desk': 'bot-service-desk',
+  'bot-usage': 'bot-usage',
   'bot-request-workflows': 'bot-request-workflows',
   'bot-chat-history': 'bot-chat-history',
   'public-bot-protection': 'public-bot-protection',

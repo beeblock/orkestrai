@@ -956,6 +956,11 @@ export class AgentInboxService {
           originBindingId = source.meta.bindingId; originMessageId = source.id;
         }
       }
+      if (ptySessionManager.get(batch.sessionId)?.transport === 'structured') {
+        // Identifiers only: lets the bot usage record name a workflow result turn.
+        const { botUsageService } = await import('./BotUsageService.js');
+        botUsageService.expect(batch.batchId, { workflowResult: batch.envelopes.some(envelope => envelope.metadata.botWorkflowResult === true), sourceId: originMessageId });
+      }
       await agentTerminalDeliveryService.deliver({
         conversationKey: structuredConversation(batch.envelopes[0]),
         ...((originBindingId || ['telegram', 'slack', 'whatsapp'].includes(String(lead.metadata.via))) ? {
