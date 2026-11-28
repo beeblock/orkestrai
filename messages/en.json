@@ -6550,6 +6550,7 @@
   "bots.unsaved": "Unsaved changes",
   "bots.discard": "Discard",
   "bots.workflow_move_down": "Move step down",
+  "bots.routines_load_failed": "Could not load routines. Try again.",
   "bots.routines_hint": "E.g. “every day at 8 am, send me the sales summary”. The bot creates the routine and delivers it to the originating chat. The computer must stay on with Orkestrai open.",
   "bots.routines_manage": "All automations",
   "bots.routine_paused": "Paused",

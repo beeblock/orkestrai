@@ -6550,6 +6550,7 @@
   "bots.unsaved": "Cambios sin guardar",
   "bots.discard": "Descartar",
   "bots.workflow_move_down": "Mover etapa hacia abajo",
+  "bots.routines_load_failed": "No se pudieron cargar las rutinas. Inténtalo de nuevo.",
   "bots.routines_hint": "Ej.: “todos los días a las 8 h, envíame el resumen de ventas”. El bot crea la rutina y la entrega en el chat de origen. La computadora debe estar encendida, con Orkestrai abierto.",
   "bots.routines_manage": "Todas las automatizaciones",
   "bots.routine_paused": "Pausada",

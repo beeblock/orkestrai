@@ -11,9 +11,10 @@
   const targets = $derived(agents.filter(agent => agent.id !== excludedId));
   function key(plan: BotWorkflow, index: number) { return plan.id ?? `legacy-${index}`; }
   let selectedKey = $state('');
+  let selectedPosition = $state(0);
   const selectedIndex = $derived.by(() => {
     const found = value.findIndex((plan, index) => key(plan, index) === selectedKey);
-    return found >= 0 ? found : value.length ? 0 : -1;
+    return found >= 0 ? found : value.length ? Math.min(selectedPosition, value.length - 1) : -1;
   });
   const plan = $derived(selectedIndex >= 0 ? value[selectedIndex] : null);
   function update(index: number, patch: Partial<BotWorkflow>) { value = value.map((item, i) => i === index ? { ...item, ...patch } : item); }
@@ -22,6 +23,7 @@
     if (value.length >= 32) return;
     // Temporary browser identity; the server assigns the persisted UUID v7.
     const id = crypto.randomUUID();
+    selectedPosition = value.length;
     value = [...value, { id, name: support ? m['bots.flows_support']() : m['bots.flows_new'](), trigger: '',
       when: support ? m['bots.flows_when_example']() : '', acknowledgmentMode: 'contextual', acknowledgment: m['bots.flows_greeting_example'](), publicChat: support,
       steps: [{ nodeId: targets[0]?.id ?? '', instructions: support ? m['bots.flows_action_example']() : '', validation: support ? m['bots.flows_validation_example']() : '' }] }];
@@ -35,6 +37,7 @@
   function removePlan(index: number) {
     value = value.filter((_, i) => i !== index);
     const next = value[Math.min(index, value.length - 1)];
+    selectedPosition = Math.max(0, Math.min(index, value.length - 1));
     selectedKey = next ? key(next, Math.min(index, value.length - 1)) : '';
   }
   function summary(item: BotWorkflow) {
@@ -54,7 +57,7 @@
     {#if value.length}
       <ul class="flow-items">
         {#each value as item, index (key(item, index))}
-          <li><button type="button" class="flow-item" aria-current={index === selectedIndex ? 'true' : undefined} data-testid="bot-workflow-item" onclick={() => (selectedKey = key(item, index))}>
+          <li><button type="button" class="flow-item" aria-current={index === selectedIndex ? 'true' : undefined} data-testid="bot-workflow-item" onclick={() => { selectedPosition = index; selectedKey = key(item, index); }}>
             <span class="flow-item-name">{item.name || item.trigger || m['bots.flows_new']()}</span>
             <span class="flow-item-meta">{summary(item)}</span>
             <span class="flow-item-badge" data-public={item.publicChat || undefined}>{item.publicChat ? m['bots.flows_customers']() : m['bots.flows_owner']()}</span>

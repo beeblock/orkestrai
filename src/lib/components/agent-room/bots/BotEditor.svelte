@@ -57,7 +57,9 @@
   let providerEfforts = $state<string[]>([]);
   // Layout and part are fixed for an editor instance. Several editors can be mounted on the Bots page at
   // once, so each needs its own form identity; inline sections stay open and keep their saved values.
-  function instanceOptions() { return { id: `bot-editor-${layout}-${part}`, resetForm: layout === 'dialog' }; }
+  // Superforms broadcasts action results by ID, even after the submitting instance unmounts.
+  const formInstanceId = crypto.randomUUID();
+  function instanceOptions() { return { id: `bot-editor-${layout}-${part}-${formInstanceId}`, resetForm: layout === 'dialog' }; }
   const form = superForm(defaults(zod(personalBotEditorSchema)), {
     ...instanceOptions(),
     SPA: true, dataType: 'json', validators: zod(personalBotEditorSchema),
@@ -112,6 +114,27 @@
       personality: preset?.personality ?? '', rules: preset?.rules ?? '', provider: bot?.provider ?? providers[0]?.id ?? '',
       model: bot?.model ?? null, effort: bot?.effort ?? null, profileId: bot?.profileId ?? null, transport: bot?.transport ?? 'structured', workflows: (bot?.workflows ?? (bot?.workflow ? [bot.workflow] : [])).map(plan => ({ ...plan, steps: plan.steps.map(step => ({ ...step })) })) };
     originalSettings = $state.snapshot(initial); data.set(initial);
+  });
+  $effect(() => {
+    const current = bot;
+    if (layout !== 'section' || !current) return;
+    const saved = { title: current.title, instructions: current.instructions, provider: current.provider,
+      model: current.model ?? null, effort: current.effort ?? null, profileId: current.profileId ?? null,
+      transport: current.transport, workflows: current.workflows ?? (current.workflow ? [current.workflow] : []) };
+    untrack(() => {
+      if (!originalSettings || saving) return;
+      const values = $state.snapshot($data) as Record<string, unknown>;
+      const baseline = { ...originalSettings };
+      const equal = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+      const changingAccount = ['provider', 'profileId'].some(key => !equal(values[key], baseline[key]));
+      let changed = false;
+      for (const [key, value] of Object.entries($state.snapshot(saved))) {
+        if (changingAccount && ['provider', 'model', 'effort', 'profileId', 'transport'].includes(key)) continue;
+        if (!equal(values[key], baseline[key]) || equal(values[key], value)) continue;
+        values[key] = structuredClone(value); baseline[key] = structuredClone(value); changed = true;
+      }
+      if (changed) { originalSettings = baseline; data.set(values as typeof $data); }
+    });
   });
   async function editPersonality() {
     if (!bot || saving) return;
@@ -220,7 +243,7 @@
 {/snippet}
 
 {#if layout === 'section' && bot}
-  <form bind:this={formElement} use:enhance class="bot-section-form" data-testid={part === 'workflows' ? 'bot-flows-form' : 'bot-profile-form'}>
+  <form bind:this={formElement} use:enhance inert={saving} aria-busy={saving} class="bot-section-form" data-testid={part === 'workflows' ? 'bot-flows-form' : 'bot-profile-form'}>
     {#if part === 'workflows'}
       {@render workflowFields()}
     {:else}
@@ -248,7 +271,7 @@
       <Dialog.Title>{bot ? m['bots.edit']() : m['bots.create']()}</Dialog.Title>
       <Dialog.Description>{bot ? m['bots.instructions_hint']() : m['bots.preset_hint']()}</Dialog.Description>
     </Dialog.Header>
-    <form bind:this={formElement} use:enhance class="flex min-h-0 flex-col overflow-hidden" data-testid="bot-editor">
+    <form bind:this={formElement} use:enhance inert={saving} aria-busy={saving} class="flex min-h-0 flex-col overflow-hidden" data-testid="bot-editor">
       <div class={`grid min-h-0 flex-1 overflow-y-auto ${!bot ? 'md:grid-cols-[250px_minmax(0,1fr)] md:overflow-hidden' : ''}`}>
       {#if !bot}<BotPresetPicker value={selectedPreset} onValueChange={selectPreset} />{/if}
       <div class="min-h-0 space-y-4 p-5 pt-1 md:overflow-y-auto">

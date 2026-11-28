@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { get } from 'svelte/store';
   import { defaults, superForm } from 'sveltekit-superforms';
   import { zod } from 'sveltekit-superforms/adapters';
@@ -23,16 +23,22 @@
   let options = $state<Action[]>([]), loading = $state(false), saving = $state(false), error = $state('');
   let advanced = $state(false), loaded = false;
   const controller = new AbortController();
-  // The form is initialized once from the bot it was opened for; the page re-keys it after a save.
-  function instanceOptions() { return { id: `bot-safety-${layout}`, resetForm: layout === 'dialog' }; }
+  // Each editor owns its draft and revision; saving must not remount another bot's editor.
+  // A late Superforms action must not match a newly opened editor, even for the same bot.
+  const formInstanceId = crypto.randomUUID();
+  function instanceOptions() { return { id: `bot-safety-${layout}-${formInstanceId}`, resetForm: layout === 'dialog' }; }
   function snapshotSafety() { return structuredClone($state.snapshot(bot.safety)) as BotSafetySettings; }
   const initial = snapshotSafety();
+  let revision = $state(untrack(() => bot.safetyRevision));
   const form = superForm(defaults(initial, zod(botSafetySchema)), { ...instanceOptions(), SPA: true, dataType: 'json', validators: zod(botSafetySchema),
     async onUpdate({ form: validated }) {
       if (!validated.valid || saving) return;
       saving = true; error = '';
       try {
-        await botApi(`/api/agent-room/workspaces/${workspaceId}/bots`, { command: 'safety_update', nodeId: bot.id, revision: bot.safetyRevision, settings: validated.data });
+        const saved = await botApi<PersonalBotSummary>(`/api/agent-room/workspaces/${workspaceId}/bots`, { command: 'safety_update', nodeId: bot.id, revision, settings: validated.data });
+        const current = botSafetySchema.parse(saved.safety);
+        validated.data = current;
+        baseline = structuredClone(current); revision = saved.safetyRevision;
         onSaved();
       } catch (failure) { error = failure instanceof Error && failure.message === 'BOT_PUBLIC_POLICY_CONFLICT' ? m['bots.safety_conflict']() : failure instanceof Error && failure.message === 'BOT_CONFIGURATION_BUSY' ? m['bots.edit_busy']() : m['bots.safety_save_failed'](); }
       finally { saving = false; }
@@ -40,9 +46,20 @@
   });
   const { form: data, enhance, allErrors } = form;
   // Compare against the normalized form data, not the raw prop, so defaults never count as edits.
-  const baseline = structuredClone(get(data)) as BotSafetySettings;
+  let baseline = $state.raw(structuredClone(get(data)) as BotSafetySettings);
   const dirty = $derived(JSON.stringify($data) !== JSON.stringify(baseline));
-  function discard() { if (!saving) { error = ''; data.set(structuredClone(baseline)); } }
+  function adoptCurrent() {
+    const current = botSafetySchema.parse(snapshotSafety());
+    baseline = structuredClone(current); revision = bot.safetyRevision; data.set(current);
+  }
+  // The compare-and-swap revision belongs to this draft, not the live prop.
+  // Pristine forms can follow remote changes; edited drafts retain their old
+  // revision so they cannot silently undo a revocation from another editor.
+  $effect(() => {
+    if (layout !== 'section' || bot.safetyRevision <= revision || dirty || saving) return;
+    untrack(adoptCurrent);
+  });
+  function discard() { if (!saving) { error = ''; adoptCurrent(); } }
   onMount(() => {
     void botApi<typeof ownerContacts>(`/api/agent-room/workspaces/${workspaceId}/bots`, { command: 'owner_senders', nodeId: bot.id }, controller.signal)
       .then(contacts => { if (!controller.signal.aborted) ownerContacts = contacts; }).catch(() => {});
@@ -117,7 +134,7 @@
 {/snippet}
 
 {#if layout === 'section'}
-  <form use:enhance class="bot-section-form" data-testid="bot-safety-editor">
+  <form use:enhance inert={saving} aria-busy={saving} class="bot-section-form" data-testid="bot-safety-editor">
     {#if bot.transport !== 'structured'}<p role="alert" class="text-sm text-[var(--app-danger)]">{m['bots.safety_structured_required']()}</p>{/if}
     <section class="bot-card" id="bot-public-settings" aria-labelledby="bot-public-heading">
       <header><h3 id="bot-public-heading">{m['bots.settings_public']()}</h3><p>{m['bots.settings_public_hint']()}</p></header>
@@ -157,7 +174,7 @@
       <Dialog.Title class="flex items-center gap-2"><ShieldCheck size={19} />{m['bots.safety_title']()}</Dialog.Title>
       <Dialog.Description>{m['bots.safety_description']()}</Dialog.Description>
     </Dialog.Header>
-    <form use:enhance class="flex min-h-0 flex-col gap-4">
+    <form use:enhance inert={saving} aria-busy={saving} class="flex min-h-0 flex-col gap-4">
       <div class="min-h-0 space-y-5 overflow-y-auto px-1 pb-2">
         <p class="text-sm leading-relaxed text-[var(--app-text-muted)]">{m['bots.safety_simple_hint']()}</p>
         {#if bot.transport !== 'structured'}<p role="alert" class="text-sm text-[var(--app-danger)]">{m['bots.safety_structured_required']()}</p>{/if}

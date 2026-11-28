@@ -156,7 +156,7 @@ test('create a native bot, collaborate in a group and keep the development conve
     const metadataBeforeRename = metadataRequests;
     await profileForm.locator('input[name=title]').fill('Personal helper renamed');
     await expect(profileForm.getByText(labels['bots.unsaved'], { exact: true })).toBeVisible();
-    const renameResponse = page.waitForResponse(response => response.url().endsWith(`${base}/bots`) && response.request().method() === 'POST', { timeout: 5000 });
+    const renameResponse = page.waitForResponse(response => response.url().endsWith(`${base}/bots`) && response.request().method() === 'POST' && response.request().postDataJSON()?.command === 'update', { timeout: 5000 });
     await profileSave.click();
     const renamed = await renameResponse;
     expect(renamed.ok(), JSON.stringify({ submitted: renamed.request().postDataJSON(), response: await renamed.text() })).toBe(true);
@@ -459,6 +459,7 @@ for (const locale of ['pt-BR', 'en', 'es']) {
       const saved = await submitted; expect(saved.ok(), await saved.text()).toBe(true);
       expect(Object.keys(saved.request().postDataJSON().settings)).toEqual(['workflows']);
       await expect(editor.getByText(text['bots.unsaved'], { exact: true })).toHaveCount(0);
+      await expect(detail.getByLabel(text['bots.flows_name'], { exact: true })).toHaveValue('Weekly report');
       const data = (await (await request.get(`${base}/bots`)).json()).data.bots.find((item: any) => item.id === bot.id);
       expect(data.workflows).toHaveLength(2);
       expect(data.workflows[0]).toMatchObject({ name: 'BeeHub support', acknowledgmentMode: 'contextual', publicChat: true, steps: [{ validation: 'Reproduce the failure and pass regression tests.' }] });

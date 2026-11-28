@@ -12,7 +12,8 @@
   let { workspaceId, nodeId, title, onAutomations, onCount }: {
     workspaceId: string; nodeId: string; title: string; onAutomations: () => void; onCount?: (count: number) => void;
   } = $props();
-  let routines = $state<Routine[]>([]), loading = $state(true);
+  let routines = $state<Routine[]>([]), loading = $state(true), failed = $state(false);
+  let retry = () => {};
   let draft = $state(''), sending = $state(false);
 
   $effect(() => {
@@ -20,25 +21,27 @@
     const controller = new AbortController();
     const root = `/api/agent-room/workspaces/${encodeURIComponent(workspace)}`;
     let ticket = 0, timer: ReturnType<typeof setTimeout> | undefined;
-    routines = []; loading = true;
+    routines = []; loading = true; failed = false;
     const load = () => {
       clearTimeout(timer);
       timer = setTimeout(async () => {
         const current = ++ticket;
         try {
           const response = await fetch(`${root}/routines`, { signal: controller.signal });
-          if (!response.ok) return;
+          if (!response.ok) throw new Error('routine_load_failed');
           const body = await response.json() as { data?: Routine[] };
           if (controller.signal.aborted || current !== ticket) return;
           routines = (body.data ?? []).filter(routine => routine.targetNodeId === id);
+          failed = false;
           onCount?.(routines.length);
-        } catch { /* Keep the last confirmed snapshot until reconnection. */ }
+        } catch { if (!controller.signal.aborted && current === ticket) failed = true; }
         finally { if (!controller.signal.aborted && current === ticket) loading = false; }
       }, 150);
     };
     const release = subscribeKnowledge(workspace, load, () => {}, ['routinesChanged']);
+    retry = () => { loading = true; load(); };
     load();
-    return () => { controller.abort(); clearTimeout(timer); release(); };
+    return () => { controller.abort(); clearTimeout(timer); release(); retry = () => {}; };
   });
 
   // The bot turns the sentence into a native routine with its own tools and confirms in the conversation.
@@ -75,7 +78,9 @@
     </div>
     {#if loading}
       <p class="hint" role="status"><LoaderCircle size={14} class="mr-1 inline animate-spin" />{m['bots.loading']()}</p>
-    {:else if routines.length}
+    {:else}
+      {#if failed}<div class="grid justify-items-start gap-2"><p class="hint" role="alert">{m['bots.routines_load_failed']()}</p><Button type="button" size="sm" variant="outline" onclick={() => retry()}>{m['chat.load_retry']()}</Button></div>{/if}
+      {#if routines.length}
       <ul>
         {#each routines as routine (routine.id)}
           <li class:off={!routine.enabled}>
@@ -85,8 +90,9 @@
           </li>
         {/each}
       </ul>
-    {:else}
+    {:else if !failed}
       <p class="empty">{m['chat.profile_routines_empty']()}</p>
+      {/if}
     {/if}
   </section>
 </div>

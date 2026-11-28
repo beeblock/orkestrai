@@ -6550,6 +6550,7 @@
   "bots.unsaved": "Alterações não salvas",
   "bots.discard": "Descartar",
   "bots.workflow_move_down": "Mover etapa para baixo",
+  "bots.routines_load_failed": "Não foi possível carregar as rotinas. Tente novamente.",
   "bots.routines_hint": "Ex.: “todo dia às 8h, me mande o resumo de vendas”. O bot cria a rotina e entrega no chat de origem. O computador precisa estar ligado, com o Orkestrai aberto.",
   "bots.routines_manage": "Todas as automações",
   "bots.routine_paused": "Pausada",

@@ -40,7 +40,6 @@
   let creating = $state(false), groupEditor = $state(false), runtimeOpen = $state(false);
   let tab = $state<BotTab>('chat');
   let visited = $state<BotTab[]>(['chat']);
-  let safetyKey = $state(0);
   let chatNames = $state<Record<string, string>>({});
   let generation = 0;
   let automationOpen = $state(false), groupEditing = $state<PersonalBotGroup | null>(null), confirmRemove = $state(false);
@@ -166,7 +165,6 @@
   function applySaved(bot: PersonalBotSummary) { if (bot?.id) bots = bots.map(item => item.id === bot.id ? bot : item); }
   async function profileSaved(bot: PersonalBotSummary) { applySaved(bot); await refresh(); }
   async function flowsSaved(bot: PersonalBotSummary) { applySaved(bot); await refresh(); }
-  async function safetySaved() { await refresh(); safetyKey++; }
   function botActivity(bot: PersonalBotSummary) {
     const status = agentStatus.agents[bot.id];
     if (bot.usageBlock) return 'blocked';
@@ -288,7 +286,7 @@
               {#if visited.includes('settings')}
                 <div class="panel-inner settings-col">
                   <BotEditor layout="section" part="profile" bot={selected} {workspaceId} {providers} onSaved={bot => void profileSaved(bot)} />
-                  {#key `${selected!.id}:${safetyKey}`}<BotSafetyEditor layout="section" bot={selected!} {workspaceId} onSaved={() => void safetySaved()} />{/key}
+                  <BotSafetyEditor layout="section" bot={selected!} {workspaceId} onSaved={() => void refresh()} />
                   <section class="card" aria-labelledby="bot-runtime-heading">
                     <header class="card-head"><h3 id="bot-runtime-heading">{m['bots.runtime_controls']()}</h3><p>{m['bots.settings_runtime_hint']()}</p></header>
                     {@render runtime(false)}
