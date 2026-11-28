@@ -40,9 +40,11 @@ Code Intelligence is disabled by default, including legacy workspaces until expl
 
 Large asset checkouts do not require Code Intelligence: Canvas Git polling reads change metadata instead of hashing each asset, and workspace file operations are asynchronous. HTTP previews/downloads stream with bounded buffering; searches have explicit runtime budgets. Reviews and Git mutation guards still check exact file content.
 
-Personal bots accept quoted WhatsApp text, images, PDFs and voice notes, and send native replies and files to the triggering chat. Missing quoted media is explicit. Image references follow the exact request into the native Codex ImageGen workflow with SHA-256 checks. Use **Work sequence** at the top of the bot’s right sidebar to open **Edit bot → Advanced → Work sequence** directly. The adjacent **Routines** shortcut opens scheduling; channels are grouped before expandable details. In the workflow editor, configure a command such as `/bug`, an acknowledgment, and the Canvas agents and acceptance criteria in order. Each stage has a durable Kanban card and reply identity; later stages wait for accepted completion. This native sequence is for the owner and explicitly trusted senders. Public support users keep their approved, bounded functions. Deleting local bot history does not delete external messages, files or provider context.
+Personal bots accept quoted WhatsApp text, images, PDFs and voice notes, and send native replies and files to the triggering chat. Open a bot's **Workflows** tab to configure several named sequences: select them by request content or an exact command, write a contextual acknowledgment, and choose the Canvas agents and acceptance criteria for each stage. Public support users may request only the configured public workflows and approved functions. Each stage retains its Kanban card and reply identity; later stages wait for accepted completion. Missing quoted media is explicit, and incoming image references follow the exact request into the native Codex ImageGen workflow with SHA-256 checks. Deleting local history preserves external messages, files and provider context.
 
-## Personal bots (local preview)
+## Personal bots
+
+In **0.56.0**, each bot has **Chat, Channels, Workflows, Requests, Routines, Activity and Settings** tabs. Getting started opens the next missing setup step. Settings labels who sees each field and preserves unsaved drafts across live updates. Add a local knowledge base with PDF, TXT, MD, CSV or DOCX files and query cited excerpts; follow requests and provider-reported usage, test as a customer without external delivery, take over one chat, and configure business hours. Export/import a bot to reuse its reviewed instructions and workflows in another workspace. The same applicable operations are available through the native CLI/MCP contracts.
 
 **Canvas → bot → phone:** in the bot’s connected chat, enable **Receive Canvas updates in this chat** and ask the leader to use that bot for progress, blockers and completion. The relay sends real files and uses no model turn. Leaders and specialists use `orkestrai bot notify --input <json>` with `{nodeId,bindingId?,messageId,body}`; keep the same messageId UUID for retries. Read `notification_status` without a task. Multiple enabled chats require an explicit bindingId. Queued and uncertain states are not delivery receipts; never resend uncertain output under a new id. Pauses, route changes and configured policy gates remain authoritative. See **How to use → Receive Canvas progress through your bot** and its tour.
 
@@ -92,10 +94,12 @@ Choose the installed Claude/Codex account, model, effort and terminal or native
 transport. Native mode uses Codex App Server or the official Claude Agent SDK,
 without terminal paste/Enter delivery or a second bundled Claude executable.
 
-**Instructions and rules** defines that bot's recurring role, response style,
-language and delivery rules. Send individual tasks in its conversation instead.
-Keep passwords/tokens in the account and integration controls. These instructions
-guide the model; they do not grant permissions or sandbox its shell. For example:
+In Settings, **What it does for you** holds private instructions for your requests
+and trusted contacts. **Who it is and how it speaks** is the public customer role
+and the bot's voice when talking to you. **Facts it can cite** supplies factual
+reference data. Audience badges identify each field; none grants tools or expands
+permissions. Send individual tasks in the conversation, and keep passwords/tokens
+in account and integration controls. Example private instructions:
 
 ```text
 You are this project's support assistant.

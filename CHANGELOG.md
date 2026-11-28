@@ -7,10 +7,12 @@ pt-BR, English, and Spanish translations.
 
 ## Unreleased
 
+## 0.56.0 - 2026-11-28
+
 ### Changed
 
 - Add Getting started to each bot's Chat: talk to it, connect a conversation, define how it presents itself and create a workflow or routine, each opening the right tab. Label every Settings field with who sees it and add a side index; new bots keep only the purpose as private instructions and the full public-safe preset text as the public role instead of duplicating it. Pause, resume, run now or delete routines in place, and give bot groups Chat and Settings tabs.
-- Organize each bot into Chat, Channels, Workflows, Routines, Activity and Settings tabs instead of a narrow side panel and stacked dialogs. Settings brings identity, model and account, chat replies, phone control, actions and limits, execution and removal onto one page; each section has its own Save, an unsaved-changes indicator and Discard. Workflows list beside the selected workflow, use segmented controls for two-option choices and number their stages. Channels separate connected accounts from the conversations a bot answers, show readable chat names, guide Add conversation in three steps and confirm before removing a conversation. Business rules, APIs and saved data are unchanged.
+- Organize each bot into Chat, Channels, Workflows, Requests, Routines, Activity and Settings tabs instead of a narrow side panel and stacked dialogs. Settings brings identity, model and account, chat replies, phone control, actions and limits, execution and removal onto one page; each section has its own Save, an unsaved-changes indicator and Discard. Workflows list beside the selected workflow, use segmented controls for two-option choices and number their stages. Channels separate connected accounts from the conversations a bot answers, show readable chat names, guide Add conversation in three steps and confirm before removing a conversation. Business rules, APIs and saved data are unchanged.
 
 ### Added
 
@@ -30,6 +32,8 @@ pt-BR, English, and Spanish translations.
 - Relay Canvas progress, blockers, results and native workspace attachments through a selected personal bot to an explicitly enabled external chat. Keep a durable notification identity and status across retries/restarts, reject ambiguous destinations, and recheck pauses and grants before dispatch without spending a model turn on forwarding. Expose the same controls through the native UI, CLI and MCP, with a guided use case.
 
 ### Fixed
+
+- Re-review the existing dependency mitigations for 0.56.0 through December 1, 2026 UTC: keep experimental remote functions disabled and exact framework/Picomatch source checks, without extending older release windows or accepting any new moderate-or-higher advisory. These are application mitigations, not upstream fixes.
 
 - Correct bot service-desk reply attribution in busy chats and count human takeover replies as outgoing. Preserve live group drafts and explicit Settings navigation, scan all portable fields for credentials, bound UTF-8 exports, report only verifiable complete token totals, and retain prepared workflow results across human takeover.
 

@@ -103,6 +103,17 @@ jobs:
           ORKESTRAI_DATA_DIR: ${{ runner.temp }}/orkestrai-bridge-data
         run: npm test -- --run tests/feature/bridge-token-consistency.test.ts tests/feature/workspace-folder.test.ts tests/unit/workspace-folder.test.ts tests/unit/desktop-folder-client.test.ts tests/unit/mcp-contract.test.ts tests/unit/packaged-ui-assets.test.ts tests/unit/terminal-working-directory.test.ts tests/unit/shell-directory-integration.test.ts tests/unit/terminal-windows-pty.test.ts tests/feature/attention-read-all.test.ts --maxWorkers=2 --testTimeout=20000
 
+      - name: Verify bot knowledge, portable files and customer controls on Windows
+        env:
+          HOME: ${{ runner.temp }}/orkestrai-bot-home
+          USERPROFILE: ${{ runner.temp }}/orkestrai-bot-home
+          APPDATA: ${{ runner.temp }}/orkestrai-bot-home/AppData/Roaming
+          LOCALAPPDATA: ${{ runner.temp }}/orkestrai-bot-home/AppData/Local
+          XDG_CONFIG_HOME: ${{ runner.temp }}/orkestrai-bot-home/.config
+          CODEX_HOME: ''
+          ORKESTRAI_DATA_DIR: ${{ runner.temp }}/orkestrai-bot-data
+        run: npm test -- --run tests/feature/bot-knowledge.test.ts tests/feature/bot-transfer.test.ts tests/feature/bot-service-desk.test.ts tests/feature/bot-usage.test.ts tests/feature/bot-simulator.test.ts tests/feature/bot-takeover.test.ts tests/feature/bot-business-hours.test.ts tests/unit/bot-usage-transports.test.ts tests/unit/orkestrai-cli-bots.test.ts --maxWorkers=2 --testTimeout=20000
+
       - name: Verify native Canvas image removal on Windows
         env:
           HOME: ${{ runner.temp }}/orkestrai-canvas-home

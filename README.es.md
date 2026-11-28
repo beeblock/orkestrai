@@ -28,6 +28,8 @@ Cline, Devin, GitHub Copilot, Gemini CLI, Qwen Code, Aider, goose, Amp, shells, 
 navegadores y worktrees de Git en un lienzo persistente donde developers, vibe
 coders, diseñadores, marketers y creators pueden dirigir un equipo de IA.
 
+En **0.56.0**, cada bot tiene las pestañas **Conversación, Canales, Flujos, Solicitudes, Rutinas, Actividad y Ajustes**. Los primeros pasos llevan a la configuración que falta. Añade PDF, TXT, MD, CSV o DOCX a su base de conocimiento y consulta fragmentos con fuentes; sigue solicitudes y consumo, prueba como cliente sin mensajes externos, toma una conversación y configura el horario de atención. Exporta e importa la ficha y los flujos a otro workspace. Líderes y especialistas usan las mismas operaciones aplicables mediante CLI/MCP.
+
 ## Míralo en acción
 
 Cada clip de abajo se grabó en la app real: terminales, comandos y resultados
