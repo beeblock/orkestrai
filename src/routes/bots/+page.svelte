@@ -269,7 +269,7 @@
                     {@render accounts()}
                   </section>
                   <section class="routes-col" aria-labelledby="bot-routes-heading">
-                    <header class="card-head"><h3 id="bot-routes-heading">{m['bots.channels_routes']()}</h3><p>{m['bots.channels_routes_hint']()}</p></header>
+                    <header class="card-head"><h3 id="bot-routes-heading">{m['bots.channels_routes']()}</h3><p>{m['bots.channels_routes_hint']()}</p><p><strong class="font-medium text-[var(--app-text-soft)]">{m['bots.route_canvas']()}:</strong> {m['bots.canvas_notifications_hint']()}</p></header>
                     {@render routes()}
                   </section>
                 </div>
@@ -389,7 +389,9 @@
   .notice strong { font-size: 13px; font-weight: 600; } .notice p { margin-top: 4px; font-size: 12px; line-height: 1.5; color: var(--app-text-soft); overflow-wrap: anywhere; }
   .bot-error { padding: 0 24px 10px; color: var(--app-danger); font-size: 13px; }
 
-  :global(.bot-tabs) { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 0; }
+  :global(.bot-tabs) { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 0; container-type: inline-size; container-name: bot-tabs; }
+  /* Seven labelled tabs need ~900px; below that the strip keeps icons with tooltips and accessible names. */
+  @container bot-tabs (max-width: 920px) { :global(.bot-tab) span:not(.tab-count) { display: none; } :global(.bot-tab) { padding: 0 9px !important; } }
   :global(.bot-tab-list) { flex-shrink: 0; width: 100% !important; justify-content: flex-start !important; gap: 2px !important; padding: 0 18px !important; border-bottom: 1px solid var(--app-border); overflow-x: auto; scrollbar-width: none; height: 40px !important; border-radius: 0 !important; }
   :global(.bot-tab) { flex: none !important; gap: 6px !important; height: 100% !important; padding: 0 10px !important; font-size: 13px !important; color: var(--app-text-muted) !important; }
   :global(.bot-tab[data-state='active']), :global(.bot-tab[data-active]), :global(.bot-tab:hover) { color: var(--app-text) !important; }

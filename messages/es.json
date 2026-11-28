@@ -6887,5 +6887,7 @@
   "bots.hours_invalid": "Revisa el horario: abre al menos un período, usa intervalos válidos y escribe el mensaje fuera del horario.",
   "bots.hours_save_failed": "No se pudo guardar el horario de atención.",
   "bots.hours_conflict": "El horario cambió en otra ventana. Descarta para cargar la versión actual.",
-  "bots.hours_secret": "El mensaje parece contener una contraseña o clave. Quítala antes de guardar."
+  "bots.hours_secret": "El mensaje parece contener una contraseña o clave. Quítala antes de guardar.",
+  "bots.takeover_reply_tag": "Respondiste al cliente en el chat conectado",
+  "bots.route_canvas": "Avisos del Canvas en este chat"
 }

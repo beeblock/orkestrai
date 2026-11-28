@@ -166,6 +166,7 @@
             {:else}
               <div class="bubble" class:history-actions={personalBot}>
                 {#if personalBot}<div class="absolute right-1 top-1"><BotHistoryAction {workspaceId} {channel} messageId={message.id} onChanged={load} /></div>{/if}
+                {#if personalBot && message.meta.humanReply}<span class="takeover-tag">{m['bots.takeover_reply_tag']()}</span>{/if}
                 {#if personalBot}<BotQuotedMessage meta={message.meta} /><BotWorkflowProgress {workspaceId} {nodeId} meta={message.meta} />{/if}
                 {#if message.meta.attachmentsOnly !== true}<MarkdownView content={personalBot ? botMessageContent(message.body, message.meta, workspaceId) : message.body} compact {workspaceId} />{/if}
                 {#if messageAttachments(message.meta).length}<MessageAttachments {workspaceId} attachments={messageAttachments(message.meta)} />{/if}
@@ -260,6 +261,7 @@
   .mine .bubble {
     background: var(--app-accent-soft);
   }
+  .takeover-tag { display: inline-block; margin-bottom: 4px; padding: 1px 7px; border-radius: 999px; background: var(--app-accent-soft); color: var(--app-text); font-size: 11px; font-weight: 500; }
   .bubble.history-actions { position: relative; padding-right: 42px; min-height: 40px; }
 
   .empty {

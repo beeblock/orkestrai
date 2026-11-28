@@ -322,7 +322,7 @@
             </div>
           </div>
           <div class="route-notify">
-            <div class="min-w-0"><label for={`canvas-notifications-${binding.id}`}>{m['bots.canvas_notifications']()}</label><p class="hint">{m['bots.canvas_notifications_hint']()}</p></div>
+            <div class="min-w-0"><label for={`canvas-notifications-${binding.id}`}>{m['bots.route_canvas']()}</label></div>
             <Switch id={`canvas-notifications-${binding.id}`} checked={binding.canvasNotifications ?? false} disabled={saving} onCheckedChange={(value: boolean) => void toggleCanvasNotifications(binding, value)} aria-label={m['bots.canvas_notifications']()} />
           </div>
           <BotConversationTakeover {workspaceId} {binding} name={routeName(binding)} {botTitle} />
@@ -398,7 +398,7 @@
   .route-id { overflow: hidden; font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; color: var(--app-text-muted); text-overflow: ellipsis; white-space: nowrap; }
   .route-actions { display: flex; flex: none; align-items: center; gap: 2px; }
   .route-actions :global([data-slot='switch']) { margin-right: 6px; }
-  .route-notify { display: flex; min-width: 0; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 12px 14px; border-top: 1px solid var(--app-border); background: color-mix(in srgb, var(--app-text) 2%, transparent); }
+  .route-notify { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; border-top: 1px solid var(--app-border); background: color-mix(in srgb, var(--app-text) 2%, transparent); }
   .route-notify label { font-size: 12px; font-weight: 600; }
   .route-notify .hint { margin-top: 2px; }
   .route-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 14px; border-top: 1px solid var(--app-border); }

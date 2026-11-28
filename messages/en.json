@@ -6887,5 +6887,7 @@
   "bots.hours_invalid": "Check the schedule: open at least one period, use valid intervals and write the out-of-hours message.",
   "bots.hours_save_failed": "Business hours could not be saved.",
   "bots.hours_conflict": "The schedule changed in another window. Discard to load the current version.",
-  "bots.hours_secret": "The message looks like it contains a password or key. Remove it before saving."
+  "bots.hours_secret": "The message looks like it contains a password or key. Remove it before saving.",
+  "bots.takeover_reply_tag": "You replied to the customer in the connected chat",
+  "bots.route_canvas": "Canvas updates in this chat"
 }
