@@ -88,10 +88,14 @@ export class BotSafetyService {
     const payload = node?.payload as TerminalNodePayload | undefined;
     if (!workspace || workspace.suspendedAt || node?.workspaceId !== workspaceId || !payload?.personalBot || payload.agentTransport !== 'structured'
       || !this.settings(payload.botSafety).ownerMessages || !source || !binding || binding.nodeId !== nodeId) return null;
+    // The in-app test chat is always public; nothing typed there carries owner authority.
+    if (binding.kind === 'simulator' || source.meta.via === 'simulator' || source.meta.simulation === true) return null;
     const { botOwnerMessageService } = await import('./BotOwnerMessageService.js');
     if (source.authorKind !== 'external' || source.channel !== directChannel(nodeId) || source.meta.bindingId !== bindingId
       || source.meta.bindingScope !== this.bindingScope(binding) || !binding.enabled || source.meta.via !== binding.kind
       || typeof source.meta.senderId !== 'string') return null;
+    // The owner is answering this chat personally; the bot acts again only after "Devolver ao bot".
+    if (binding.humanTakeoverAt) throw new Error('BOT_PUBLIC_HUMAN_TAKEOVER');
     if (binding.kind === 'whatsapp') {
       const { botConnectionRepository } = await import('../../infrastructure/repositories/BotConnectionRepository.js');
       if (!(await botConnectionRepository.find(workspaceId, binding.integrationId))?.enabled) return null;
@@ -162,6 +166,7 @@ export class BotSafetyService {
       || !binding?.enabled || binding.nodeId !== turn.nodeId || this.bindingScope(binding) !== turn.bindingDigest
       || !source || source.authorKind !== 'external' || source.channel !== directChannel(turn.nodeId) || source.meta.bindingId !== turn.bindingId
       || this.policyIdentity(payload) !== turn.policyDigest) throw new Error('BOT_PUBLIC_GRANT_REVOKED');
+    if (binding.humanTakeoverAt) throw new Error('BOT_PUBLIC_HUMAN_TAKEOVER');
     if (!(await autonomyPolicyService.runWindow(turn.workspaceId, 'public_bot')).allowed) throw new Error('BOT_PUBLIC_GRANT_REVOKED');
   }
 
@@ -311,11 +316,18 @@ export class BotSafetyService {
   }
 
   async prompt(turn: PublicBotTurn): Promise<string> {
-    const history = (await channelRepository.list(turn.workspaceId, directChannel(turn.nodeId), { before: turn.source.createdAt, beforeId: turn.messageId, limit: 60 }))
+    const recent = await channelRepository.list(turn.workspaceId, directChannel(turn.nodeId), { before: turn.source.createdAt, beforeId: turn.messageId, limit: 60 });
+    // A person's takeover reply informs the bot only once it actually reached the customer.
+    const { botDeliveryRepository } = await import('../../infrastructure/repositories/BotDeliveryRepository.js');
+    const delivered = await botDeliveryRepository.states(recent.filter(message => message.authorKind === 'owner' && message.meta.humanReply).map(message => message.id));
+    const history = recent
       .filter(message => message.meta.bindingId === turn.bindingId && (message.authorKind === 'external' && message.meta.bindingScope === turn.bindingDigest
         || message.authorKind === 'agent' && object(message.meta.publicBotApproval).policyDigest === turn.policyDigest
-          && object(message.meta.publicBotApproval).bindingDigest === turn.bindingDigest))
-      .slice(0, 12).reverse().map(message => ({ role: message.authorKind === 'external' ? 'customer' : 'assistant', text: message.body.slice(0, 4000) }));
+          && object(message.meta.publicBotApproval).bindingDigest === turn.bindingDigest
+        // What the owner personally sent to this same chat during a takeover; it was public already.
+        || message.authorKind === 'owner' && object(message.meta.humanReply).bindingId === turn.bindingId
+          && object(message.meta.humanReply).bindingScope === turn.bindingDigest && delivered[message.id] === 'accepted'))
+      .slice(0, 12).reverse().map(message => ({ role: message.authorKind === 'external' ? 'customer' : message.authorKind === 'owner' ? 'human_agent' : 'assistant', text: message.body.slice(0, 4000) }));
     const attachments = (Array.isArray(turn.source.meta.attachments) ? turn.source.meta.attachments : [])
       .flatMap(raw => { const parsed = workspaceAttachmentSchema.safeParse(raw); return parsed.success ? [{ id: parsed.data.id, name: parsed.data.name }] : []; });
     const { whatsAppQuoteSchema } = await import('../../contracts/schemas/whatsapp-message.schema.js');
@@ -344,6 +356,13 @@ export class BotSafetyService {
   async approved(workspaceId: string, nodeId: string, sourceId: string, body: string, turnId: string) {
     const source = await channelRepository.find(workspaceId, sourceId);
     const saved = await channelRepository.find(workspaceId, turnId);
+    // Nothing the bot authored reaches a chat the owner has taken over.
+    const route = typeof source?.meta.bindingId === 'string' ? await channelBindingRepository.find(workspaceId, source.meta.bindingId) : null;
+    if (route?.humanTakeoverAt) throw new Error('BOT_PUBLIC_GRANT_REVOKED');
+    if (saved && typeof object(saved.meta.businessHoursNotice).periodKey === 'string') {
+      const { botBusinessHoursService } = await import('./BotBusinessHoursService.js');
+      return botBusinessHoursService.approvedNotice(workspaceId, nodeId, sourceId, body, turnId, saved, source);
+    }
     const operational = object(saved?.meta.operationalFailure);
     const failure = botFailureKindSchema.safeParse(operational.kind);
     if (failure.success && saved?.authorKind === 'agent' && saved.authorNodeId === nodeId && saved.replyToId === sourceId
@@ -405,6 +424,9 @@ export class BotSafetyService {
     const locale = await settingsService.get('uiLanguage');
     const language = locale === 'pt-BR' || locale === 'es' ? locale : 'en';
     const code = error instanceof Error && /^BOT_PUBLIC_[A-Z_]+$/.test(error.message) ? error.message : 'BOT_PUBLIC_TURN_FAILED';
+    // A human takeover is the owner's explicit choice, not a safety incident; the
+    // in-app test chat already shows its own outcome to the owner who is testing.
+    if (code === 'BOT_PUBLIC_HUMAN_TAKEOVER' || (await channelBindingRepository.find(workspaceId, bindingId))?.kind === 'simulator') return;
     await attentionService.raiseOnce({ workspaceId, nodeId, category: 'message', severity: 'warning',
       title: m['bots.safety_notice_title']({}, { locale: language }), body: `${m['bots.safety_notice_body']({}, { locale: language })} (${code})`,
       sourceType: 'bot_safety', sourceId: bindingId, correlationId: `bot_safety:${bindingId}`, action: { target: 'bots' } });

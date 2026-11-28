@@ -101,7 +101,8 @@ export function postedImagePaths(body: string): Array<{ alt: string; path: strin
   return images;
 }
 
-export type ChannelBindingKind = 'telegram' | 'slack' | 'whatsapp';
+/** `simulator` is the owner's in-app "test as a customer" chat: always public, never sent anywhere. */
+export type ChannelBindingKind = 'telegram' | 'slack' | 'whatsapp' | 'simulator';
 
 /** An agent listening to and answering in one external chat. */
 export type ChannelBinding = {
@@ -120,6 +121,9 @@ export type ChannelBinding = {
   lastError: string | null;
   lastInboundAt: string | null;
   createdAt: string;
+  /** Set while the owner answers this chat personally ("Assumir conversa"). */
+  humanTakeoverAt?: string | null;
+  humanTakeoverId?: string | null;
 };
 
 /** Literal, case-sensitive prefixes; never execute user-supplied regexes. */

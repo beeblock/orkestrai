@@ -18,6 +18,7 @@ import { mentionedTitles } from '../../domain/channels.js';
 import { providerProfileService } from './ProviderProfileService.js';
 import { botSafetyService } from './BotSafetyService.js';
 import { composeBotInstructions, getBotPreset, listBotPresets } from '../../domain/bot-presets.js';
+import { botBusinessHoursService } from './BotBusinessHoursService.js';
 
 function summary(node: { id: string; title: string | null; payload: unknown }): PersonalBotSummary {
   const payload = node.payload as TerminalNodePayload;
@@ -26,8 +27,12 @@ function summary(node: { id: string; title: string | null; payload: unknown }): 
     transport: payload.agentTransport ?? 'terminal', sessionId: payload.sessionId ?? null, runtimeMode: payload.agentRuntimeMode ?? 'interactive',
     usageBlock: agentRuntimeService.usageBlock(payload),
     workflow: payload.botWorkflow ?? payload.botWorkflows?.[0] ?? null, workflows: botWorkflows(payload, node.id),
-    safety: botSafetyService.settings(payload.botSafety), safetyRevision: payload.botSafetyRevision ?? 0 };
+    safety: botSafetyService.settings(payload.botSafety), safetyRevision: payload.botSafetyRevision ?? 0,
+    businessHours: botBusinessHoursService.settings(payload.botBusinessHours), businessHoursRevision: payload.botBusinessHoursRevision ?? 0 };
 }
+
+/** Owner-only: unreviewed owner text and the in-app test chat are never reachable through the agent bridge. */
+const OWNER_ONLY_COMMANDS = new Set(['conversation_messages', 'conversation_reply', 'simulator_transcript', 'simulator_send', 'simulator_reset']);
 
 export function botGroupChannel(id: string): string { return `botgroup:${id}`; }
 
@@ -78,6 +83,7 @@ export class PersonalBotService {
     const workspace = await workspaceService.get(workspaceId);
     if (!workspace) throw new Error('WORKSPACE_NOT_FOUND');
     if (workspace.suspendedAt) throw new Error('WORKSPACE_SUSPENDED');
+    if (dto.actorNodeId && OWNER_ONLY_COMMANDS.has(input.command)) throw new Error('BOT_OWNER_ONLY');
     switch (input.command) {
       case 'notify':
       case 'notification_status': {
@@ -343,6 +349,33 @@ export class PersonalBotService {
         const { whatsappBotService } = await import('./WhatsAppBotService.js');
         await whatsappBotService.disconnect(workspaceId, input.connectionId);
         return { disconnected: true };
+      }
+      case 'business_hours_update': return this.configure(input.nodeId, async () => {
+        await this.requireBot(workspaceId, input.nodeId);
+        await botBusinessHoursService.update(workspaceId, input.nodeId, input.revision, input.settings, dto.actorNodeId);
+        this.changed(workspaceId);
+        return summary(await this.requireBot(workspaceId, input.nodeId));
+      });
+      case 'conversation_takeover': {
+        const { botTakeoverService } = await import('./BotTakeoverService.js');
+        return botTakeoverService.set(workspaceId, input.bindingId, input.enabled, dto.actorNodeId);
+      }
+      case 'conversation_messages': {
+        const { botTakeoverService } = await import('./BotTakeoverService.js');
+        return botTakeoverService.messages(workspaceId, input.bindingId, input.limit);
+      }
+      case 'conversation_reply': {
+        const { botTakeoverService } = await import('./BotTakeoverService.js');
+        return botTakeoverService.reply(workspaceId, input.bindingId, input.body);
+      }
+      case 'simulator_transcript':
+      case 'simulator_send':
+      case 'simulator_reset': {
+        await this.requireBot(workspaceId, input.nodeId);
+        const { botSimulatorService } = await import('./BotSimulatorService.js');
+        if (input.command === 'simulator_transcript') return botSimulatorService.transcript(workspaceId, input.nodeId);
+        if (input.command === 'simulator_reset') return botSimulatorService.reset(workspaceId, input.nodeId);
+        return botSimulatorService.send(workspaceId, input.nodeId, input);
       }
     }
   }

@@ -92,6 +92,26 @@ describe('personal bot CLI/MCP parity', () => {
     expect(bridge).toHaveBeenCalledWith('POST', '/api/agent-room/bridge/bots', body);
   });
 
+  it('configures business hours and the human takeover switch with the same task-bound input on CLI and MCP', async () => {
+    const settings = { enabled: true, timezone: 'America/Sao_Paulo', days: [{ day: 1, intervals: [{ open: '09:00', close: '18:00' }] }], outsideHours: 'notice', closedMessage: 'Closed now.' };
+    expect(await run(['bot', 'business_hours_update', '--task', 'task-id', '--input', JSON.stringify({ nodeId: 'bot-id', revision: 2, settings })], options())).toBe(0);
+    const hours = requests.at(-1).body;
+    expect(hours).toEqual({ taskId: 'task-id', input: { command: 'business_hours_update', nodeId: 'bot-id', revision: 2, settings } });
+    expect(await run(['bot', 'conversation_takeover', '--task', 'task-id', '--input', JSON.stringify({ bindingId: 'binding-id', enabled: true })], options())).toBe(0);
+    const takeover = requests.at(-1).body;
+    expect(takeover).toEqual({ taskId: 'task-id', input: { command: 'conversation_takeover', bindingId: 'binding-id', enabled: true } });
+    // Configuration needs an assigned task, exactly like the other bot settings.
+    await expect(run(['bot', 'conversation_takeover', '--input', JSON.stringify({ bindingId: 'binding-id', enabled: false })], options())).rejects.toThrow('conversation_takeover');
+    const bridge = vi.fn().mockResolvedValue({});
+    for (const body of [hours, takeover]) {
+      await executeMcpTool({ bridge, findFreePort: async () => 0, selfAgent: 'agent-id' }, 'bot_command', body);
+      expect(bridge).toHaveBeenLastCalledWith('POST', '/api/agent-room/bridge/bots', body);
+    }
+    const description = MCP_TOOLS.find(tool => tool.name === 'bot_command')!.description;
+    expect(description).toContain('business_hours_update'); expect(description).toContain('conversation_takeover');
+    expect(description).toContain('Agents can never send messages as the owner');
+  });
+
   it('forwards an owner-approved sequence and stop identity unchanged through CLI and MCP', async () => {
     const settings = { title: 'Helper', instructions: 'Owner rules', provider: 'codex', workflow: { trigger: '/bug', acknowledgment: 'Received', steps: [{ nodeId: 'agent-id', instructions: 'Validate' }] } };
     expect(await run(['bot', 'update', '--task', 'task-id', '--input', JSON.stringify({ nodeId: 'bot-id', settings })], options())).toBe(0);

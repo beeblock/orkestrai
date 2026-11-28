@@ -5,6 +5,8 @@ export type WorkflowRun = {
   plan: BotWorkflow; index: number; acknowledgmentId: string; finalId: string; errorId: string;
   intake?: boolean; acknowledged?: boolean; createdAt?: string; resultEnqueued?: boolean;
   publicScope?: { bindingId: string; bindingDigest: string; policyDigest: string };
+  /** In-app test chat: `dry_run` stops after the acknowledgment and creates no Canvas/Kanban work. */
+  simulation?: 'dry_run' | 'full'; simulatedStop?: boolean;
   steps: Array<{ messageId: string; taskId?: string; output?: string }>;
 };
 function map(row: AgentBotWorkflowRun): WorkflowRun {

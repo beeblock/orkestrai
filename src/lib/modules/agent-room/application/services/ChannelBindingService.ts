@@ -10,8 +10,9 @@ import { validatedWhatsAppRouteSenders, whatsAppRoutesOverlap } from '../../doma
 
 /** Owner-managed links between an agent and an external chat. */
 export class ChannelBindingService {
-  list(workspaceId: string, nodeId?: string): Promise<ChannelBinding[]> {
-    return channelBindingRepository.list(workspaceId, nodeId);
+  /** External conversations only; the in-app test chat is managed by BotSimulatorService. */
+  async list(workspaceId: string, nodeId?: string): Promise<ChannelBinding[]> {
+    return (await channelBindingRepository.list(workspaceId, nodeId)).filter(binding => binding.kind !== 'simulator');
   }
 
   async create(workspaceId: string, input: CreateChannelBindingInput): Promise<ChannelBinding> {
@@ -66,7 +67,7 @@ export class ChannelBindingService {
   async setEnabled(workspaceId: string, id: string, enabled: boolean | undefined, rules: Pick<UpdateChannelBindingInput, 'allowedSenders' | 'replyPrefixes' | 'canvasNotifications'> = {}): Promise<ChannelBinding> {
     await Connection.transaction(async () => {
       const binding = await channelBindingRepository.find(workspaceId, id);
-      if (!binding) throw new Error('Conexão não encontrada.');
+      if (!binding || binding.kind === 'simulator') throw new Error('Conexão não encontrada.');
       const changes = {
         ...(rules.canvasNotifications !== undefined && rules.canvasNotifications !== Boolean(binding.canvasNotifications)
           ? { canvasNotifications: rules.canvasNotifications, canvasNotificationRevision: (binding.canvasNotificationRevision ?? 0) + 1 } : {}),
@@ -92,6 +93,7 @@ export class ChannelBindingService {
   }
 
   async remove(workspaceId: string, id: string): Promise<boolean> {
+    if ((await channelBindingRepository.find(workspaceId, id))?.kind === 'simulator') return false;
     const removed = await channelBindingRepository.delete(workspaceId, id);
     await channelBridgeService.refresh();
     return removed;

@@ -83,9 +83,12 @@ export class BotWorkflowService {
       const plan = botWorkflows(node.payload as TerminalNodePayload, nodeId).find(plan => plan.id === workflowId);
       if (!plan || publicScope && !plan.publicChat) throw new Error('BOT_PUBLIC_WORKFLOW_DENIED');
       await this.validate(source.workspaceId, nodeId, plan);
+      // A simulated customer runs the real selection, acknowledgment and review, but
+      // by default stops before any stage: no cards, inbox work or Canvas agents.
+      const simulation = freshSource.meta.simulation === true ? freshSource.meta.simulationRunWorkflows === true ? 'full' as const : 'dry_run' as const : undefined;
       const run: WorkflowRun = { id: source.id, workspaceId: source.workspaceId, nodeId, state: 'queued', plan, index: 0,
         acknowledgmentId: executionId, finalId: uuidv7(), errorId: uuidv7(), intake: true, acknowledged: false,
-        createdAt: new Date().toISOString(), ...(publicScope ? { publicScope } : {}), steps: plan.steps.map(() => ({ messageId: uuidv7() })) };
+        createdAt: new Date().toISOString(), ...(publicScope ? { publicScope } : {}), ...(simulation ? { simulation } : {}), steps: plan.steps.map(() => ({ messageId: uuidv7() })) };
       if (!await this.authorized(run, freshSource)) throw new Error('BOT_PUBLIC_GRANT_REVOKED');
       await botWorkflowRepository.create(run); await this.publish(run, false);
       return { started: true, workflowId, requestId: source.id, state: 'awaiting_acknowledgment',
@@ -297,6 +300,12 @@ export class BotWorkflowService {
       // acknowledgment survives output review and is saved for this chat.
       if (!run.acknowledged) return;
     }
+    if (run.simulation === 'dry_run' && source) {
+      // Test chat dry run: the acknowledgment was reviewed and shown; the stages
+      // that would run are listed in the simulator instead of being executed.
+      if (run.acknowledged || !run.intake) { run.state = 'completed'; run.simulatedStop = true; await botWorkflowRepository.save(run); await this.publish(run); }
+      return;
+    }
     // Idle receipt checks use only indexed local state. Recheck the current
     // owner grant at each side effect, not the secure vault every two seconds.
     const pendingStage = run.steps[run.index];
@@ -369,7 +378,7 @@ export class BotWorkflowService {
       let release = () => {};
       await Connection.transaction(async () => {
         run = (await botWorkflowRepository.find(id))!;
-        if (run.state === 'cancelled' || run.steps[run.index].taskId) return;
+        if (run.state === 'cancelled' || run.simulation === 'dry_run' || run.steps[run.index].taskId) return;
         if (!await this.authorized(run, source)) throw new Error('BOT_PUBLIC_GRANT_REVOKED');
         const card = await taskBoardService.create(run.workspaceId, { title: `${bot.title ?? 'Bot'} · ${run.index + 1}/${run.plan.steps.length}`, description,
           assigneeNodeId: step.nodeId, attachments: files, createdBy: 'automation', dispatch: false });

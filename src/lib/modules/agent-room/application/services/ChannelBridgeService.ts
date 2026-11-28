@@ -86,10 +86,13 @@ export class ChannelBridgeService {
     // The new outbox has its own small indexed table; it never scans the
     // existing conversation history or delays legacy polling loops.
     void import('./BotExternalDeliveryService.js').then(({ botExternalDeliveryService }) => botExternalDeliveryService.flush()).catch(() => undefined);
+    // Customer messages kept outside business hours are answered once their bot opens.
+    void import('./BotBusinessHoursService.js').then(({ botBusinessHoursService }) => botBusinessHoursService.releaseDue()).catch(() => undefined);
     const bindings = await channelBindingRepository.listEnabled().catch(() => []);
     const wanted = new Map<string, Array<ChannelBinding & { cursor: string | null }>>();
     for (const binding of bindings) {
-      if (binding.kind === 'whatsapp') continue;
+      // WhatsApp has its own linked device; the in-app test chat never polls anything.
+      if (binding.kind === 'whatsapp' || binding.kind === 'simulator') continue;
       const key = binding.kind === 'telegram' ? `telegram:${binding.integrationId}` : `slack:${binding.id}`;
       (wanted.get(key) ?? wanted.set(key, []).get(key)!).push(binding);
     }
