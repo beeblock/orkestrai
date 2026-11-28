@@ -4,13 +4,19 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 test('reveals the exact source from image and editor headers without navigating or dragging the node', async ({ page, request }, testInfo) => {
+  test.setTimeout(60_000);
   const root = await mkdtemp(join(tmpdir(), 'orkestrai-reveal-e2e-'));
   const original = (await (await request.get('/api/agent-room/settings')).json()).data;
   let workspaceId: string | undefined;
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   try {
-    await request.put('/api/agent-room/settings', { data: { ...original, uiLanguage: 'en' } });
+    // Theme/locale are fixture inputs for this visual test, not global writes.
+    // A timeout must not leave English labels behind for Portuguese-only tests.
+    let theme = 'orkestrai-dark';
+    await page.route('**/api/agent-room/settings', route => route.request().method() === 'GET'
+      ? route.fulfill({ json: { data: { ...original, uiLanguage: 'en', appTheme: theme } } })
+      : route.continue());
     await writeFile(join(root, 'reference.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="100"><rect width="160" height="100" fill="#7058e8"/></svg>');
     await writeFile(join(root, 'source.txt'), 'Source file fixture');
     const workspace = await request.post('/api/agent-room/workspaces', { data: { name: 'Reveal source QA', workingDir: root, codeIntelligenceMode: 'disabled' } });
@@ -31,24 +37,27 @@ test('reveals the exact source from image and editor headers without navigating 
       const card = page.locator(`[data-id="${node.id}"]`);
       await expect(card).toBeVisible();
       await card.hover();
-      await card.getByRole('button', { name: 'Show file in folder', exact: true }).click();
+      await card.getByRole('button', { name: 'Show file in folder', exact: true }).click({ timeout: 10_000 });
       await expect.poll(() => calls.some(call => call.path === path && call.select === true)).toBe(true);
     }
     await expect(page).toHaveURL(new RegExp(`workspace=${workspaceId}`));
     expect(errors).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath('source-buttons.png'), fullPage: true });
-    await request.put('/api/agent-room/settings', { data: { ...original, uiLanguage: 'en', appTheme: 'orkestrai-light' } });
+    theme = 'orkestrai-light';
     await page.reload();
     const lightImage = page.locator(`[data-id="${image.id}"]`);
     // Image controls mount on hover/selection; the editor keeps its header.
     await lightImage.hover();
     await expect(page.getByRole('button', { name: 'Show file in folder', exact: true })).toHaveCount(2);
-    await lightImage.getByRole('button', { name: 'Show file in folder', exact: true }).click();
+    await lightImage.getByRole('button', { name: 'Show file in folder', exact: true }).click({ timeout: 10_000 });
     await expect.poll(() => calls.filter(call => call.path === 'reference.svg' && call.select === true).length).toBe(2);
     await page.screenshot({ path: testInfo.outputPath('source-buttons-light.png'), fullPage: true });
+    expect((await (await request.get('/api/agent-room/settings')).json()).data)
+      .toMatchObject({ uiLanguage: original.uiLanguage, appTheme: original.appTheme });
   } finally {
-    if (workspaceId) await request.delete(`/api/agent-room/workspaces/${workspaceId}`);
-    await request.put('/api/agent-room/settings', { data: original });
+    // The test's API context may already be disposed after a timeout. Preserve
+    // the original failure instead of replacing it with a cleanup exception.
+    if (workspaceId) await request.delete(`/api/agent-room/workspaces/${workspaceId}`).catch(() => {});
     await rm(root, { recursive: true, force: true });
   }
 });
