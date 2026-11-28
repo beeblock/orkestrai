@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { replaceState } from '$app/navigation';
-  import { CircleAlert, Bot, UsersRound, Plus, RadioTower, LoaderCircle, Trash2, MessagesSquare, Link2, Workflow, CalendarClock, Activity, SlidersHorizontal } from '@lucide/svelte';
+  import { CircleAlert, Bot, UsersRound, Plus, RadioTower, LoaderCircle, Trash2, MessagesSquare, Link2, Workflow, CalendarClock, Activity, SlidersHorizontal, Inbox } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Tabs from '$lib/components/ui/tabs';
   import BotEditor from '$lib/components/agent-room/bots/BotEditor.svelte';
@@ -13,6 +13,7 @@
   import BotChecklist from '$lib/components/agent-room/bots/BotChecklist.svelte';
   import BotSettingsNav from '$lib/components/agent-room/bots/BotSettingsNav.svelte';
   import BotExportCard from '$lib/components/agent-room/bots/BotExportCard.svelte';
+  import BotServiceDesk from '$lib/components/agent-room/bots/BotServiceDesk.svelte';
   import { botApi, type BotProviderOption } from '$lib/components/agent-room/bots/bot-api.js';
   import AgentChatFace from '$lib/components/agent-room/chat/AgentChatFace.svelte';
   import AgentAlwaysOnPanel from '$lib/components/agent-room/chat/AgentAlwaysOnPanel.svelte';
@@ -34,7 +35,7 @@
   import type { ChannelMessage } from '$lib/modules/agent-room/domain/channels.js';
   import * as m from '$lib/paraglide/messages.js';
 
-  const TABS = ['chat', 'channels', 'flows', 'routines', 'activity', 'settings'] as const;
+  const TABS = ['chat', 'channels', 'flows', 'requests', 'routines', 'activity', 'settings'] as const;
   type BotTab = typeof TABS[number];
   const isTab = (value: string | null): value is BotTab => TABS.includes(value as BotTab);
 
@@ -191,6 +192,7 @@
     { value: 'chat' as const, label: m['bots.tab_chat'](), icon: MessagesSquare },
     { value: 'channels' as const, label: m['bots.tab_channels'](), icon: Link2 },
     { value: 'flows' as const, label: m['bots.tab_flows'](), icon: Workflow, count: flowCount },
+    { value: 'requests' as const, label: m['bots.tab_requests'](), icon: Inbox },
     { value: 'routines' as const, label: m['bots.tab_routines'](), icon: CalendarClock },
     { value: 'activity' as const, label: m['bots.tab_activity'](), icon: Activity },
     { value: 'settings' as const, label: m['bots.tab_settings'](), icon: SlidersHorizontal },
@@ -274,6 +276,11 @@
                 <div class="panel-inner wide">
                   <BotEditor layout="section" part="workflows" bot={selected} {workspaceId} {providers} onSaved={bot => void flowsSaved(bot)} />
                 </div>
+              {/if}
+            </Tabs.Content>
+            <Tabs.Content value="requests" class="tab-panel">
+              {#if visited.includes('requests')}
+                <div class="panel-inner wide"><BotServiceDesk {workspaceId} nodeId={selected!.id} {chatNames} onOpenChat={() => selectTab('chat')} /></div>
               {/if}
             </Tabs.Content>
             <Tabs.Content value="routines" class="tab-panel">

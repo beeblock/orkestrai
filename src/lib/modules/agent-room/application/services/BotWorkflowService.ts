@@ -103,7 +103,7 @@ export class BotWorkflowService {
     await Connection.transaction(async () => {
       const current = await botWorkflowRepository.find(sourceId);
       if (!current || ['failed', 'cancelled'].includes(current.state)) return;
-      if (final) current.state = 'completed'; else current.acknowledged = true;
+      if (final) { current.state = 'completed'; current.resultMessageId = turnId; } else current.acknowledged = true;
       await botWorkflowRepository.save(current); await this.publish(current);
     });
   }
@@ -234,7 +234,7 @@ export class BotWorkflowService {
       const run = await botWorkflowRepository.find(sourceId);
       if (!run || run.workspaceId !== workspaceId || run.nodeId !== nodeId) throw new Error('BOT_WORKFLOW_NOT_FOUND');
       if (['completed', 'failed', 'cancelled'].includes(run.state)) return;
-      await this.withdraw(run);
+      await this.withdraw(run, 'owner');
     });
     return { cancelled: true };
   }
@@ -256,10 +256,10 @@ export class BotWorkflowService {
     }
     agentInboxService.kick(run.workspaceId, run.plan.steps[run.index].nodeId);
   }
-  private async withdraw(run: WorkflowRun) {
+  private async withdraw(run: WorkflowRun, reason: NonNullable<WorkflowRun['stopReason']> = 'automatic') {
     await Connection.transaction(async () => {
       await this.stopUnacceptedStage(run, m['bots.workflow_cancelled']());
-      run.state = 'cancelled'; await botWorkflowRepository.save(run);
+      run.state = 'cancelled'; run.stopReason = reason; await botWorkflowRepository.save(run);
     });
     await this.publish(run);
     // Only unaccepted work and later stages are withdrawn; no Ctrl+C or undo.

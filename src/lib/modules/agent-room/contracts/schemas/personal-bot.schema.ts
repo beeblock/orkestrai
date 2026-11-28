@@ -7,6 +7,7 @@ import { botSafetySchema, type BotSafetySettings } from './bot-safety.schema.js'
 import { botPresetIds, botPresetLocales } from '../../domain/bot-preset-types.js';
 import { botImportSettingsSchema, botTransferDocumentSchema } from './bot-transfer.schema.js';
 import { botKnowledgeCommandSchemas } from './bot-knowledge.schema.js';
+import { botServiceRequestsCommandSchema, botServiceRequestCommandSchema } from './bot-service-desk.schema.js';
 
 export const personalBotSettingsSchema = z.object({
   title: z.string().trim().min(1).max(48),
@@ -76,6 +77,8 @@ export const personalBotCommandSchema = z.discriminatedUnion('command', [
   z.object({ command: z.literal('whatsapp_reconnect'), connectionId: z.string().uuid() }).strict(),
   z.object({ command: z.literal('whatsapp_disconnect'), connectionId: z.string().uuid() }).strict(),
   ...botKnowledgeCommandSchemas,
+  botServiceRequestsCommandSchema,
+  botServiceRequestCommandSchema,
 ]);
 
 export type PersonalBotCommand = z.infer<typeof personalBotCommandSchema>;

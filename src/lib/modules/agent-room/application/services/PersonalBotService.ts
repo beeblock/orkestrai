@@ -93,6 +93,16 @@ export class PersonalBotService {
         const bot = await this.requireBot(workspaceId, input.nodeId);
         return botWorkflows(bot.payload as TerminalNodePayload, bot.id);
       }
+      case 'service_requests':
+      case 'service_request': {
+        await this.requireBot(workspaceId, input.nodeId);
+        // Only the owner UI (no agent identity) reads message text, senders and chats.
+        const redacted = dto.actorNodeId !== null;
+        const { botServiceDeskService } = await import('./BotServiceDeskService.js');
+        return input.command === 'service_requests'
+          ? botServiceDeskService.list(workspaceId, input.nodeId, input, redacted)
+          : botServiceDeskService.detail(workspaceId, input.nodeId, input.requestId, redacted);
+      }
       case 'workflow_start': {
         if (!dto.actorNodeId || dto.actorNodeId !== input.nodeId) throw new Error('BOT_ACTOR_MISMATCH');
         const { botWorkflowService } = await import('./BotWorkflowService.js');
