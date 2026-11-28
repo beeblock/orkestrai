@@ -1275,6 +1275,8 @@ Saved bot instructions, personality, reference information, model and effort app
 
 Bots can use several named workflows with contextual acknowledgments: read the request and PDF/voice/image attachments, select the configured plan, delegate fixed stages to Canvas agents and return a reviewed result to the same chat. The editor includes a support example, separate completion criteria and explicit customer access for each plan.
 
+Each bot's **Requests** tab lists what it handled — your messages, trusted senders and customers in connected chats — with the matched workflow, state (received, acknowledged, stage n of m, completed, failed, cancelled, stopped), times, duration, final answer and files. Filter by in progress, completed or failed and open a request for its stages, agents, Kanban card status, acceptance criteria, acknowledgment and delivery status. Agents read it with `orkestrai bot requests` (MCP `bot_requests`) and receive metadata only.
+
 
 Native macOS/Windows credential access is asynchronous: an operating-system unlock can wait without blocking the app UI or falsely failing Core startup. Existing encrypted credentials remain compatible; OS consent is still honored.
 

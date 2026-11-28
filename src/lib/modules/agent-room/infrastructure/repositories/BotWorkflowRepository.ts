@@ -4,6 +4,10 @@ export type WorkflowRun = {
   id: string; workspaceId: string; nodeId: string; state: BotWorkflowState;
   plan: BotWorkflow; index: number; acknowledgmentId: string; finalId: string; errorId: string;
   intake?: boolean; acknowledged?: boolean; createdAt?: string; resultEnqueued?: boolean;
+  /** Channel message holding the bot's final answer (intake runs), recorded once it is saved. */
+  resultMessageId?: string;
+  /** Who stopped a cancelled run: the owner, or the server after a grant/source/plan change. */
+  stopReason?: 'owner' | 'automatic';
   publicScope?: { bindingId: string; bindingDigest: string; policyDigest: string };
   steps: Array<{ messageId: string; taskId?: string; output?: string }>;
 };

@@ -5,6 +5,7 @@ import { workspaceAttachmentSchema, MAX_WORKSPACE_ATTACHMENTS } from './workspac
 import { createChannelBindingSchema, updateChannelBindingSchema } from './channel.schema.js';
 import { botSafetySchema, type BotSafetySettings } from './bot-safety.schema.js';
 import { botPresetIds, botPresetLocales } from '../../domain/bot-preset-types.js';
+import { botServiceRequestsCommandSchema, botServiceRequestCommandSchema } from './bot-service-desk.schema.js';
 
 export const personalBotSettingsSchema = z.object({
   title: z.string().trim().min(1).max(48),
@@ -71,6 +72,8 @@ export const personalBotCommandSchema = z.discriminatedUnion('command', [
   z.object({ command: z.literal('whatsapp_start'), name: z.string().trim().min(1).max(120) }).strict(),
   z.object({ command: z.literal('whatsapp_reconnect'), connectionId: z.string().uuid() }).strict(),
   z.object({ command: z.literal('whatsapp_disconnect'), connectionId: z.string().uuid() }).strict(),
+  botServiceRequestsCommandSchema,
+  botServiceRequestCommandSchema,
 ]);
 
 export type PersonalBotCommand = z.infer<typeof personalBotCommandSchema>;

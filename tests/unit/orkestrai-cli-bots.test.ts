@@ -81,6 +81,29 @@ describe('personal bot CLI/MCP parity', () => {
     expect(bridge).toHaveBeenCalledWith('POST', '/api/agent-room/bridge/bots', expect.objectContaining({ input: expect.objectContaining({ command: 'channel_targets' }) }));
   });
 
+  it('reads the service desk read-only, without a task, through the same bridge on CLI and MCP', async () => {
+    expect(await run(['bot', 'requests', '--bot', 'bot-id', '--filter', 'failed', '--limit', '5'], options())).toBe(0);
+    expect(requests.at(-1)).toMatchObject({ method: 'POST', path: '/api/agent-room/bridge/bots', identity: 'private-test-identity' });
+    expect(requests.at(-1).body).toEqual({ input: { command: 'service_requests', nodeId: 'bot-id', filter: 'failed', limit: 5 } });
+    expect(await run(['bot', 'requests', '--input', JSON.stringify({ nodeId: 'bot-id', cursor: 'next-page' })], options())).toBe(0);
+    expect(requests.at(-1).body).toEqual({ input: { command: 'service_requests', nodeId: 'bot-id', cursor: 'next-page' } });
+    expect(await run(['bot', 'requests', '--bot', 'bot-id', '--request', 'request-id', '--filter', 'failed'], options())).toBe(0);
+    expect(requests.at(-1).body).toEqual({ input: { command: 'service_request', nodeId: 'bot-id', requestId: 'request-id' } });
+    await expect(run(['bot', 'requests'], options())).rejects.toThrow('orkestrai bot requests --bot');
+
+    const bridge = vi.fn().mockResolvedValue({});
+    const context = { bridge, findFreePort: async () => 0, selfAgent: 'leader' };
+    await executeMcpTool(context, 'bot_requests', { nodeId: 'bot-id', filter: 'in_progress', limit: 10, cursor: 'next-page' });
+    expect(bridge).toHaveBeenLastCalledWith('POST', '/api/agent-room/bridge/bots', { input: { command: 'service_requests', nodeId: 'bot-id', filter: 'in_progress', limit: 10, cursor: 'next-page' } });
+    await executeMcpTool(context, 'bot_requests', { nodeId: 'bot-id', requestId: 'request-id' });
+    expect(bridge).toHaveBeenLastCalledWith('POST', '/api/agent-room/bridge/bots', { input: { command: 'service_request', nodeId: 'bot-id', requestId: 'request-id' } });
+    for (const name of ['bot_requests']) {
+      const tool = MCP_TOOLS.find(item => item.name === name)!;
+      expect(tool.inputSchema).toMatchObject({ additionalProperties: false, required: ['nodeId'] });
+      expect(tool.description).toMatch(/never message (?:text|content)/);
+    }
+  });
+
   it('reconnects an existing WhatsApp account through the authenticated CLI and MCP without replacing its routes', async () => {
     const input = { connectionId: 'connection-id' };
     expect(await run(['bot', 'whatsapp_reconnect', '--task', 'task-id', '--input', JSON.stringify(input)], options())).toBe(0);
