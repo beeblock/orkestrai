@@ -91,10 +91,17 @@
 </script>
 
 {#snippet publicFields()}
+  {#if layout === 'section'}
+    <label class="grid gap-2 text-sm font-medium"><span class="field-label">{m['bots.public_role']()}<span class="visibility" data-scope="everyone">{m['bots.visibility_everyone']()}</span></span><Textarea name="publicInstructions" bind:value={$data.publicInstructions} maxlength={6000} rows={6} placeholder={m['bots.safety_scope_example']()} /></label>
+    <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.public_role_hint']()}</p>
+    <label class="grid gap-2 text-sm font-medium"><span class="field-label">{m['bots.public_facts']()}<span class="visibility" data-scope="everyone">{m['bots.visibility_everyone']()}</span></span><Textarea name="publicKnowledge" bind:value={$data.publicKnowledge} maxlength={24000} rows={6} placeholder={m['bots.public_facts_example']()} /></label>
+    <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.public_facts_hint']()}</p>
+  {:else}
   <label class="grid gap-2 text-sm font-medium">{m['bots.safety_scope']()}<Textarea name="publicInstructions" bind:value={$data.publicInstructions} maxlength={6000} rows={5} placeholder={m['bots.safety_scope_example']()} /></label>
   <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.safety_scope_hint']()}</p>
-  <label class="grid gap-2 text-sm font-medium">{m['bots.safety_knowledge']()}<Textarea name="publicKnowledge" bind:value={$data.publicKnowledge} maxlength={24000} rows={layout === 'section' ? 6 : 4} /></label>
+  <label class="grid gap-2 text-sm font-medium">{m['bots.safety_knowledge']()}<Textarea name="publicKnowledge" bind:value={$data.publicKnowledge} maxlength={24000} rows={4} /></label>
   <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.safety_knowledge_hint']()}</p>
+  {/if}
 {/snippet}
 
 {#snippet ownerContactList()}
@@ -147,6 +154,11 @@
     </section>
     <section class="bot-card" aria-labelledby="bot-owner-heading">
       <header><h3 id="bot-owner-heading">{m['bots.settings_owner']()}</h3><p>{m['bots.settings_owner_hint']()}</p></header>
+      <ul class="tiers" aria-label={m['bots.settings_owner']()}>
+        <li data-tier="owner"><span class="tier-name">{m['bots.tier_owner']()}</span><span>{m['bots.tier_owner_hint']()}</span></li>
+        <li data-tier="trusted"><span class="tier-name">{m['bots.tier_trusted']()}</span><span>{m['bots.tier_trusted_hint']()}</span></li>
+        <li data-tier="customers"><span class="tier-name">{m['bots.tier_customers']()}</span><span>{m['bots.tier_customers_hint']()}</span></li>
+      </ul>
       <div class="bot-toggle-row">
         <div><label for="bot-owner-phone" class="text-sm font-medium">{m['bots.owner_phone_access']()}</label><p>{m['bots.owner_phone_access_hint']()}</p></div>
         <Switch id="bot-owner-phone" checked={$data.ownerMessages} onCheckedChange={(value: boolean) => ($data.ownerMessages = value)} aria-label={m['bots.owner_phone_access']()} />
@@ -201,6 +213,16 @@
   .bot-card header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .bot-card h3 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
   .bot-card header p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--app-text-muted); text-wrap: pretty; }
+  .tiers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: 0; padding: 0; border: 1px solid var(--app-border); border-radius: 10px; list-style: none; overflow: hidden; }
+  .tiers li { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 4px 12px; align-items: baseline; padding: 9px 12px; font-size: 12px; line-height: 1.45; color: var(--app-text-muted); }
+  .tiers li + li { border-top: 1px solid var(--app-border); }
+  .tier-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--app-text); }
+  .tier-name::before { content: ''; width: 7px; height: 7px; border-radius: 999px; background: var(--app-success); }
+  .tiers li[data-tier='trusted'] .tier-name::before { background: var(--app-accent); }
+  .tiers li[data-tier='customers'] .tier-name::before { background: var(--app-text-muted); }
+  @media (max-width: 640px) { .tiers li { grid-template-columns: minmax(0, 1fr); } }
+  .field-label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .visibility { padding: 1px 8px; border-radius: 999px; background: var(--app-accent-soft); color: var(--app-text); font-size: 11px; font-weight: 500; }
   .bot-toggle-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
   .bot-toggle-row > div { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 4px; }
   .bot-toggle-row p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--app-text-muted); text-wrap: pretty; }

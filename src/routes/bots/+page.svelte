@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { replaceState } from '$app/navigation';
-  import { CircleAlert, Bot, UsersRound, Plus, Settings2, RadioTower, LoaderCircle, Trash2, MessagesSquare, Link2, Workflow, CalendarClock, Activity, SlidersHorizontal } from '@lucide/svelte';
+  import { CircleAlert, Bot, UsersRound, Plus, RadioTower, LoaderCircle, Trash2, MessagesSquare, Link2, Workflow, CalendarClock, Activity, SlidersHorizontal } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Tabs from '$lib/components/ui/tabs';
   import BotEditor from '$lib/components/agent-room/bots/BotEditor.svelte';
@@ -9,6 +9,8 @@
   import BotGroupEditor from '$lib/components/agent-room/bots/BotGroupEditor.svelte';
   import BotRoutines from '$lib/components/agent-room/bots/BotRoutines.svelte';
   import BotMemory from '$lib/components/agent-room/bots/BotMemory.svelte';
+  import BotChecklist from '$lib/components/agent-room/bots/BotChecklist.svelte';
+  import BotSettingsNav from '$lib/components/agent-room/bots/BotSettingsNav.svelte';
   import { botApi, type BotProviderOption } from '$lib/components/agent-room/bots/bot-api.js';
   import AgentChatFace from '$lib/components/agent-room/chat/AgentChatFace.svelte';
   import AgentAlwaysOnPanel from '$lib/components/agent-room/chat/AgentAlwaysOnPanel.svelte';
@@ -41,6 +43,8 @@
   let tab = $state<BotTab>('chat');
   let visited = $state<BotTab[]>(['chat']);
   let chatNames = $state<Record<string, string>>({});
+  let settingsColumn = $state<HTMLElement | null>(null);
+  let groupTab = $state<'chat' | 'settings'>('chat');
   let generation = 0;
   let automationOpen = $state(false), groupEditing = $state<PersonalBotGroup | null>(null), confirmRemove = $state(false);
   let viewportWidth = $state(1200);
@@ -242,8 +246,9 @@
           {/each}
         </Tabs.List>
         <AgentAlwaysOnPanel {workspaceId} nodeId={selected.id} payload={selectedPayload} botEvents botTitle={selected.title} {chatNames} onSetupChannel={provider => (channelSetup = { provider, workspaceId, nodeId: selected!.id })}>
-          {#snippet children({ runtime, activity, accounts, routes })}
+          {#snippet children({ runtime, activity, accounts, routes, bindingCount })}
             <Tabs.Content value="chat" class="tab-panel chat-panel">
+              <BotChecklist {workspaceId} bot={selected!} {bindingCount} onOpen={(target, anchor) => void openSection(target, anchor)} />
               <div class="bot-conversation"><AgentChatFace {workspaceId} nodeId={selected!.id} title={selected!.title} voice personalBot /></div>
             </Tabs.Content>
             <Tabs.Content value="channels" class="tab-panel">
@@ -284,7 +289,9 @@
             </Tabs.Content>
             <Tabs.Content value="settings" class="tab-panel">
               {#if visited.includes('settings')}
-                <div class="panel-inner settings-col">
+                <div class="panel-inner settings-layout">
+                <BotSettingsNav root={settingsColumn} />
+                <div class="settings-col" bind:this={settingsColumn}>
                   <BotEditor layout="section" part="profile" bot={selected} {workspaceId} {providers} onSaved={bot => void profileSaved(bot)} />
                   <BotSafetyEditor layout="section" bot={selected!} {workspaceId} onSaved={() => void refresh()} />
                   <section class="card" aria-labelledby="bot-runtime-heading">
@@ -296,6 +303,7 @@
                     <Button variant="outline" size="sm" class="text-[var(--app-danger)]" onclick={() => (confirmRemove = true)}><Trash2 size={14} />{m['bots.remove']()}</Button>
                   </section>
                 </div>
+                </div>
               {/if}
             </Tabs.Content>
           {/snippet}
@@ -306,10 +314,26 @@
       <header class="bot-header">
         <span class="group-avatar large" aria-hidden="true"><UsersRound size={18} /></span>
         <div class="bot-identity"><h2>{group.title}</h2><p><span>{m['bots.group_hint']()}</span></p></div>
-        <div class="heading-actions"><Button variant="ghost" size="sm" onclick={() => { groupEditing = group; groupEditor = true; }}><Settings2 size={14} />{m['bots.edit_group']()}</Button><Button variant="ghost" size="sm" onclick={() => (confirmRemove = true)}>{m['bots.archive_group']()}</Button></div>
       </header>
       {#if failed}<p class="bot-error" role="alert">{m['bots.error']()}</p>{/if}
-      {#key `${workspaceId}:${group.id}`}<BotGroupChat {workspaceId} {group} {bots} />{/key}
+      {#key `${workspaceId}:${group.id}`}
+      <Tabs.Root value={groupTab} onValueChange={value => (groupTab = value === 'settings' ? 'settings' : 'chat')} class="bot-tabs">
+        <Tabs.List variant="line" class="bot-tab-list" aria-label={m['bots.tabs_label']()}>
+          <Tabs.Trigger value="chat" class="bot-tab" aria-label={m['bots.tab_chat']()} title={m['bots.tab_chat']()}><MessagesSquare size={14} aria-hidden="true" /><span>{m['bots.tab_chat']()}</span></Tabs.Trigger>
+          <Tabs.Trigger value="settings" class="bot-tab" aria-label={m['bots.tab_settings']()} title={m['bots.tab_settings']()}><SlidersHorizontal size={14} aria-hidden="true" /><span>{m['bots.tab_settings']()}</span></Tabs.Trigger>
+        </Tabs.List>
+        <Tabs.Content value="chat" class="tab-panel chat-panel"><BotGroupChat {workspaceId} {group} {bots} /></Tabs.Content>
+        <Tabs.Content value="settings" class="tab-panel">
+          <div class="panel-inner settings-col">
+            <BotGroupEditor layout="section" {workspaceId} {bots} {group} onSaved={() => void refresh()} />
+            <section class="card danger" aria-labelledby="bot-group-archive-heading">
+              <div class="min-w-0 flex-1"><h3 id="bot-group-archive-heading">{m['bots.archive_group']()}</h3><p>{m['bots.group_archive_hint']()}</p></div>
+              <Button variant="outline" size="sm" class="text-[var(--app-danger)]" onclick={() => (confirmRemove = true)}>{m['bots.archive_group']()}</Button>
+            </section>
+          </div>
+        </Tabs.Content>
+      </Tabs.Root>
+      {/key}
     {:else}<div class="bot-empty"><span class="empty-avatar"><Bot size={34} strokeWidth={1.4} /></span><h2>{m['bots.empty']()}</h2><p>{failed ? m['bots.error']() : m['bots.empty_hint']()}</p><Button disabled={!workspaceId} onclick={() => (creating = true)}><Plus size={16} />{m['bots.create']()}</Button></div>{/if}
   </main>
 </div>
@@ -361,7 +385,10 @@
   .bot-conversation { flex: 1; min-height: 0; padding: 8px 18px 12px; }
   .panel-inner { width: 100%; max-width: 820px; margin: 0 auto; padding: 24px 24px 40px; }
   .panel-inner.wide { max-width: 1120px; }
-  .settings-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .settings-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+  .settings-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; max-width: 1040px; }
+  .settings-layout > :global(.settings-nav) { display: none; }
+  @media (min-width: 1180px) { .settings-layout { grid-template-columns: 180px minmax(0, 1fr); } .settings-layout > :global(.settings-nav) { display: block; top: 24px; } }
   .channels-grid { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 1120px; gap: 20px; align-items: start; }
   @media (min-width: 1180px) { .channels-grid { grid-template-columns: minmax(0, 440px) minmax(0, 1fr); } }
   .activity-grid { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 1120px; gap: 16px; align-items: start; }

@@ -26,8 +26,9 @@ test('configures the public boundary without overwriting private rules and keeps
     await page.getByRole('tab', { name: copy['bots.tab_settings'], exact: true }).click();
     const dialog = page.getByTestId('bot-safety-editor');
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText(copy['bots.safety_scope_hint'], { exact: true })).toBeVisible();
-    await expect(dialog.getByText(copy['bots.safety_knowledge_hint'], { exact: true })).toBeVisible();
+    await expect(dialog.getByText(copy['bots.public_role_hint'], { exact: true })).toBeVisible();
+    await expect(dialog.getByText(copy['bots.public_facts_hint'], { exact: true })).toBeVisible();
+    await expect(dialog.getByText(copy['bots.tier_customers_hint'], { exact: true })).toBeVisible();
     await expect(dialog.getByRole('combobox')).toHaveCount(0);
     await expect(dialog.getByRole('switch', { name: copy['bots.owner_phone_access'], exact: true })).toBeChecked();
     await expect(dialog.getByRole('switch', { name: copy['bots.public_web_search'], exact: true })).toBeChecked();

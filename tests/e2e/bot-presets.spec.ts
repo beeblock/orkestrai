@@ -57,10 +57,13 @@ test('presets fill editable purpose, personality and rules while preserving the 
     expect(response.ok(), await response.text()).toBe(true);
     const bot = (await response.json()).data;
     expect(bot.title).toBe('Jarvis');
+    // Private instructions keep the purpose only; personality and rules live in the public role,
+    // which owner turns also receive as the bot's voice. The same text is no longer duplicated.
     expect(bot.instructions).toContain(copy['bots.preset.support.purpose']);
-    expect(bot.instructions).toContain('Calmo, com respostas curtas.');
-    expect(bot.instructions).toContain('Use a documentação aprovada.');
-    expect(bot.safety.publicInstructions).toBe(bot.instructions);
+    expect(bot.instructions).not.toContain('Calmo, com respostas curtas.');
+    expect(bot.safety.publicInstructions).toContain(copy['bots.preset.support.purpose']);
+    expect(bot.safety.publicInstructions).toContain('Calmo, com respostas curtas.');
+    expect(bot.safety.publicInstructions).toContain('Use a documentação aprovada.');
     expect(bot.safety.actions).toEqual([]);
     await expect(editor).not.toBeVisible();
   } finally { await request.delete(`/api/agent-room/workspaces/${workspace.id}`); await rm(root, { recursive: true, force: true }); }

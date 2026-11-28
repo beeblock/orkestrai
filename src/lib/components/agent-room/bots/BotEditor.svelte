@@ -68,11 +68,14 @@
       saving = true; error = '';
       try {
         const { personality, rules, workflow: _legacyWorkflow, ...settings } = validated.data;
-        const instructions = bot ? settings.instructions : composeBotInstructions({ purpose: settings.instructions, personality, rules }, getLocale());
+        // New bots keep only the purpose as private instructions; the complete public-safe preset text becomes the
+        // public role, which owner turns also receive as the bot's voice. This avoids the same text in two fields.
+        const instructions = settings.instructions;
+        const publicRole = bot ? undefined : composeBotInstructions({ purpose: settings.instructions, personality, rules }, getLocale());
         const result = await botApi<PersonalBotSummary>(`/api/agent-room/workspaces/${workspaceId}/bots`, {
           command: bot ? 'update' : 'create', ...(bot ? { nodeId: bot.id } : {}),
           settings: bot ? Object.fromEntries(Object.entries({ ...settings, instructions }).filter(([key, value]) =>
-            JSON.stringify(value ?? null) !== JSON.stringify(originalSettings?.[key] ?? null))) : { ...settings, instructions, ...(!bot ? { publicRole: instructions, presetLocale: getLocale(), ...(selectedPreset !== 'custom' ? { presetId: selectedPreset } : {}) } : {}) },
+            JSON.stringify(value ?? null) !== JSON.stringify(originalSettings?.[key] ?? null))) : { ...settings, instructions, ...(!bot ? { publicRole, presetLocale: getLocale(), ...(selectedPreset !== 'custom' ? { presetId: selectedPreset } : {}) } : {}) },
         });
         // Inline sections stay mounted after saving: the saved values become the new baseline without
         // reloading models or accounts. Workflows adopt the server-assigned IDs returned by the save.
@@ -251,7 +254,8 @@
         <header><h3 id="bot-identity-heading">{m['bots.settings_identity']()}</h3><p>{m['bots.settings_identity_hint']()}</p></header>
         <label class="grid gap-1.5 text-sm font-medium">{m['bots.name']()}<Input name="title" bind:value={$data.title} maxlength={48} required /></label>
         {#if $errors.title}<p class="text-sm text-[var(--app-danger)]">{$errors.title}</p>{/if}
-        <label class="grid gap-1.5 text-sm font-medium">{m['bots.instructions']()}<Textarea name="instructions" bind:value={$data.instructions} rows={8} maxlength={24000} required /></label>
+        <label class="grid gap-1.5 text-sm font-medium"><span class="field-label">{m['bots.private_instructions']()}<span class="visibility" data-scope="owner">{m['bots.visibility_owner']()}</span></span><Textarea name="instructions" bind:value={$data.instructions} rows={8} maxlength={24000} placeholder={m['bots.private_instructions_example']()} required /></label>
+        <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.private_instructions_hint']()}</p>
         {#if $errors.instructions}<p class="text-sm text-[var(--app-danger)]">{$errors.instructions}</p>{/if}
         <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.edit_live_hint']()}</p>
       </section>
@@ -324,6 +328,9 @@
   .bot-card { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 14px; padding: 18px; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-surface); }
   .bot-card header { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .bot-card h3 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
+  .field-label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .visibility { padding: 1px 8px; border-radius: 999px; background: var(--app-hover); color: var(--app-text-soft); font-size: 11px; font-weight: 500; }
+  .visibility[data-scope='everyone'] { background: var(--app-accent-soft); color: var(--app-text); }
   .bot-card header p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--app-text-muted); text-wrap: pretty; }
   .bot-save-bar { position: static; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 0; background: linear-gradient(to bottom, transparent, var(--app-canvas) 30%); }
   .bot-save-state { margin-right: auto; font-size: 12px; color: var(--app-text-soft); }

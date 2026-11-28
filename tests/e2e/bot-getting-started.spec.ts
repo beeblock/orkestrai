@@ -1,0 +1,97 @@
+import { expect, test } from '@playwright/test';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+
+const labels = JSON.parse(await readFile(new URL('../../messages/pt-BR.json', import.meta.url), 'utf8')) as Record<string, string>;
+
+test('getting started, settings index, field audiences and routine controls stay inside the bot', async ({ page, request }) => {
+  const root = await mkdtemp(join(tmpdir(), 'bot-getting-started-'));
+  const workspace = (await (await request.post('/api/agent-room/workspaces', { data: { name: 'Getting started', workingDir: root } })).json()).data;
+  const base = `/api/agent-room/workspaces/${workspace.id}`;
+  const original = (await (await request.get('/api/agent-room/settings')).json()).data;
+  try {
+    expect((await request.put('/api/agent-room/settings', { data: { ...original, uiLanguage: 'pt-BR' } })).ok()).toBe(true);
+    const bot = (await (await request.post(`${base}/bots`, { data: { command: 'create', settings: { title: 'Guia', provider: 'codex', instructions: 'Owner only.', publicRole: 'Public support role.' } } })).json()).data;
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto(`/bots?workspace=${workspace.id}&node=${bot.id}`);
+
+    // The checklist counts what is already true and opens the tab of the next missing step.
+    const checklist = page.getByTestId('bot-checklist');
+    await expect(checklist).toContainText(labels['bots.checklist_progress'].replace('{done}', '1').replace('{total}', '4'));
+    await checklist.getByRole('button', { name: new RegExp(`^${labels['bots.checklist_title']} \\d`) }).click();
+    await expect(checklist.locator('li[data-done]')).toHaveCount(1);
+    await checklist.getByRole('button', { name: labels['bots.checklist_talk'], exact: true }).click();
+    await expect(page.getByRole('tab', { name: labels['bots.tab_chat'], exact: true })).toHaveAttribute('aria-selected', 'true');
+    await checklist.locator('li').filter({ hasText: labels['bots.checklist_channel'] }).getByRole('button', { name: labels['bots.checklist_open'], exact: true }).click();
+    await expect(page.getByRole('tab', { name: labels['bots.tab_channels'], exact: true })).toHaveAttribute('aria-selected', 'true');
+
+    // Settings: every field names its audience, the index lists the sections, and access tiers are explained.
+    await page.getByRole('tab', { name: labels['bots.tab_settings'], exact: true }).click();
+    const panel = page.getByRole('tabpanel');
+    await expect(panel.getByText(labels['bots.visibility_owner'], { exact: true })).toHaveCount(1);
+    await expect(panel.getByText(labels['bots.visibility_everyone'], { exact: true })).toHaveCount(2);
+    const index = page.getByRole('navigation', { name: labels['bots.settings_index'] });
+    await expect(index.getByRole('button', { name: labels['bots.settings_public'], exact: true })).toBeVisible();
+    await index.getByRole('button', { name: labels['bots.settings_owner'], exact: true }).click();
+    await expect(panel.getByText(labels['bots.tier_customers_hint'], { exact: true })).toBeInViewport();
+
+    // Routines: pause, resume and delete without opening Automations.
+    const created = await request.post(`${base}/automations`, { data: { name: 'Resumo diário', triggerType: 'schedule', intervalMinutes: 60,
+      actionType: 'prompt_agent', targetNodeId: bot.id, prompt: 'Fixture only.', enabled: true } });
+    expect(created.ok(), await created.text()).toBe(true);
+    await page.getByRole('tab', { name: labels['bots.tab_routines'], exact: true }).click();
+    const routines = page.getByTestId('bot-routines');
+    const toggle = routines.getByRole('switch', { name: labels['bots.routine_active'].replace('{name}', 'Resumo diário'), exact: true });
+    await expect(toggle).toBeChecked();
+    await toggle.click();
+    await expect(routines.getByText(labels['bots.routine_paused'], { exact: true })).toBeVisible();
+    await expect.poll(async () => (await (await request.get(`${base}/routines`)).json()).data.find((item: any) => item.name === 'Resumo diário')?.enabled).toBe(false);
+    await toggle.click();
+    await expect.poll(async () => (await (await request.get(`${base}/routines`)).json()).data.find((item: any) => item.name === 'Resumo diário')?.enabled).toBe(true);
+    await routines.getByRole('button', { name: labels['bots.routine_delete'], exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: labels['bots.routine_delete'], exact: true }).click();
+    await expect(routines.getByText('Resumo diário', { exact: true })).toHaveCount(0);
+    await expect.poll(async () => (await (await request.get(`${base}/routines`)).json()).data.some((item: any) => item.name === 'Resumo diário')).toBe(false);
+
+    // Dismissing the checklist is remembered for this bot.
+    await page.getByRole('tab', { name: labels['bots.tab_chat'], exact: true }).click();
+    await checklist.getByRole('button', { name: labels['bots.checklist_dismiss'], exact: true }).click();
+    await expect(checklist).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByTestId('bot-checklist')).toHaveCount(0);
+  } finally {
+    await page.goto('about:blank');
+    await request.put('/api/agent-room/settings', { data: original });
+    await request.delete(base); await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('bot groups edit their settings in a tab with a draft-bound save bar', async ({ page, request }) => {
+  const root = await mkdtemp(join(tmpdir(), 'bot-group-tabs-'));
+  const workspace = (await (await request.post('/api/agent-room/workspaces', { data: { name: 'Group tabs', workingDir: root } })).json()).data;
+  const base = `/api/agent-room/workspaces/${workspace.id}`;
+  try {
+    const ids: string[] = [];
+    for (const title of ['Vendas', 'Suporte']) ids.push((await (await request.post(`${base}/bots`, { data: { command: 'create', settings: { title, provider: 'codex', instructions: 'UI only.' } } })).json()).data.id);
+    const group = (await (await request.post(`${base}/bots`, { data: { command: 'group_create', settings: { title: 'Equipe', instructions: '', memberIds: ids, coordinatorId: ids[0] } } })).json()).data;
+    await page.goto(`/bots?workspace=${workspace.id}&group=${group.id}`);
+    await expect(page.getByTestId('bot-group-chat')).toBeVisible();
+    await page.getByRole('tab', { name: labels['bots.tab_settings'], exact: true }).click();
+    const form = page.getByTestId('bot-group-form');
+    const save = form.getByRole('button', { name: labels['bots.save'], exact: true });
+    await expect(save).toBeDisabled();
+    await form.locator('input[name=title]').fill('Equipe comercial');
+    await expect(form.getByText(labels['bots.unsaved'], { exact: true })).toBeVisible();
+    await save.click();
+    await expect(form.getByText(labels['bots.unsaved'], { exact: true })).toHaveCount(0);
+    await expect(page.locator('.bot-header')).toContainText('Equipe comercial');
+    const saved = (await (await request.get(`${base}/bots`)).json()).data.groups.find((item: any) => item.id === group.id);
+    expect(saved.title).toBe('Equipe comercial');
+    expect(saved.revision).toBe(group.revision + 1);
+    // A second save uses the revision returned by the first one, not a stale one.
+    await form.locator('input[name=title]').fill('Equipe comercial BR');
+    await save.click();
+    await expect(page.locator('.bot-header')).toContainText('Equipe comercial BR');
+  } finally { await request.delete(base); await rm(root, { recursive: true, force: true }); }
+});

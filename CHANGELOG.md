@@ -9,6 +9,7 @@ pt-BR, English, and Spanish translations.
 
 ### Changed
 
+- Add Getting started to each bot's Chat: talk to it, connect a conversation, define how it presents itself and create a workflow or routine, each opening the right tab. Label every Settings field with who sees it and add a side index; new bots keep only the purpose as private instructions and the full public-safe preset text as the public role instead of duplicating it. Pause, resume, run now or delete routines in place, and give bot groups Chat and Settings tabs.
 - Organize each bot into Chat, Channels, Workflows, Routines, Activity and Settings tabs instead of a narrow side panel and stacked dialogs. Settings brings identity, model and account, chat replies, phone control, actions and limits, execution and removal onto one page; each section has its own Save, an unsaved-changes indicator and Discard. Workflows list beside the selected workflow, use segmented controls for two-option choices and number their stages. Channels separate connected accounts from the conversations a bot answers, show readable chat names, guide Add conversation in three steps and confirm before removing a conversation. Business rules, APIs and saved data are unchanged.
 
 ### Added
