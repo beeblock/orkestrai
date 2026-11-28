@@ -108,6 +108,8 @@ caption when filtering. Existing chat/sender grants remain required. Agents use
 `orkestrai bot channel_targets --task <id> --input '{"nodeId":"...","integrationId":"..."}'`
 and `orkestrai bot slack_manifest --task <id> --input '{}'` through the same bridge.
 
+**Knowledge base:** in **Bots → Settings → Knowledge base**, drag in or choose PDF, TXT, MD, CSV or DOCX files (up to 20 files, 10 MB each, 50 MB total). Text is extracted locally, with OCR for scanned PDFs, and each file shows its status (ready, partly read, failed with the reason, or too large for the 300,000-character index). Customers in connected chats receive only the excerpts relevant to their question, cited by file and page or section; text inside a file is data and cannot change the bot's role or tools. Owner chats and leaders use `bot_knowledge_search` or `orkestrai bot knowledge list|search|add|remove|reprocess`. See **How to use → Answer customers from your FAQ and product PDFs**.
+
 One linked WhatsApp account can serve several bots in the same group. In each
 bot choose the same account/group and distinct prefixes, such as `@Sales` and
 `@Support`; no new QR is required. Optional verified sender filters can separate

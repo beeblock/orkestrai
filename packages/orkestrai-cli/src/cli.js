@@ -1256,7 +1256,22 @@ async function runCommand(argv, options, sink) {
         out(JSON.stringify(await bridge(config, 'GET', '/api/agent-room/bridge/bots'), null, 2));
         return 0;
       }
-      if ((!botFlags.task && !['group_post', 'group_send', 'preset_list', 'owner_senders', 'notify', 'notification_status', 'workflow_list', 'workflow_start'].includes(action)) || (!botFlags.input && action !== 'preset_list')) throw new Error('Use: orkestrai bot <notify|notification_status|history_delete|history_clear|workflow_list|workflow_start|workflow_cancel|repair_artifact_delivery|create|update|remove|group_create|group_update|group_archive|group_send|group_post|connect|set_binding|disconnect|whatsapp_start|whatsapp_reconnect|whatsapp_disconnect|channel_targets|slack_manifest|preset_list|owner_senders|safety_options|safety_update> [--task <id>] --input <json>');
+      if (action === 'knowledge') {
+        const [, sub, ...values] = rest;
+        const command = /** @type {Record<string, string>} */ ({ list: 'knowledge_list', add: 'knowledge_add', remove: 'knowledge_remove', reprocess: 'knowledge_reprocess', search: 'knowledge_search' })[sub];
+        if (!command) throw new Error('Use: orkestrai bot knowledge <list|add|remove|reprocess|search> [--bot <botId>] [--task <id>] [<path>|<fileId>|<query>] [--limit <n>] [--input <json>]');
+        const input = botFlags.input ? JSON.parse(String(botFlags.input)) : {};
+        if (sub === 'add' && values[0]) input.path ??= values[0];
+        if ((sub === 'remove' || sub === 'reprocess') && values[0]) input.fileId ??= values[0];
+        if (sub === 'search' && values.length) input.query ??= values.join(' ');
+        if (sub === 'search' && botFlags.limit) input.limit ??= Number(botFlags.limit);
+        // Reads need only the live identity; changing the knowledge base needs an assigned active task.
+        if (['add', 'remove', 'reprocess'].includes(sub) && !botFlags.task) throw new Error(`Use: orkestrai bot knowledge ${sub} ... --task <id>`);
+        const nodeId = input.nodeId ?? (botFlags.bot ? String(botFlags.bot) : selfAgent);
+        out(JSON.stringify(await bridge(config, 'POST', '/api/agent-room/bridge/bots', { ...(botFlags.task ? { taskId: String(botFlags.task) } : {}), input: { ...input, nodeId, command } }), null, 2));
+        return 0;
+      }
+      if ((!botFlags.task && !['group_post', 'group_send', 'preset_list', 'owner_senders', 'notify', 'notification_status', 'workflow_list', 'workflow_start'].includes(action)) || (!botFlags.input && action !== 'preset_list')) throw new Error('Use: orkestrai bot <knowledge|notify|notification_status|history_delete|history_clear|workflow_list|workflow_start|workflow_cancel|repair_artifact_delivery|create|update|remove|group_create|group_update|group_archive|group_send|group_post|connect|set_binding|disconnect|whatsapp_start|whatsapp_reconnect|whatsapp_disconnect|channel_targets|slack_manifest|preset_list|owner_senders|safety_options|safety_update> [--task <id>] --input <json>');
       const input = JSON.parse(String(botFlags.input ?? '{}'));
       out(JSON.stringify(await bridge(config, 'POST', '/api/agent-room/bridge/bots', { ...(botFlags.task ? { taskId: String(botFlags.task) } : {}), input: { ...input, command: action } }), null, 2));
       return 0;

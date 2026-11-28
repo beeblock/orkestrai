@@ -18,14 +18,15 @@ export function knowledgeParserEnvironment(env: NodeJS.ProcessEnv = process.env)
   return result;
 }
 
-export async function extractKnowledgeDocument(bytes: Uint8Array, extension: string, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<DocumentExtraction> {
+export async function extractKnowledgeDocument(bytes: Uint8Array, extension: string, options: { signal?: AbortSignal; timeoutMs?: number; docx?: boolean } = {}): Promise<DocumentExtraction> {
   if (['md', 'markdown', 'txt', 'json', 'yaml', 'yml', 'xml', 'log'].includes(extension)) {
     const content = new TextDecoder().decode(bytes);
     if (content.includes('\0')) return { passages: [], status: 'unsupported', truncated: false };
     const passages = textPassages(content);
     return { passages, status: passages.length ? 'ready' : 'empty', truncated: knowledgeTextTruncated(content) };
   }
-  if (!['pdf', 'xlsx', 'csv'].includes(extension)) return { passages: [], status: 'unsupported', truncated: false };
+  // DOCX is opt-in (bot knowledge bases); other callers keep their existing formats.
+  if (!['pdf', 'xlsx', 'csv', ...(options.docx ? ['docx'] : [])].includes(extension)) return { passages: [], status: 'unsupported', truncated: false };
   // A process boundary also kills Tesseract's WASM worker on timeout or parent exit.
   // Keep native raster buffers and parser failures outside the application server.
   const run = pending.catch(() => undefined).then(async () => {

@@ -81,6 +81,32 @@ describe('personal bot CLI/MCP parity', () => {
     expect(bridge).toHaveBeenCalledWith('POST', '/api/agent-room/bridge/bots', expect.objectContaining({ input: expect.objectContaining({ command: 'channel_targets' }) }));
   });
 
+  it('manages and searches a bot knowledge base through CLI and MCP with the same bridge commands', async () => {
+    const bot = '0190a0a0-0000-7000-8000-0000000000b0', self = { ...options(), env: { ...options().env, ORKESTRAI_NODE_ID: bot } };
+    expect(await run(['bot', 'knowledge', 'list'], self)).toBe(0);
+    expect(requests.at(-1).body).toEqual({ input: { command: 'knowledge_list', nodeId: bot } });
+    expect(await run(['bot', 'knowledge', 'search', 'warranty', 'water', 'damage', '--bot', 'other-bot', '--limit', '3'], self)).toBe(0);
+    expect(requests.at(-1).body).toEqual({ input: { command: 'knowledge_search', nodeId: 'other-bot', query: 'warranty water damage', limit: 3 } });
+    expect(await run(['bot', 'knowledge', 'add', 'docs/faq.pdf', '--task', 'task-id'], self)).toBe(0);
+    expect(requests.at(-1).body).toEqual({ taskId: 'task-id', input: { command: 'knowledge_add', nodeId: bot, path: 'docs/faq.pdf' } });
+    expect(await run(['bot', 'knowledge', 'remove', 'file-id', '--task', 'task-id'], self)).toBe(0);
+    expect(requests.at(-1).body).toEqual({ taskId: 'task-id', input: { command: 'knowledge_remove', nodeId: bot, fileId: 'file-id' } });
+    expect(await run(['bot', 'knowledge', 'reprocess', '--task', 'task-id', '--input', JSON.stringify({ nodeId: 'explicit', fileId: 'file-id' })], self)).toBe(0);
+    expect(requests.at(-1).body).toEqual({ taskId: 'task-id', input: { command: 'knowledge_reprocess', nodeId: 'explicit', fileId: 'file-id' } });
+    const sent = requests.length;
+    await expect(run(['bot', 'knowledge', 'add', 'docs/faq.pdf'], self)).rejects.toThrow('--task');
+    await expect(run(['bot', 'knowledge', 'delete-everything'], self)).rejects.toThrow('knowledge <list|add|remove|reprocess|search>');
+    expect(requests).toHaveLength(sent);
+
+    const tool = MCP_TOOLS.find(item => item.name === 'bot_knowledge_search')!;
+    expect(tool.inputSchema).toMatchObject({ required: ['query'], properties: { query: { maxLength: 300 }, limit: { maximum: 8 } } });
+    const bridge = vi.fn().mockResolvedValue({ results: [] });
+    await executeMcpTool({ bridge, findFreePort: async () => 0, selfAgent: bot }, 'bot_knowledge_search', { query: 'battery life' });
+    expect(bridge).toHaveBeenLastCalledWith('POST', '/api/agent-room/bridge/bots', { input: { command: 'knowledge_search', nodeId: bot, query: 'battery life' } });
+    await executeMcpTool({ bridge, findFreePort: async () => 0, selfAgent: 'leader' }, 'bot_knowledge_search', { nodeId: bot, query: 'returns', limit: 2 });
+    expect(bridge).toHaveBeenLastCalledWith('POST', '/api/agent-room/bridge/bots', { input: { command: 'knowledge_search', nodeId: bot, query: 'returns', limit: 2 } });
+  });
+
   it('reconnects an existing WhatsApp account through the authenticated CLI and MCP without replacing its routes', async () => {
     const input = { connectionId: 'connection-id' };
     expect(await run(['bot', 'whatsapp_reconnect', '--task', 'task-id', '--input', JSON.stringify(input)], options())).toBe(0);

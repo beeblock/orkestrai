@@ -6,6 +6,7 @@
   import * as Tabs from '$lib/components/ui/tabs';
   import BotEditor from '$lib/components/agent-room/bots/BotEditor.svelte';
   import BotSafetyEditor from '$lib/components/agent-room/bots/BotSafetyEditor.svelte';
+  import BotKnowledge from '$lib/components/agent-room/bots/BotKnowledge.svelte';
   import BotGroupEditor from '$lib/components/agent-room/bots/BotGroupEditor.svelte';
   import BotRoutines from '$lib/components/agent-room/bots/BotRoutines.svelte';
   import BotMemory from '$lib/components/agent-room/bots/BotMemory.svelte';
@@ -287,6 +288,7 @@
                 <div class="panel-inner settings-col">
                   <BotEditor layout="section" part="profile" bot={selected} {workspaceId} {providers} onSaved={bot => void profileSaved(bot)} />
                   <BotSafetyEditor layout="section" bot={selected!} {workspaceId} onSaved={() => void refresh()} />
+                  <BotKnowledge bot={selected!} {workspaceId} />
                   <section class="card" aria-labelledby="bot-runtime-heading">
                     <header class="card-head"><h3 id="bot-runtime-heading">{m['bots.runtime_controls']()}</h3><p>{m['bots.settings_runtime_hint']()}</p></header>
                     {@render runtime(false)}
