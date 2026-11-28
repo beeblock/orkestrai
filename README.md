@@ -72,6 +72,20 @@ Explicit private `instructions` never replace the preset's public role; use an
 explicit `publicRole` to customize that public text. See **How to use → Create a
 bot from a preset** and its guided tour.
 
+**Share a ready-made bot:** Settings → **Export bot** downloads a
+`.orkestrai-bot.json` file with the name, private instructions (share it only
+with people you trust), public role, reference information, web search, message
+and reply limits, preset, suggested provider/model and workflows whose stages
+name Canvas agents by title. It never contains connected accounts, chats, phone
+numbers, trusted people, approved actions, the provider account, sessions,
+history, files or keys. **New → Import file** (or dropping the file on the
+dialog) previews it before anything is created: rename the bot, pick an
+installed provider and account, and confirm each stage's Canvas agent (same
+title by default, an explicit choice otherwise). Agents use
+`orkestrai bot export` / `orkestrai bot import --task <id> --file <bot.json>`
+or the `bot_export` / `bot_import` MCP tools. See **How to use → Share a
+ready-made bot**.
+
 Choose the installed Claude/Codex account, model, effort and terminal or native
 transport. Native mode uses Codex App Server or the official Claude Agent SDK,
 without terminal paste/Enter delivery or a second bundled Claude executable.

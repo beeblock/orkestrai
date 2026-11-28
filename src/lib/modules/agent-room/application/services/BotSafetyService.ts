@@ -66,6 +66,11 @@ export class BotSafetyService {
 
   policyIdentity(payload: TerminalNodePayload) { return digest([this.settings(payload.botSafety), payload.botSafetyRevision ?? 0, ...(payload.botWorkflow || payload.botWorkflows?.length ? [{ workflows: payload.botWorkflows ?? [payload.botWorkflow] }] : [])]); }
 
+  /** Same credential patterns as public copy and outbound replies; used to keep secrets out of bot files. */
+  containsCredential(values: readonly string[]): boolean {
+    return values.some(value => credentials.test(value));
+  }
+
   validatePublicCopy(policy: BotSafetySettings): void {
     if (credentials.test(policy.publicInstructions) || credentials.test(policy.publicKnowledge)) throw new Error('BOT_PUBLIC_COPY_CONTAINS_SECRET');
   }

@@ -682,6 +682,8 @@ export type TerminalNodePayload = {
   /** Personal bots are presented in their own mode, independently of Chat. */
   personalBot?: boolean;
   botInstructions?: string;
+  /** Built-in preset the bot started from, kept only so a bot file can name it. */
+  botPresetId?: import('./bot-preset-types.js').BotPresetId;
   /** Last explicitly edited voice source; private rules never become public. */
   botVoiceSource?: 'private' | 'public';
   /** Consume explicit editor selections before consulting older terminal metadata. */

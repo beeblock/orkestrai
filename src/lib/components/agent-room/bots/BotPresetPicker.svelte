@@ -7,8 +7,10 @@
   import type { BotPresetId } from '$lib/modules/agent-room/domain/bot-preset-types.js';
   import { getLocale } from '$lib/paraglide/runtime.js';
   import * as m from '$lib/paraglide/messages.js';
+  import BotImportFileButton from './BotImportFileButton.svelte';
 
-  let { value, onValueChange }: { value: BotPresetId | 'custom'; onValueChange: (id: BotPresetId | 'custom') => void } = $props();
+  let { value, onValueChange, onImportFile, importError = '' }: { value: BotPresetId | 'custom'; onValueChange: (id: BotPresetId | 'custom') => void;
+    onImportFile?: (file: File) => void; importError?: string } = $props();
   let query = $state('');
   const presets = $derived(listBotPresets(getLocale()));
   const searchText = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase(getLocale());
@@ -39,4 +41,5 @@
   </div>
   <Button type="button" variant={value === 'custom' ? 'secondary' : 'outline'} class="h-auto justify-start gap-2 whitespace-normal py-2"
     aria-pressed={value === 'custom'} onclick={() => onValueChange('custom')}><PenLine size={15} />{m['bots.preset_custom']()}</Button>
+  {#if onImportFile}<BotImportFileButton onFile={onImportFile} error={importError} />{/if}
 </div>

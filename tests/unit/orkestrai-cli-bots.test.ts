@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createServer, type Server } from 'node:http';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run } from '../../packages/orkestrai-cli/src/cli.js';
 import { executeMcpTool, MCP_TOOLS } from '../../packages/orkestrai-cli/src/mcp.js';
+
+const SHEET = { format: 'orkestrai-bot', schemaVersion: 1, title: 'Helper', instructions: 'Owner rules', workflows: [{ trigger: '/go', acknowledgment: 'Ok', steps: [{ agent: 'Worker', instructions: 'Do it.' }] }] };
 
 describe('personal bot CLI/MCP parity', () => {
   let server: Server, cwd: string;
@@ -12,7 +14,8 @@ describe('personal bot CLI/MCP parity', () => {
   beforeAll(async () => {
     server = createServer((req, res) => { let raw = ''; req.on('data', chunk => { raw += chunk; }); req.on('end', () => {
       requests.push({ method: req.method, path: req.url, body: raw ? JSON.parse(raw) : null, identity: req.headers['x-orkestrai-agent-token'] });
-      res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: { ok: true } }));
+      const exported = requests.at(-1).body?.input?.command === 'export';
+      res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: exported ? { fileName: 'helper.orkestrai-bot.json', document: SHEET } : { ok: true } }));
     }); });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     cwd = mkdtempSync(join(tmpdir(), 'orkestrai-bot-cli-')); mkdirSync(join(cwd, '.orkestrai'));
@@ -108,4 +111,24 @@ describe('personal bot CLI/MCP parity', () => {
     expect(bridge).toHaveBeenLastCalledWith('POST', '/api/agent-room/bridge/ask', expect.objectContaining({ sourceMessageId: 'source-id', from: 'executor' }));
   });
 
+  it('exports a bot file without a task and imports one from --file with the task gate, through CLI and MCP', async () => {
+    const lines: string[] = [];
+    expect(await run(['bot', 'export', '--input', JSON.stringify({ nodeId: 'bot-id' }), '--out', 'helper.orkestrai-bot.json'], { ...options(), out: (line: string) => lines.push(line) })).toBe(0);
+    expect(requests.at(-1).body).toEqual({ input: { command: 'export', nodeId: 'bot-id' } });
+    expect(JSON.parse(readFileSync(join(cwd, 'helper.orkestrai-bot.json'), 'utf8'))).toEqual(SHEET);
+    expect(lines.at(-1)).toContain('private instructions');
+    // Never overwrite an existing file silently.
+    await expect(run(['bot', 'export', '--input', JSON.stringify({ nodeId: 'bot-id' }), '--out', 'helper.orkestrai-bot.json'], options())).rejects.toThrow();
+    const settings = { provider: 'codex', agents: [{ title: 'Worker', nodeId: 'agent-id' }] };
+    await expect(run(['bot', 'import', '--file', 'helper.orkestrai-bot.json', '--input', JSON.stringify({ settings })], options())).rejects.toThrow('Use: orkestrai bot');
+    expect(await run(['bot', 'import', '--task', 'task-id', '--file', 'helper.orkestrai-bot.json', '--input', JSON.stringify({ settings })], options())).toBe(0);
+    const body = requests.at(-1).body;
+    expect(body).toEqual({ taskId: 'task-id', input: { command: 'import', settings, document: SHEET } });
+    const bridge = vi.fn().mockResolvedValue({});
+    await executeMcpTool({ bridge, findFreePort: async () => 0, selfAgent: 'leader' }, 'bot_export', { nodeId: 'bot-id' });
+    expect(bridge).toHaveBeenLastCalledWith('POST', '/api/agent-room/bridge/bots', { input: { command: 'export', nodeId: 'bot-id' } });
+    await executeMcpTool({ bridge, findFreePort: async () => 0, selfAgent: 'leader' }, 'bot_import', { taskId: 'task-id', document: SHEET, settings });
+    expect(bridge).toHaveBeenLastCalledWith('POST', '/api/agent-room/bridge/bots', body);
+    expect(MCP_TOOLS.find(tool => tool.name === 'bot_import')!.inputSchema.required).toEqual(['taskId', 'document', 'settings']);
+  });
 });
