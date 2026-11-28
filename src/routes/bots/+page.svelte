@@ -11,6 +11,7 @@
   import BotMemory from '$lib/components/agent-room/bots/BotMemory.svelte';
   import BotChecklist from '$lib/components/agent-room/bots/BotChecklist.svelte';
   import BotSettingsNav from '$lib/components/agent-room/bots/BotSettingsNav.svelte';
+  import BotExportCard from '$lib/components/agent-room/bots/BotExportCard.svelte';
   import { botApi, type BotProviderOption } from '$lib/components/agent-room/bots/bot-api.js';
   import AgentChatFace from '$lib/components/agent-room/chat/AgentChatFace.svelte';
   import AgentAlwaysOnPanel from '$lib/components/agent-room/chat/AgentAlwaysOnPanel.svelte';
@@ -298,6 +299,7 @@
                     <header class="card-head"><h3 id="bot-runtime-heading">{m['bots.runtime_controls']()}</h3><p>{m['bots.settings_runtime_hint']()}</p></header>
                     {@render runtime(false)}
                   </section>
+                  <BotExportCard {workspaceId} bot={selected!} />
                   <section class="card danger" aria-labelledby="bot-remove-heading">
                     <div class="min-w-0 flex-1"><h3 id="bot-remove-heading">{m['bots.remove']()}</h3><p>{m['bots.settings_remove_hint']()}</p></div>
                     <Button variant="outline" size="sm" class="text-[var(--app-danger)]" onclick={() => (confirmRemove = true)}><Trash2 size={14} />{m['bots.remove']()}</Button>

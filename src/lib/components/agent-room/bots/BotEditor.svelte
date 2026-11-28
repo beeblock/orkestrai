@@ -22,6 +22,8 @@
   import BotWorkflowEditor from './BotWorkflowEditor.svelte';
   import BotSafetyEditor from './BotSafetyEditor.svelte';
   import AgentRuntimeDialog from '../canvas/AgentRuntimeDialog.svelte';
+  import BotImportPreview from './BotImportPreview.svelte';
+  import { botTransferDropTarget, botTransferReadMessage, readBotTransferFile, type BotTransferFile } from './bot-transfer-client.js';
 
   /**
    * `dialog` keeps the original modal (creation and legacy entry points).
@@ -186,6 +188,14 @@
     return () => controller.abort();
   });
   const canSave = $derived(!saving && !metadataLoading && Boolean($data.provider) && (layout === 'dialog' || dirty));
+  // --- Import a bot file (creation dialog only): the preview replaces the form until Back. ---
+  let imported = $state<BotTransferFile | null>(null), importError = $state('');
+  async function importFile(file: File) {
+    const result = await readBotTransferFile(file);
+    if (result.ok) { imported = result.file; importError = ''; } else importError = botTransferReadMessage(result.reason);
+  }
+  const importDrop = botTransferDropTarget(file => void importFile(file));
+  // --- end import ---
 </script>
 
 {#snippet accountFields()}
@@ -270,14 +280,15 @@
   </form>
 {:else}
 <Dialog.Root open onOpenChange={value => !value && onClose()}>
-  <Dialog.Content class={`flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 ${bot ? 'sm:max-w-[620px]' : 'sm:max-w-[900px]'}`}>
+  <Dialog.Content class={`flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 ${bot ? 'sm:max-w-[620px]' : 'sm:max-w-[900px]'}`} {...(!bot ? importDrop : {})}>
+    {#if !bot && imported}{#key imported}<BotImportPreview {workspaceId} {providers} file={imported} onBack={() => (imported = null)} onCreated={onSaved} onCancel={onClose} />{/key}{:else}
     <Dialog.Header class="shrink-0 p-5 pr-10">
       <Dialog.Title>{bot ? m['bots.edit']() : m['bots.create']()}</Dialog.Title>
       <Dialog.Description>{bot ? m['bots.instructions_hint']() : m['bots.preset_hint']()}</Dialog.Description>
     </Dialog.Header>
     <form bind:this={formElement} use:enhance inert={saving} aria-busy={saving} class="flex min-h-0 flex-col overflow-hidden" data-testid="bot-editor">
       <div class={`grid min-h-0 flex-1 overflow-y-auto ${!bot ? 'md:grid-cols-[250px_minmax(0,1fr)] md:overflow-hidden' : ''}`}>
-      {#if !bot}<BotPresetPicker value={selectedPreset} onValueChange={selectPreset} />{/if}
+      {#if !bot}<BotPresetPicker value={selectedPreset} onValueChange={selectPreset} onImportFile={file => void importFile(file)} {importError} />{/if}
       <div class="min-h-0 space-y-4 p-5 pt-1 md:overflow-y-auto">
       {#if !bot}<div class="space-y-1 text-xs text-[var(--app-text-muted)]" aria-live="polite">
         <p class="font-medium">{selectedPreset === 'custom' ? m['bots.preset_custom']() : m['bots.preset_selected']({ name: getBotPreset(selectedPreset, getLocale()).name })}</p>
@@ -316,6 +327,7 @@
         <Button type="submit" disabled={!canSave}>{#if saving}<LoaderCircle class="animate-spin" size={15} />{/if}{m['bots.save']()}</Button>
       </Dialog.Footer>
     </form>
+    {/if}
   </Dialog.Content>
 </Dialog.Root>
 {/if}

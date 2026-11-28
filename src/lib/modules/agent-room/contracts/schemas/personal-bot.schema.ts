@@ -5,6 +5,7 @@ import { workspaceAttachmentSchema, MAX_WORKSPACE_ATTACHMENTS } from './workspac
 import { createChannelBindingSchema, updateChannelBindingSchema } from './channel.schema.js';
 import { botSafetySchema, type BotSafetySettings } from './bot-safety.schema.js';
 import { botPresetIds, botPresetLocales } from '../../domain/bot-preset-types.js';
+import { botImportSettingsSchema, botTransferDocumentSchema } from './bot-transfer.schema.js';
 
 export const personalBotSettingsSchema = z.object({
   title: z.string().trim().min(1).max(48),
@@ -52,6 +53,8 @@ export const personalBotCommandSchema = z.discriminatedUnion('command', [
   z.object({ command: z.literal('history_clear'), channel: z.string().regex(/^(?:dm|botgroup):[a-f0-9-]{36}$/i), throughMessageId: z.string().uuid() }).strict(),
   z.object({ command: z.literal('create'), settings: personalBotCreationSettingsSchema }).strict(),
   z.object({ command: z.literal('preset_list'), locale: z.enum(botPresetLocales).default('en') }).strict(),
+  z.object({ command: z.literal('export'), nodeId: z.string().uuid() }).strict(),
+  z.object({ command: z.literal('import'), document: botTransferDocumentSchema, settings: botImportSettingsSchema }).strict(),
   z.object({ command: z.literal('update'), nodeId: z.string().uuid(), settings: personalBotSettingsSchema.omit({ publicRole: true }).partial() }).strict(),
   z.object({ command: z.literal('remove'), nodeId: z.string().uuid() }).strict(),
   z.object({ command: z.literal('repair_artifact_delivery'), nodeId: z.string().uuid(), messageId: z.string().uuid() }).strict(),

@@ -8,7 +8,7 @@ import { leadershipCliInput } from './leadership-reference.js';
  * ORKESTRAI_TOKEN e ORKESTRAI_API_URL tem precedencia.
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer as createNetServer } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -31,6 +31,8 @@ const DESIGN_TYPOGRAPHY_FIELDS = new Set([
 ]);
 const BRIDGE_AGENT_TOKEN = Symbol('bridgeAgentToken');
 const INBOX_SINK = Symbol('inboxSink');
+/** Mirrors BOT_TRANSFER_MAX_BYTES in the app's bot-transfer schema. */
+const BOT_FILE_MAX_BYTES = 4 * 1024 * 1024;
 
 /** Readable digest of inbox items handed over by the bridge. */
 export function formatInbox(items, remaining = 0) {
@@ -98,6 +100,8 @@ Uso:
   orkestrai memory add <titulo> --content <texto> --source-label <fonte> [--kind fact|decision|preference|constraint|reference|lesson] [--source-type user|note|task|message|file|url|git|review|council|agent] [--source-id <id>] [--source-uri <path-ou-url>] [--source-excerpt <trecho>] [--tags <csv>] [--confidence <0-100>] [--pin]
   orkestrai memory revise <id> --title <titulo> --content <texto> --kind <tipo> --sources <json> --base-revision <n> --base-updated-at <iso>
   orkestrai memory archive <id>
+  orkestrai bot export --input '{"nodeId":"<bot-id>"}' [--out <name>.orkestrai-bot.json]
+  orkestrai bot import --task <id> --file <name>.orkestrai-bot.json --input '{"settings":{"provider":"codex"}}'
   orkestrai huddle list [--json]
   orkestrai huddle say <huddleId> <mensagem> [--json]
   orkestrai ask <agente> <mensagem> [--from <agente>] [--task <id>] [--timeout <ms>] [--raw] [--json]
@@ -1256,9 +1260,22 @@ async function runCommand(argv, options, sink) {
         out(JSON.stringify(await bridge(config, 'GET', '/api/agent-room/bridge/bots'), null, 2));
         return 0;
       }
-      if ((!botFlags.task && !['group_post', 'group_send', 'preset_list', 'owner_senders', 'notify', 'notification_status', 'workflow_list', 'workflow_start'].includes(action)) || (!botFlags.input && action !== 'preset_list')) throw new Error('Use: orkestrai bot <notify|notification_status|history_delete|history_clear|workflow_list|workflow_start|workflow_cancel|repair_artifact_delivery|create|update|remove|group_create|group_update|group_archive|group_send|group_post|connect|set_binding|disconnect|whatsapp_start|whatsapp_reconnect|whatsapp_disconnect|channel_targets|slack_manifest|preset_list|owner_senders|safety_options|safety_update> [--task <id>] --input <json>');
+      if ((!botFlags.task && !['group_post', 'group_send', 'preset_list', 'owner_senders', 'notify', 'notification_status', 'workflow_list', 'workflow_start', 'export'].includes(action)) || (!botFlags.input && action !== 'preset_list')) throw new Error('Use: orkestrai bot <notify|notification_status|history_delete|history_clear|workflow_list|workflow_start|workflow_cancel|repair_artifact_delivery|create|export|import|update|remove|group_create|group_update|group_archive|group_send|group_post|connect|set_binding|disconnect|whatsapp_start|whatsapp_reconnect|whatsapp_disconnect|channel_targets|slack_manifest|preset_list|owner_senders|safety_options|safety_update> [--task <id>] --input <json> (import also takes --file <bot.orkestrai-bot.json>; export takes --out <file>)');
       const input = JSON.parse(String(botFlags.input ?? '{}'));
-      out(JSON.stringify(await bridge(config, 'POST', '/api/agent-room/bridge/bots', { ...(botFlags.task ? { taskId: String(botFlags.task) } : {}), input: { ...input, command: action } }), null, 2));
+      if (action === 'import' && botFlags.file) {
+        // The server validates the document strictly; the CLI only bounds and parses the local file.
+        const path = resolve(cwd, String(botFlags.file));
+        if (statSync(path).size > BOT_FILE_MAX_BYTES) throw new Error('The bot file is too large.');
+        input.document = JSON.parse(readFileSync(path, 'utf8'));
+      }
+      const data = await bridge(config, 'POST', '/api/agent-room/bridge/bots', { ...(botFlags.task ? { taskId: String(botFlags.task) } : {}), input: { ...input, command: action } });
+      if (action === 'export' && botFlags.out && data?.document) {
+        const path = resolve(cwd, String(botFlags.out));
+        writeFileSync(path, `${JSON.stringify(data.document, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
+        out(`Bot file written to ${path}. It includes the bot's private instructions; channels, accounts, phone numbers, approved actions, history and secrets are never exported.`);
+        return 0;
+      }
+      out(JSON.stringify(data, null, 2));
       return 0;
     }
     case 'canvas': {
