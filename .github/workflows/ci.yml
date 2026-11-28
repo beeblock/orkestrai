@@ -196,7 +196,9 @@ jobs:
         run: npm test -- --maxWorkers=2 --testTimeout=20000 --exclude tests/unit/knowledge-runtime.test.ts
 
       - name: Build production application
-        run: npm run build
+        run: |
+          ulimit -c 0
+          npm run build
 
       - name: Verify production upgrade from the reported legacy schema
         timeout-minutes: 5

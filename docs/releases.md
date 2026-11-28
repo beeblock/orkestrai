@@ -730,3 +730,15 @@ passed 3,318 tests, production compilation, Windows transport and Codex smoke
 checks, and all four browser shards (339 passed, one passed on retry, two
 skipped). Four additional cold-start checks passed. The exact main-push CI
 still gates the release tag.
+
+## Desktop asset compression and build memory in 0.56.0
+
+The first 0.56.0 CI attempt compiled client and SSR output, then exhausted the
+Node heap while the adapter prepared the deployable server. Keep the pinned
+official adapter-node and its supported precompress=false option: loopback
+assets do not need duplicate HTTP gzip/Brotli files inside an installer that
+is compressed separately. The production command exposes GC only to the build
+process; the adapter collects completed compiler graphs before beginning its
+own bundling. Runtime processes do not receive that flag. CI also disables
+large build core dumps, which prolonged the failed job and consumed disk.
+The same source must still pass exact-commit CI, startup and browser gates.

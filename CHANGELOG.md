@@ -33,6 +33,8 @@ pt-BR, English, and Spanish translations.
 
 ### Fixed
 
+- Bound production build memory before the official Node adapter packages the server: collect completed compiler graphs and omit redundant HTTP gzip/Brotli copies of desktop loopback assets. Preserve startup, browser, signing and installer verification.
+
 - Re-review the existing dependency mitigations for 0.56.0 through December 1, 2026 UTC: keep experimental remote functions disabled and exact framework/Picomatch source checks, without extending older release windows or accepting any new moderate-or-higher advisory. These are application mitigations, not upstream fixes.
 
 - Correct bot service-desk reply attribution in busy chats and count human takeover replies as outgoing. Preserve live group drafts and explicit Settings navigation, scan all portable fields for credentials, bound UTF-8 exports, report only verifiable complete token totals, and retain prepared workflow results across human takeover.
