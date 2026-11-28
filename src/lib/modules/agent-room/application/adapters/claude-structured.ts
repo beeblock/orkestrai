@@ -1,4 +1,4 @@
-import { StructuredAgentProcess, type StructuredAgentDriver, type StructuredTurn } from '../../infrastructure/pty/StructuredAgentProcess.ts';
+import { StructuredAgentProcess, type StructuredAgentDriver, type StructuredTurn, type StructuredTurnUsage } from '../../infrastructure/pty/StructuredAgentProcess.ts';
 import { spawnStructuredAgent, stopStructuredAgent } from './structured-launch.js';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { StructuredAgentOptions } from './structured-types.js';
@@ -6,6 +6,23 @@ import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-a
 import { BotStructuredDriver } from './public-bot-structured.js';
 
 type QueryFunction = typeof import('@anthropic-ai/claude-agent-sdk').query;
+
+/**
+ * The SDK result's `usage` covers this query's main agent loop: Anthropic input
+ * excludes cache reads/writes, so they are added back to report total input.
+ * `modelUsage` is not used: it is cumulative across a resumed session.
+ */
+export function claudeTurnUsage(value: unknown): StructuredTurnUsage | null {
+  if (!value || typeof value !== 'object') return null;
+  const usage = value as Record<string, unknown>;
+  const whole = (key: string) => typeof usage[key] === 'number' && Number.isSafeInteger(usage[key]) && (usage[key] as number) >= 0 ? usage[key] as number : null;
+  const input = whole('input_tokens'), output = whole('output_tokens');
+  if (input === null || output === null) return null;
+  const read = whole('cache_read_input_tokens'), written = whole('cache_creation_input_tokens');
+  // A zeroed usage on an error/crash result is not a measurement.
+  if (input + output + (read ?? 0) + (written ?? 0) === 0) return null;
+  return { inputTokens: input + (read ?? 0) + (written ?? 0), outputTokens: output, cachedInputTokens: read };
+}
 
 export class ClaudeStructuredDriver implements StructuredAgentDriver {
   private active: { close(): void } | null = null;
@@ -111,6 +128,8 @@ export class ClaudeStructuredDriver implements StructuredAgentDriver {
         }
         if (message.type === 'result') {
           resultSeen = true;
+          const usage = claudeTurnUsage((message as { usage?: unknown }).usage);
+          if (usage) turn.usage?.(usage);
           if (message.subtype !== 'success' || message.is_error) throw new Error('CLAUDE_TURN_FAILED');
           if (typeof message.result === 'string') final = message.result.slice(0, 2_000_000);
         }

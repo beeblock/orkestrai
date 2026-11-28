@@ -10,6 +10,7 @@
   import BotRoutines from '$lib/components/agent-room/bots/BotRoutines.svelte';
   import BotMemory from '$lib/components/agent-room/bots/BotMemory.svelte';
   import BotServiceDesk from '$lib/components/agent-room/bots/BotServiceDesk.svelte';
+  import BotUsage from '$lib/components/agent-room/bots/BotUsage.svelte';
   import { botApi, type BotProviderOption } from '$lib/components/agent-room/bots/bot-api.js';
   import AgentChatFace from '$lib/components/agent-room/chat/AgentChatFace.svelte';
   import AgentAlwaysOnPanel from '$lib/components/agent-room/chat/AgentAlwaysOnPanel.svelte';
@@ -286,6 +287,7 @@
                 <div class="panel-inner activity-grid">
                   <section class="card" aria-labelledby="bot-recent-heading"><header class="card-head"><h3 id="bot-recent-heading">{m['always_on.recent']()}</h3></header>{@render activity(false)}</section>
                   <section class="card" aria-labelledby="bot-memory-heading"><header class="card-head"><h3 id="bot-memory-heading">{m['bots.activity_memory']()}</h3><p>{m['bots.activity_memory_hint']()}</p></header><BotMemory {workspaceId} nodeId={selected!.id} /></section>
+                  <BotUsage {workspaceId} nodeId={selected!.id} />
                 </div>
               {/if}
             </Tabs.Content>

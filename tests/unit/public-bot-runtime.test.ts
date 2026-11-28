@@ -50,7 +50,9 @@ describe('public turn runtime versus owner runtime', () => {
     const driver = new BotStructuredDriver('codex', options, create);
     const input = { ...turn(), conversationKey: 'owner', publicOrigin: undefined };
     expect(await driver.run(input)).toBe('owner answer');
-    expect(create).toHaveBeenCalledWith(options); expect(run).toHaveBeenCalledWith(input); expect(input.output).toHaveBeenCalledWith('owner stream');
+    // Identical turn, plus only the bot usage meter (acceptance is forwarded unchanged).
+    expect(create).toHaveBeenCalledWith(options); expect(run).toHaveBeenCalledWith({ ...input, accepted: expect.any(Function), usage: expect.any(Function) }); expect(input.output).toHaveBeenCalledWith('owner stream');
+    run.mock.calls[0][0].accepted('session', 'turn'); expect(input.accepted).toHaveBeenCalledWith('session', 'turn');
     expect(state.begin).not.toHaveBeenCalled(); await driver.close();
   });
   it.each(['claude', 'codex'] as const)('refreshes %s owner persona and knowledge while preserving the saved conversation', async provider => {

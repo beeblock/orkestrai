@@ -1,6 +1,12 @@
 import type { IPty } from 'node-pty';
 import type { PublicBotOrigin } from '../../domain/public-bot-origin.js';
 
+/**
+ * Token counts a provider reported for one turn. `inputTokens` includes cached
+ * and cache-written input; `cachedInputTokens` is null when not reported.
+ */
+export type StructuredTurnUsage = { inputTokens: number; outputTokens: number; cachedInputTokens: number | null };
+
 export type StructuredTurn = {
   prompt: string;
   conversationKey: string;
@@ -9,6 +15,8 @@ export type StructuredTurn = {
   signal: AbortSignal;
   accepted: (sessionId: string, turnId: string) => void;
   output: (text: string) => void;
+  /** Optional metering callback; drivers call it only with provider-reported counts. */
+  usage?: (usage: StructuredTurnUsage) => void;
 };
 
 export interface StructuredAgentDriver {

@@ -1256,13 +1256,14 @@ async function runCommand(argv, options, sink) {
         out(JSON.stringify(await bridge(config, 'GET', '/api/agent-room/bridge/bots'), null, 2));
         return 0;
       }
-      if (action === 'requests') {
+      if (action === 'requests' || action === 'usage') {
         // Read-only and task-free; agent identities receive redacted metadata without message text.
         const input = botFlags.input ? JSON.parse(String(botFlags.input)) : {};
         const nodeId = String(botFlags.bot ?? input.nodeId ?? '');
         const requestId = botFlags.request ?? input.requestId;
-        if (!nodeId) throw new Error('Use: orkestrai bot requests --bot <nodeId> [--filter all|in_progress|completed|failed] [--limit <1-50>] [--cursor <cursor>] [--request <requestId>]');
-        const command = requestId ? { command: 'service_request', nodeId, requestId: String(requestId) }
+        if (!nodeId) throw new Error('Use: orkestrai bot requests --bot <nodeId> [--filter all|in_progress|completed|failed] [--limit <1-50>] [--cursor <cursor>] [--request <requestId>] | orkestrai bot usage --bot <nodeId>');
+        const command = action === 'usage' ? { command: 'usage', nodeId }
+          : requestId ? { command: 'service_request', nodeId, requestId: String(requestId) }
           : { command: 'service_requests', nodeId,
             ...(botFlags.filter ?? input.filter ? { filter: String(botFlags.filter ?? input.filter) } : {}),
             ...(botFlags.limit ?? input.limit ? { limit: Number(botFlags.limit ?? input.limit) } : {}),

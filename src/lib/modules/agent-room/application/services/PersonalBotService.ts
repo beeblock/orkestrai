@@ -98,6 +98,11 @@ export class PersonalBotService {
           ? botServiceDeskService.list(workspaceId, input.nodeId, input, redacted)
           : botServiceDeskService.detail(workspaceId, input.nodeId, input.requestId, redacted);
       }
+      case 'usage': {
+        const bot = await this.requireBot(workspaceId, input.nodeId);
+        const { botUsageService } = await import('./BotUsageService.js');
+        return botUsageService.summary(workspaceId, input.nodeId, Date.now(), (bot.payload as TerminalNodePayload).agentTransport === 'structured');
+      }
       case 'workflow_start': {
         if (!dto.actorNodeId || dto.actorNodeId !== input.nodeId) throw new Error('BOT_ACTOR_MISMATCH');
         const { botWorkflowService } = await import('./BotWorkflowService.js');
