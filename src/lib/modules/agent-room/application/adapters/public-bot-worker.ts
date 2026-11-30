@@ -93,13 +93,18 @@ export async function preparePublicWorker(provider: 'claude' | 'codex', original
       if (!selected) throw new Error('BOT_PUBLIC_RUNTIME_UNVERIFIED');
       const file = join(directory, 'models.json');
       await writeFile(file, JSON.stringify({ models: [{ ...(await import('./delegated-inference.js')).inferenceOnlyModel(selected), base_instructions: instructions }] }), { mode: 0o600 });
-      await mkdir(join(directory, 'state')); await mkdir(join(directory, 'logs'));
+      // Codex 0.172 builds a fresh state database for ~30 s at app-server initialize, so a
+      // per-turn sqlite_home timed out every public turn. Public threads are ephemeral; one
+      // dedicated state directory, separate from the owner's CODEX_HOME state, stays warm.
+      const stateHome = original.runtime.kind === 'wsl' ? posix.join(home, '.orkestrai', 'public-codex-state') : join(home, '.orkestrai', 'public-codex-state');
+      await mkdir(original.runtime.kind === 'wsl' ? wslHostPath(original.runtime.distribution, stateHome) : stateHome, { recursive: true, mode: 0o700 });
+      await mkdir(join(directory, 'logs'));
       const catalogPath = await guest(file);
       options.publicWorker = { serverName, webSearch: capabilities.webSearch === true, codexCatalog: catalogPath, disabledServers, disabledFeatures };
       options.model = selected.slug;
       options.launchArgs = ['--strict-config', '-c', `web_search=${JSON.stringify(capabilities.webSearch ? 'live' : 'disabled')}`, '-c', 'project_doc_max_bytes=0',
         '-c', 'include_environment_context=false', '-c', 'developer_instructions=""', '-c', 'history.persistence="none"',
-        '-c', `sqlite_home=${JSON.stringify(await guest(join(directory, 'state')))}`, '-c', `log_dir=${JSON.stringify(await guest(join(directory, 'logs')))}`,
+        '-c', `sqlite_home=${JSON.stringify(stateHome)}`, '-c', `log_dir=${JSON.stringify(await guest(join(directory, 'logs')))}`,
         '-c', `model_catalog_json=${JSON.stringify(catalogPath)}`,
         ...disabledServers.flatMap(name => ['-c', `mcp_servers.${name}.enabled=false`]),
         '-c', `mcp_servers.${serverName}.command=${JSON.stringify(options.bridgeMcp.command)}`,

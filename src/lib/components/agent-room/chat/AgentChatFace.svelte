@@ -21,6 +21,7 @@
   import { botFailureKindSchema, botFailureText } from '$lib/modules/agent-room/domain/bot-failure.js';
   import BotWorkflowProgress from '../bots/BotWorkflowProgress.svelte';
   import BotQuotedMessage from '../bots/BotQuotedMessage.svelte';
+  import { publicReviewReason } from '../bots/review-reason.js';
 
   /**
    * The agent's direct conversation shown inside its Canvas node: the same
@@ -176,7 +177,7 @@
                 {#if personalBot && message.meta.publicBotBlocked}
                   <p class="mt-2 text-xs text-[var(--app-danger)]" role="alert">{m['bots.safety_notice_body']()}</p>
                 {:else if personalBot && message.meta.modelFailure}
-                  <p class="mt-2 text-xs text-[var(--app-danger)]" role="alert">{botFailureKindSchema.safeParse(message.meta.modelFailureKind).success ? botFailureText(botFailureKindSchema.parse(message.meta.modelFailureKind)) : typeof message.meta.modelFailureCode === 'string' && ['BOT_PUBLIC_OUTPUT_BLOCKED', 'BOT_PUBLIC_REPLY_UNAPPROVED', 'BOT_PUBLIC_GRANT_REVOKED', 'BOT_PUBLIC_ARTIFACT_DENIED', 'BOT_PUBLIC_NOT_CONFIGURED', 'BOT_PUBLIC_ACTION_LIMIT', 'BOT_PUBLIC_RATE_LIMIT'].includes(message.meta.modelFailureCode) ? m['bots.model_safety_failed']() : message.meta.modelFailure === 'start' ? m['bots.model_start_failed']() : m['bots.model_turn_failed']()}</p>
+                  <p class="mt-2 text-xs text-[var(--app-danger)]" role="alert">{botFailureKindSchema.safeParse(message.meta.modelFailureKind).success ? botFailureText(botFailureKindSchema.parse(message.meta.modelFailureKind)) : typeof message.meta.modelFailureCode === 'string' && ['BOT_PUBLIC_OUTPUT_BLOCKED', 'BOT_PUBLIC_REPLY_UNAPPROVED', 'BOT_PUBLIC_GRANT_REVOKED', 'BOT_PUBLIC_ARTIFACT_DENIED', 'BOT_PUBLIC_NOT_CONFIGURED', 'BOT_PUBLIC_ACTION_LIMIT', 'BOT_PUBLIC_RATE_LIMIT'].includes(message.meta.modelFailureCode) ? [m['bots.model_safety_failed'](), publicReviewReason(message.meta)].filter(Boolean).join(' ') : message.meta.modelFailure === 'start' ? m['bots.model_start_failed']() : m['bots.model_turn_failed']()}</p>
                 {/if}
               </div>
             {/if}

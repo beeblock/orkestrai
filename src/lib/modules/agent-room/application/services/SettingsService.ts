@@ -56,6 +56,12 @@ export class SettingsService {
     return value;
   }
 
+  /** Server-side text for chats and notices follows the owner's interface language. */
+  async locale(): Promise<'pt-BR' | 'en' | 'es'> {
+    const value = await this.get('uiLanguage');
+    return value === 'pt-BR' || value === 'es' ? value : 'en';
+  }
+
   async set(key: string, value: string): Promise<string> {
     const existing = await AgentSetting.find(key);
     if (existing) await existing.update({ value });

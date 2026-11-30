@@ -17,6 +17,7 @@ import { workspaceAttachmentSchema } from '../../contracts/schemas/workspaceAtta
 import { extractKnowledgeDocument } from '../../infrastructure/knowledge/DocumentExtractor.js';
 import { botCredentialPattern } from '../../domain/bot-credentials.js';
 import { BOT_KNOWLEDGE_SEARCH } from '../../domain/bot-knowledge.js';
+import type { PublicReviewViolation } from '../../domain/bot-public-review.js';
 
 const credentials = botCredentialPattern;
 function canonical(value: unknown, depth = 0): string {
@@ -387,6 +388,11 @@ export class BotSafetyService {
         bindingDigest: turn.bindingDigest,
       } });
     });
+  }
+
+  /** Records only the category of a blocked draft, never its text, so the owner can see why nothing was sent. */
+  async reviewBlocked(turn: PublicBotTurn, violation: PublicReviewViolation | null): Promise<void> {
+    await channelRepository.mergeMeta(turn.workspaceId, turn.messageId, { publicReview: { blocked: true, violation } });
   }
 
   async approved(workspaceId: string, nodeId: string, sourceId: string, body: string, turnId: string) {

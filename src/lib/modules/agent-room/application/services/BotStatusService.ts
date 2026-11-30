@@ -6,11 +6,14 @@ import { channelBindingRepository } from '../../infrastructure/repositories/Chan
 import { botDeliveryRepository } from '../../infrastructure/repositories/BotDeliveryRepository.js';
 import { workspaceRepository } from '../../infrastructure/repositories/WorkspaceRepository.js';
 import { botSafetyService } from './BotSafetyService.js';
+import { settingsService } from './SettingsService.js';
 import type { TerminalNodePayload } from '../../domain/types.js';
 /** Fixed operational notices; not a tool for publishing arbitrary model output. */
 export class BotStatusService {
   async failed(workspaceId: string, sourceId: string, diagnostic?: string) {
     const kind = botFailureKind(diagnostic);
+    // Read before the transaction: customers see the notice in the owner's language.
+    const locale = await settingsService.locale();
     const saved = await Connection.transaction(async () => {
       const source = await channelRepository.find(workspaceId, sourceId);
       if (!source || source.hiddenAt || source.authorKind !== 'external' || !source.channel.startsWith('dm:') || typeof source.meta.bindingId !== 'string') return null;
@@ -20,7 +23,7 @@ export class BotStatusService {
       if (!workspace || workspace.suspendedAt || !binding?.enabled || binding.nodeId !== nodeId || botSafetyService.bindingScope(binding) !== source.meta.bindingScope
         || node?.workspaceId !== workspaceId || !(node.payload as TerminalNodePayload).personalBot || binding.humanTakeoverAt) return null;
       const message = await channelRepository.save({ workspaceId, channel: source.channel, authorKind: 'agent', authorNodeId: nodeId, replyToId: sourceId,
-        body: botFailureText(kind), meta: { bindingId: binding.id, ...(source.meta.simulation === true ? { simulation: true } : {}), operationalFailure: { kind, sourceId, bindingScope: source.meta.bindingScope } } }, uuidv7());
+        body: botFailureText(kind, locale), meta: { bindingId: binding.id, ...(source.meta.simulation === true ? { simulation: true } : {}), operationalFailure: { kind, sourceId, bindingScope: source.meta.bindingScope } } }, uuidv7());
       await channelRepository.mergeMeta(workspaceId, sourceId, { failureNoticeId: message.id, modelFailureKind: kind });
       await botDeliveryRepository.create(workspaceId, nodeId, binding.id, message.id);
       return message;

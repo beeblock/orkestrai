@@ -13,6 +13,7 @@
   import type { ChannelMessage } from '$lib/modules/agent-room/domain/channels.js';
   import { getLocale } from '$lib/paraglide/runtime.js';
   import * as m from '$lib/paraglide/messages.js';
+  import { publicReviewReason } from './review-reason.js';
 
   type Stage = { index: number; nodeId: string; title: string; instructions: string; taskId: string | null };
   type Run = { name: string; command: string | null; state: string; simulation: 'dry_run' | 'full' | null; simulatedStop: boolean; acknowledged: boolean; stages: Stage[] };
@@ -117,7 +118,8 @@
       {#if message.meta.businessHoursClosed}<Badge variant="outline"><Clock aria-hidden="true" />{message.meta.businessHoursHeld ? m['bots.simulator_held_badge']() : m['bots.simulator_closed_badge']()}</Badge>{/if}
     </div>
     {#if message.meta.publicBotBlocked}<p class="note danger" role="alert">{m['bots.simulator_no_public_role']()}</p>
-    {:else if message.meta.modelFailure && !reviewBlocked(message)}<p class="note danger" role="alert">{m['bots.simulator_failed']()}</p>{/if}
+    {:else if message.meta.modelFailure && !reviewBlocked(message)}<p class="note danger" role="alert">{m['bots.simulator_failed']()}</p>
+    {:else if reviewBlocked(message) && publicReviewReason(message.meta)}<p class="note danger" role="status">{publicReviewReason(message.meta)}</p>{/if}
     {#if run?.simulation === 'dry_run'}
       <div class="run" data-testid="bot-simulator-run">
         {#if run.simulatedStop}

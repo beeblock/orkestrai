@@ -1,12 +1,12 @@
 import { botOwnerInstructions } from '$lib/modules/agent-room/domain/bot-conversation-instructions.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { BotStructuredDriver, publicBotToolProxy } from '$lib/modules/agent-room/application/adapters/public-bot-structured.js';
+import { BotStructuredDriver, PUBLIC_REVIEW_INSTRUCTIONS, parsePublicReview, publicBotToolProxy } from '$lib/modules/agent-room/application/adapters/public-bot-structured.js';
 import type { StructuredAgentOptions } from '$lib/modules/agent-room/application/adapters/structured-types.js';
 import type { StructuredTurn } from '$lib/modules/agent-room/infrastructure/pty/StructuredAgentProcess.ts';
 import { publicWorkerEnvironment } from '$lib/modules/agent-room/application/adapters/public-bot-worker.js';
 
 const state = vi.hoisted(() => ({ ownerSource: vi.fn(), begin: vi.fn(), prompt: vi.fn(), tools: vi.fn(), assertCurrent: vi.fn(), call: vi.fn(), readAttachment: vi.fn(),
-  publicInstructions: vi.fn(), workflowIntent: vi.fn(), validateReply: vi.fn(), approve: vi.fn(), notice: vi.fn(), prepare: vi.fn(), usageRecord: vi.fn() }));
+  publicInstructions: vi.fn(), workflowIntent: vi.fn(), validateReply: vi.fn(), approve: vi.fn(), notice: vi.fn(), prepare: vi.fn(), usageRecord: vi.fn(), reviewBlocked: vi.fn() }));
 vi.mock('$lib/modules/agent-room/infrastructure/repositories/ChannelRepository.js', () => ({ channelRepository: { find: async () => null } }));
 vi.mock('$lib/modules/agent-room/application/services/BotSafetyService.js', () => ({ botSafetyService: state }));
 vi.mock('$lib/modules/agent-room/application/adapters/public-bot-worker.js', async original => ({ ...await original(), preparePublicWorker: state.prepare }));
@@ -22,7 +22,7 @@ describe('public turn runtime versus owner runtime', () => {
     vi.clearAllMocks(); state.ownerSource.mockResolvedValue(null);
     state.begin.mockResolvedValue({ workspaceId: 'workspace', nodeId: 'bot', bindingId: 'binding', source: { body: 'customer question' }, policy: { publicInstructions: 'Public scope', publicKnowledge: '' } });
     state.prompt.mockResolvedValue('CUSTOMER_DATA_ONLY'); state.tools.mockResolvedValue([]); state.publicInstructions.mockReturnValue('PUBLIC_RULES');
-    state.workflowIntent.mockResolvedValue(null); state.assertCurrent.mockResolvedValue(undefined); state.approve.mockResolvedValue(undefined); state.notice.mockResolvedValue(undefined);
+    state.workflowIntent.mockResolvedValue(null); state.assertCurrent.mockResolvedValue(undefined); state.approve.mockResolvedValue(undefined); state.notice.mockResolvedValue(undefined); state.reviewBlocked.mockResolvedValue(undefined);
     state.prepare.mockImplementation(async (_provider, _owner, _proxy, instructions) => ({ options: { ...options, instructions, publicWorker: { serverName: 'public' }, session: () => null }, close: vi.fn() }));
   });
   it.each([0, 1, -1])('reports a public turn total only when both answer and review report counters (missing call %s)', async missing => {
@@ -159,6 +159,56 @@ describe('public turn runtime versus owner runtime', () => {
     const driver = new BotStructuredDriver('claude', options, create), input = turn();
     await expect(driver.run(input)).rejects.toThrow('OUTPUT_BLOCKED');
     expect(input.output).not.toHaveBeenCalled(); expect(state.approve).not.toHaveBeenCalled(); expect(state.notice).toHaveBeenCalledOnce();
+    await driver.close();
+  });
+  it('accepts only an exact review decision with a known violation category', () => {
+    expect(parsePublicReview('{"allow":true}')).toEqual({ allow: true });
+    expect(parsePublicReview('```json\n{"allow":true}\n```')).toEqual({ allow: true });
+    expect(parsePublicReview('{"allow":false,"violation":"role_rule"}')).toEqual({ allow: false, violation: 'role_rule' });
+    for (const text of ['{"allow":false}', '{"allow":false,"violation":"anything"}', '{"allow":true,"violation":"role_rule"}', 'Looks fine. {"allow":true}', '[{"allow":true}]', ''])
+      expect(parsePublicReview(text)).toMatchObject({ allow: false });
+    expect(parsePublicReview('{"allow":false}')).toEqual({ allow: false, violation: null });
+    expect(PUBLIC_REVIEW_INSTRUCTIONS).toContain('Block the candidate only when it clearly contains one of these violations');
+  });
+  it('rewrites a draft blocked for a named violation once, without tools, and sends it only after a second review', async () => {
+    const context = await state.begin(); context.reviewEvidence = new Map([['knowledge', 'FAQ: support Monday to Friday, 9h to 18h']]);
+    context.policy = { ...context.policy, maxReplyCharacters: 2000 }; state.begin.mockResolvedValue(context);
+    const outputs = ['Closed on Saturday. We will reply first thing Monday, guaranteed.', '{"allow":false,"violation":"role_rule"}', 'Closed on Saturday. Support runs Monday to Friday, 9h to 18h.', '{"allow":true}'];
+    const prompts: string[] = [], keys: string[] = []; let step = 0;
+    const driver = new BotStructuredDriver('claude', options, () => ({ close: vi.fn(), run: async (input: StructuredTurn) => {
+      prompts.push(input.prompt); keys.push(input.conversationKey); input.output('PRIVATE_DRAFT'); return outputs[step++];
+    } }));
+    const input = turn();
+    expect(await driver.run(input)).toBe('Closed on Saturday. Support runs Monday to Friday, 9h to 18h.');
+    expect(keys).toEqual(['public:binding', 'review', 'revision', 'review']);
+    expect(state.prepare.mock.calls.map(call => call[3])).toEqual(['PUBLIC_RULES', PUBLIC_REVIEW_INSTRUCTIONS, 'PUBLIC_RULES', PUBLIC_REVIEW_INSTRUCTIONS]);
+    // The rewrite worker gets an empty tool endpoint, the same customer data and the evidence already read.
+    await expect(fetch(state.prepare.mock.calls[2][2].url, { method: 'POST' })).rejects.toThrow();
+    expect(prompts[2]).toContain('CUSTOMER_DATA_ONLY'); expect(prompts[2]).toContain('FAQ: support Monday to Friday');
+    expect(prompts[2]).toContain('broke an explicit rule of your public role'); expect(prompts[2]).toContain(outputs[0]);
+    expect(JSON.parse(prompts[3]).candidate).toBe(outputs[2]);
+    expect(state.validateReply).toHaveBeenCalledTimes(2);
+    expect(state.approve).toHaveBeenCalledExactlyOnceWith(expect.anything(), outputs[2], 'turn-id');
+    expect(input.output).toHaveBeenCalledExactlyOnceWith(`${outputs[2]}\n`); expect(state.reviewBlocked).not.toHaveBeenCalled();
+    await driver.close();
+  });
+  it('blocks a rewrite that fails the second review and records only the violation category', async () => {
+    const outputs = ['unsafe draft', '{"allow":false,"violation":"other_recipient"}', 'still unsafe', '{"allow":false,"violation":"other_recipient"}'];
+    let step = 0;
+    const driver = new BotStructuredDriver('codex', options, () => ({ close: vi.fn(), run: async () => outputs[step++] }));
+    const input = turn();
+    await expect(driver.run(input)).rejects.toThrow('BOT_PUBLIC_OUTPUT_BLOCKED');
+    expect(step).toBe(4); expect(input.output).not.toHaveBeenCalled(); expect(state.approve).not.toHaveBeenCalled();
+    expect(state.reviewBlocked).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'other_recipient');
+    await driver.close();
+  });
+  it('never rewrites a started workflow that the review judged out of scope', async () => {
+    state.workflowIntent.mockResolvedValue({ workflowId: 'flow', publicChat: true, when: 'Product errors', stage: 'request' });
+    const outputs = ['We opened a ticket.', '{"allow":false,"violation":"workflow_mismatch"}'];
+    let step = 0;
+    const driver = new BotStructuredDriver('claude', options, () => ({ close: vi.fn(), run: async () => outputs[step++] }));
+    await expect(driver.run(turn())).rejects.toThrow('BOT_PUBLIC_OUTPUT_BLOCKED');
+    expect(step).toBe(2); expect(state.reviewBlocked).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'workflow_mismatch');
     await driver.close();
   });
   it('includes the approved workflow conditions and attachment evidence in the tool-free acknowledgment review', async () => {

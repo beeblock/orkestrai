@@ -76,7 +76,9 @@ export class CodexStructuredDriver implements StructuredAgentDriver {
         this.fail(new Error('CODEX_APP_SERVER_EXITED'));
         this.child = null; this.initialized = null; this.loaded.clear(); this.buffer = '';
       });
-      await this.request('initialize', { clientInfo: { name: 'orkestrai', title: 'Orkestrai', version: '0.55.0-beta.1' } });
+      // The first start of the dedicated public state database takes ~30 s (measured on
+      // Codex 0.172); later starts take milliseconds. Do not fail that one cold start.
+      await this.request('initialize', { clientInfo: { name: 'orkestrai', title: 'Orkestrai', version: '0.55.0-beta.1' } }, this.options.publicWorker ? 120_000 : 30_000);
       this.write({ method: 'initialized', params: {} });
       if (this.options.publicWorker) {
         const config = object((await this.request('config/read', { includeLayers: false })).config);
@@ -98,13 +100,13 @@ export class CodexStructuredDriver implements StructuredAgentDriver {
     this.child.stdin.write(`${JSON.stringify(value)}\n`);
   }
 
-  private request(method: string, params: Json): Promise<Json> {
+  private request(method: string, params: Json, timeoutMs = 30_000): Promise<Json> {
     const id = ++this.id;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(Object.assign(new Error(`CODEX_RPC_TIMEOUT: ${method}`), { code: 'STRUCTURED_DELIVERY_UNCONFIRMED' }));
-      }, 30_000);
+      }, timeoutMs);
       timer.unref();
       this.pending.set(id, { resolve, reject, timer });
       try { this.write({ id, method, params }); } catch (error) {

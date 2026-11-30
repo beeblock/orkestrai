@@ -9,6 +9,7 @@ import { Connection } from '@beeblock/svelar/database';
 import { uuidv7 } from '@beeblock/svelar/support';
 import { whatsAppQuoteSchema } from '../../contracts/schemas/whatsapp-message.schema.js';
 import { botFailureText } from '../../domain/bot-failure.js';
+import { settingsService } from './SettingsService.js';
 import { botWorkflowSchema, botWorkflowsSchema, type BotWorkflow, type BotWorkflowProgress } from '../../contracts/schemas/bot-workflow.schema.js';
 import type { ChannelMessage } from '../../domain/channels.js';
 import type { TerminalNodePayload } from '../../domain/types.js';
@@ -401,7 +402,8 @@ export class BotWorkflowService {
       await Connection.transaction(async () => {
         await this.stopUnacceptedStage(run, m['bots.workflow_failed']());
       });
-      const notice = code === 'BOT_WORKFLOW_ATTACHMENT_MISSING' ? botFailureText('attachment') : code === 'BOT_WORKFLOW_TARGET_INVALID' ? m['bots.workflow_target_invalid']() : m['bots.workflow_failed']();
+      const locale = await settingsService.locale();
+      const notice = code === 'BOT_WORKFLOW_ATTACHMENT_MISSING' ? botFailureText('attachment', locale) : code === 'BOT_WORKFLOW_TARGET_INVALID' ? m['bots.workflow_target_invalid']({}, { locale }) : m['bots.workflow_failed']({}, { locale });
       await channelService.postStructuredResult(run.workspaceId, run.nodeId, source.id, notice, run.errorId);
       run.state = 'failed'; await botWorkflowRepository.save(run); await this.publish(run);
     }
