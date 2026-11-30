@@ -163,7 +163,7 @@ describe('multiple personal bots in one linked WhatsApp group', () => {
     await f.create(f.bots[1].id, ['@Support']);
     await expect(channelBindingService.setEnabled(f.workspace.id, sales.id, true, { replyPrefixes: ['@Support'] })).rejects.toThrow('BOT_ROUTE_CONFLICT');
     expect(await channelBindingRepository.find(f.workspace.id, sales.id)).toMatchObject({ replyPrefixes: ['@Sales'], enabled: true });
-    vi.spyOn(botConnectionRepository, 'find').mockResolvedValueOnce(f.account).mockResolvedValue(null);
+    vi.spyOn(botConnectionRepository, 'findById').mockResolvedValueOnce(f.account).mockResolvedValue(null);
     await expect(f.create(f.bots[0].id, ['@Other'])).rejects.toThrow('BOT_CONNECTION_UNAVAILABLE');
     expect(await channelBindingRepository.list(f.workspace.id)).toHaveLength(2);
   });

@@ -15,25 +15,34 @@ export class ChannelBindingService {
     return (await channelBindingRepository.list(workspaceId, nodeId)).filter(binding => binding.kind !== 'simulator');
   }
 
+  private async ownerActive(workspaceId: string) {
+    const owner = await workspaceRepository.getWorkspace(workspaceId);
+    return Boolean(owner && !owner.suspendedAt);
+  }
+
   async create(workspaceId: string, input: CreateChannelBindingInput): Promise<ChannelBinding> {
     const node = await workspaceRepository.getNode(input.nodeId);
     if (!node || node.workspaceId !== workspaceId || node.type !== 'terminal' || !(node.payload as { provider?: string }).provider) {
       throw new Error('Agente não encontrado neste workspace.');
     }
-    const linked = await botConnectionRepository.find(workspaceId, input.integrationId);
+    // A WhatsApp account linked in any workspace may serve bots here without a new QR code.
+    const linked = await botConnectionRepository.findById(input.integrationId);
     if (linked) {
-      if (!linked.enabled || !(node.payload as { personalBot?: boolean }).personalBot || !/^\d{5,22}(?:-\d{1,22})?@(?:s\.whatsapp\.net|g\.us|lid)$/.test(input.externalChatId)) throw new Error('BOT_CONNECTION_UNAVAILABLE');
+      if (!linked.enabled || !await this.ownerActive(linked.workspaceId) || !(node.payload as { personalBot?: boolean }).personalBot
+        || !/^\d{5,22}(?:-\d{1,22})?@(?:s\.whatsapp\.net|g\.us|lid)$/.test(input.externalChatId)) throw new Error('BOT_CONNECTION_UNAVAILABLE');
       const route = { ...input, allowedSenders: validatedWhatsAppRouteSenders(input.allowedSenders) };
       // Serialize validation and insertion, including simultaneous bot setup.
       // One linked device can serve several bots, but one incoming message
       // must not accidentally spend multiple model turns.
       return Connection.transaction(async () => {
-        const currentConnection = await botConnectionRepository.find(workspaceId, linked.id);
+        const currentConnection = await botConnectionRepository.findById(linked.id);
         const currentNode = await workspaceRepository.getNode(input.nodeId);
-        if (!currentConnection?.enabled || currentNode?.workspaceId !== workspaceId || currentNode.type !== 'terminal'
+        if (!currentConnection?.enabled || currentConnection.workspaceId !== linked.workspaceId || currentNode?.workspaceId !== workspaceId || currentNode.type !== 'terminal'
           || !(currentNode.payload as { personalBot?: boolean }).personalBot) throw new Error('BOT_CONNECTION_UNAVAILABLE');
-        const existing = (await channelBindingRepository.list(workspaceId))
-          .filter(binding => binding.kind === 'whatsapp' && binding.integrationId === linked.id && binding.externalChatId === input.externalChatId);
+        // Rules are checked across every workspace that shares the account: one incoming
+        // message must never start turns for bots in two workspaces.
+        const existing = (await channelBindingRepository.listByIntegration(linked.id, 'whatsapp'))
+          .filter(binding => binding.externalChatId === input.externalChatId);
         if (existing.some(binding => binding.nodeId === input.nodeId)) throw new Error('BOT_CHAT_ALREADY_CONNECTED');
         if (existing.some(binding => binding.enabled && whatsAppRoutesOverlap(binding, route))) throw new Error('BOT_ROUTE_CONFLICT');
         return channelBindingRepository.create({ workspaceId, nodeId: input.nodeId, integrationId: linked.id,
@@ -78,9 +87,8 @@ export class ChannelBindingService {
       const route = { ...binding, ...changes };
       const nextEnabled = enabled ?? binding.enabled;
       if (nextEnabled && binding.kind === 'whatsapp') {
-        const existing = await channelBindingRepository.list(workspaceId);
-        if (existing.some(other => other.id !== id && other.kind === 'whatsapp' && other.enabled
-          && other.integrationId === binding.integrationId && other.externalChatId === binding.externalChatId
+        const existing = await channelBindingRepository.listByIntegration(binding.integrationId, 'whatsapp');
+        if (existing.some(other => other.id !== id && other.enabled && other.externalChatId === binding.externalChatId
           && whatsAppRoutesOverlap(other, route))) throw new Error('BOT_ROUTE_CONFLICT');
       }
       await channelBindingRepository.update(id, { enabled: nextEnabled, ...changes, lastError: null });

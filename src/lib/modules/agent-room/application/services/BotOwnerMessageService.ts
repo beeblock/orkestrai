@@ -43,7 +43,11 @@ export class BotOwnerMessageService {
     if (binding.kind !== 'whatsapp' || !key.fromMe || key.remoteJid !== binding.externalChatId) return null;
     const sender = whatsAppInboundSender(key, ownJid);
     if (!sender || !validWhatsAppJid(sender)) return null;
-    const secret = await this.secret(binding.workspaceId, binding.integrationId, true);
+    // One key per linked account, kept under the workspace that owns it, so revoking the account
+    // invalidates owner proofs on every route that reuses it from another workspace.
+    const connection = await botConnectionRepository.findById(binding.integrationId);
+    if (!connection?.enabled) return null;
+    const secret = await this.secret(connection.workspaceId, connection.id, true);
     return this.signature(secret!, binding, scope, `${key.remoteJid}:${key.id}`, sender);
   }
   async verify(source: ChannelMessage, binding: ChannelBinding, scope: string): Promise<boolean> {
@@ -52,9 +56,9 @@ export class BotOwnerMessageService {
       || source.workspaceId !== binding.workspaceId || source.meta.bindingId !== binding.id || source.meta.bindingScope !== scope
       || source.channel !== `dm:${binding.nodeId}` || typeof source.meta.externalId !== 'string' || typeof source.meta.senderId !== 'string'
       || typeof proof !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(proof)) return false;
-    const connection = await botConnectionRepository.find(binding.workspaceId, binding.integrationId);
+    const connection = await botConnectionRepository.findById(binding.integrationId);
     if (!connection?.enabled) return false;
-    const secret = await this.secret(binding.workspaceId, binding.integrationId, false);
+    const secret = await this.secret(connection.workspaceId, connection.id, false);
     if (!secret) return false;
     const origin = persistedWhatsAppOrigin(source.meta, binding.externalChatId);
     if (source.meta.whatsappOrigin && !origin) return false;

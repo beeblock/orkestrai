@@ -107,7 +107,8 @@ export class BotSafetyService {
     if (binding.humanTakeoverAt) throw new Error('BOT_PUBLIC_HUMAN_TAKEOVER');
     if (binding.kind === 'whatsapp') {
       const { botConnectionRepository } = await import('../../infrastructure/repositories/BotConnectionRepository.js');
-      if (!(await botConnectionRepository.find(workspaceId, binding.integrationId))?.enabled) return null;
+      // The linked account may be owned by another workspace that this route reuses.
+      if (!(await botConnectionRepository.findById(binding.integrationId))?.enabled) return null;
     } else {
       const { integrationExecutionService } = await import('./IntegrationExecutionService.js');
       const integration = await integrationExecutionService.get(workspaceId, binding.integrationId).catch(() => null);

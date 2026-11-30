@@ -4,7 +4,7 @@ import { botConnectionRepository, type BotConnection } from '../../infrastructur
 import { channelBindingRepository } from '../../infrastructure/repositories/ChannelBindingRepository.js';
 import { channelRepository } from '../../infrastructure/repositories/ChannelRepository.js';
 import { workspaceRepository } from '../../infrastructure/repositories/WorkspaceRepository.js';
-import { directChannel, senderAllowed, channelPrefixAllowed } from '../../domain/channels.js';
+import { directChannel, senderAllowed, channelPrefixAllowed, type ChannelBinding } from '../../domain/channels.js';
 import { WorkspaceAttachmentDto, WorkspaceAttachmentDeleteDto } from '../dto/WorkspaceAttachmentDto.js';
 import { workspaceAttachmentService } from './WorkspaceAttachmentService.js';
 import { channelService } from './ChannelService.js';
@@ -62,6 +62,26 @@ export class WhatsAppBotService {
     const workspace = await workspaceRepository.getWorkspace(workspaceId);
     if (!connection?.enabled || !workspace || workspace.suspendedAt) throw new Error('BOT_CONNECTION_UNAVAILABLE');
     return connection;
+  }
+  /** A route may live in any workspace. Its account stays owned by, and pauses with, the workspace that linked it. */
+  private async requireRoute(binding: ChannelBinding) {
+    const connection = await botConnectionRepository.findById(binding.integrationId);
+    if (!connection) throw new Error('BOT_CONNECTION_UNAVAILABLE');
+    const [, workspace] = await Promise.all([this.require(connection.workspaceId, connection.id), workspaceRepository.getWorkspace(binding.workspaceId)]);
+    if (!workspace || workspace.suspendedAt) throw new Error('BOT_CONNECTION_UNAVAILABLE');
+    return connection;
+  }
+  /** Bot routes of one linked account in every workspace that reuses it. */
+  private routes(connectionId: string) { return channelBindingRepository.listByIntegration(connectionId, 'whatsapp'); }
+  private changedRoutes(connection: BotConnection, routes: ChannelBinding[]) {
+    for (const workspaceId of new Set([connection.workspaceId, ...routes.map(binding => binding.workspaceId)])) this.changed(workspaceId);
+  }
+  /** A revoked session is visible on every route that depended on it, in any workspace; reconnecting clears it. */
+  private async markRelink(connection: BotConnection, required: boolean) {
+    const routes = await this.routes(connection.id);
+    const affected = routes.filter(binding => required || binding.lastError === 'WHATSAPP_RELINK_REQUIRED');
+    for (const binding of affected) await channelBindingRepository.update(binding.id, { lastError: required ? 'WHATSAPP_RELINK_REQUIRED' : null });
+    if (affected.length) this.changedRoutes(connection, affected);
   }
   async create(workspaceId: string, name: string) {
     if ((await botConnectionRepository.list(workspaceId)).length >= 5) throw new Error('BOT_CONNECTION_LIMIT');
@@ -130,7 +150,7 @@ export class WhatsAppBotService {
       if (link.disconnectTimer) clearTimeout(link.disconnectTimer);
       link.disconnectTimer = null;
       void botConnectionRepository.disable(link.connection.workspaceId, link.connection.id)
-        .then(() => { void botOwnerMessageService.revoke(link.connection.workspaceId, link.connection.id).catch(() => { console.warn('BOT_OWNER_AUTH_REVOKE_FAILED'); }); return this.notice(link.connection, 'relink', link); }).catch(() => { console.warn('WHATSAPP_CONNECTION_NOTICE_FAILED'); });
+        .then(() => { void this.markRelink(link.connection, true).catch(() => { console.warn('WHATSAPP_ROUTE_STATUS_FAILED'); }); void botOwnerMessageService.revoke(link.connection.workspaceId, link.connection.id).catch(() => { console.warn('BOT_OWNER_AUTH_REVOKE_FAILED'); }); return this.notice(link.connection, 'relink', link); }).catch(() => { console.warn('WHATSAPP_CONNECTION_NOTICE_FAILED'); });
     } else { this.scheduleDisconnectNotice(link); this.reconnect(link); }
   }
   private open(connection: BotConnection, allowInteractiveUnlock = false): Promise<Link> {
@@ -227,6 +247,7 @@ export class WhatsAppBotService {
       if (update.qr) { this.linkEvent(link, 'qr'); link.qr = update.qr.slice(0, 4096); link.state = 'qr'; }
       if (update.connection === 'open') {
         this.linkEvent(link, 'open'); link.qr = null; link.state = 'connected'; link.error = null; link.attempts = 0; void this.drain(link);
+        void this.markRelink(link.connection, false).catch(() => { console.warn('WHATSAPP_ROUTE_STATUS_FAILED'); });
         void this.resolveConnectionNotice(link.connection, link).catch(() => { console.warn('WHATSAPP_CONNECTION_NOTICE_FAILED'); });
         void socket.groupFetchAllParticipating().then(groups => {
           if (!isCurrent()) return;
@@ -285,7 +306,7 @@ export class WhatsAppBotService {
     if (!content?.conversation && !content?.extendedTextMessage && !content?.imageMessage && !content?.documentMessage && !content?.audioMessage) return;
     const discovered = link.chats.size < 1000 && !link.chats.has(chat);
     if (discovered) link.chats.set(chat, (message.pushName || chat).slice(0, 120));
-    const bindings = (await channelBindingRepository.list(link.connection.workspaceId)).filter(binding => binding.enabled && binding.kind === 'whatsapp' && binding.integrationId === link.connection.id && binding.externalChatId === chat);
+    const bindings = (await this.routes(link.connection.id)).filter(binding => binding.enabled && binding.externalChatId === chat);
     const body = String(content?.conversation ?? content?.extendedTextMessage?.text ?? content?.imageMessage?.caption ?? content?.documentMessage?.caption ?? '');
     if (!bindings.some(binding => senderAllowed(binding, sender, null) && (content?.audioMessage || channelPrefixAllowed(binding, body)))) { if (discovered) this.changed(link.connection.workspaceId); return; }
     await this.mutatePending(link, async () => {
@@ -309,17 +330,18 @@ export class WhatsAppBotService {
       catch (error) {
         const code = error instanceof Error ? error.message : '';
         if (!['CHANNEL_ATTACHMENT_TOO_LARGE', 'CHANNEL_ATTACHMENT_DENIED', 'BOT_AUDIO_UNREADABLE', 'BOT_AUDIO_NOT_READY', 'BOT_AUDIO_EMPTY'].includes(code)) throw error;
-        link.error = code; this.changed(link.connection.workspaceId);
+        link.error = code;
+        const affected = (await this.routes(link.connection.id)).filter(binding => binding.externalChatId === message.key.remoteJid);
         if (code.startsWith('BOT_AUDIO_')) {
-          await attentionService.raiseOnce({ workspaceId: link.connection.workspaceId, nodeId: null, category: 'message', severity: 'warning',
-            title: m['bots.audio_failed_title'](), body: code === 'BOT_AUDIO_NOT_READY' ? m['bots.audio_not_ready']() : m['bots.audio_unreadable'](),
-            sourceType: 'bot_audio', sourceId: link.connection.id, correlationId: `bot_audio:${link.connection.id}`, action: { target: 'bots' } });
-        }
-        for (const binding of await channelBindingRepository.list(link.connection.workspaceId)) {
-          if (binding.kind === 'whatsapp' && binding.integrationId === link.connection.id && binding.externalChatId === message.key.remoteJid) {
-            await channelBindingRepository.update(binding.id, { lastError: code });
+          // Raised where the affected bots live, including workspaces that reuse this account.
+          for (const workspaceId of new Set(affected.length ? affected.map(binding => binding.workspaceId) : [link.connection.workspaceId])) {
+            await attentionService.raiseOnce({ workspaceId, nodeId: null, category: 'message', severity: 'warning',
+              title: m['bots.audio_failed_title'](), body: code === 'BOT_AUDIO_NOT_READY' ? m['bots.audio_not_ready']() : m['bots.audio_unreadable'](),
+              sourceType: 'bot_audio', sourceId: link.connection.id, correlationId: `bot_audio:${link.connection.id}`, action: { target: 'bots' } });
           }
         }
+        for (const binding of affected) await channelBindingRepository.update(binding.id, { lastError: code });
+        this.changedRoutes(link.connection, affected);
       }
       await this.mutatePending(link, async () => {
         const old = link.pending;
@@ -363,7 +385,7 @@ export class WhatsAppBotService {
     const audio = content?.audioMessage;
     const media = content?.imageMessage ?? content?.documentMessage ?? audio;
     let body = String(content?.conversation ?? content?.extendedTextMessage?.text ?? ('caption' in (media ?? {}) ? (media as { caption?: string }).caption : '') ?? '').slice(0, 8000);
-    let bindings = (await channelBindingRepository.list(link.connection.workspaceId)).filter(binding => binding.enabled && binding.kind === 'whatsapp' && binding.integrationId === link.connection.id && binding.externalChatId === chat && senderAllowed(binding, sender, null) && (audio || channelPrefixAllowed(binding, body)));
+    let bindings = (await this.routes(link.connection.id)).filter(binding => binding.enabled && binding.externalChatId === chat && senderAllowed(binding, sender, null) && (audio || channelPrefixAllowed(binding, body)));
     if (!bindings.length) return;
     let audioBytes: Buffer | null = null;
     if (audio) {
@@ -409,7 +431,7 @@ export class WhatsAppBotService {
       }
     })();
     for (const binding of bindings) {
-      await this.require(binding.workspaceId, link.connection.id);
+      await this.requireRoute(binding);
       const externalId = `${chat}:${message.key.id}`;
       const previous = await channelRepository.findExternal(binding.workspaceId, directChannel(binding.nodeId), binding.id, externalId.slice(0, 120));
       const attachments: WorkspaceAttachment[] = Array.isArray(previous?.meta.attachments) ? previous.meta.attachments as WorkspaceAttachment[] : [];
@@ -447,11 +469,27 @@ export class WhatsAppBotService {
       }
     }
   }
+  /**
+   * Accounts linked in this workspace first, then accounts linked in other workspaces that a bot here may
+   * reuse without scanning a new QR code. Only the owner workspace links, relinks or removes an account.
+   */
   async list(workspaceId: string) {
-    return (await botConnectionRepository.list(workspaceId)).map(connection => {
-      const link = this.links.get(connection.id);
-      return { ...connection, state: link?.state ?? 'offline', error: link?.error ?? null, chats: [...(link?.chats.entries() ?? [])].map(([id, name]) => ({ id, name })) };
-    });
+    const [connections, workspaces] = await Promise.all([botConnectionRepository.list(), workspaceRepository.listWorkspaces()]);
+    const owners = new Map(workspaces.map(workspace => [workspace.id, workspace]));
+    const visible = connections.filter(connection => owners.has(connection.workspaceId));
+    const ordered = [...visible.filter(connection => connection.workspaceId === workspaceId),
+      ...visible.filter(connection => connection.workspaceId !== workspaceId)
+        .sort((a, b) => owners.get(a.workspaceId)!.name.localeCompare(owners.get(b.workspaceId)!.name))];
+    return Promise.all(ordered.map(async connection => {
+      const link = this.links.get(connection.id), owner = owners.get(connection.workspaceId)!, shared = connection.workspaceId !== workspaceId;
+      const usedBy = [...new Set((await this.routes(connection.id)).map(binding => binding.workspaceId))]
+        .filter(id => id !== connection.workspaceId && owners.has(id)).map(id => ({ workspaceId: id, workspaceName: owners.get(id)!.name }));
+      const own = link?.socket?.user?.id?.split(/[:@]/)[0] ?? '';
+      const state = owner.suspendedAt ? 'paused' : shared && link?.state === 'qr' ? 'offline' : link?.state ?? 'offline';
+      return { ...connection, state, error: shared && !connection.enabled ? 'WHATSAPP_RELINK_REQUIRED' : link?.error ?? null,
+        account: /^\d{5,22}$/.test(own) ? own : null, shared, ownerWorkspaceName: owner.name, usedBy,
+        chats: [...(link?.chats.entries() ?? [])].map(([id, name]) => ({ id, name })) };
+    }));
   }
   retry(workspaceId: string, id: string) {
     return this.withLifecycle(id, () => this.retryOnce(workspaceId, id));
@@ -486,9 +524,20 @@ export class WhatsAppBotService {
     return { id };
   }
   async status(workspaceId: string, id: string) {
+    if (!await botConnectionRepository.find(workspaceId, id)) return this.sharedStatus(workspaceId, id);
     const connection = await this.require(workspaceId, id), link = await this.open(connection);
     const { default: QRCode } = await import('qrcode');
-    return { id, state: link.state, error: link.error, qr: link.qr ? await QRCode.toDataURL(link.qr, { margin: 2, width: 256 }) : null };
+    return { id, state: link.state, error: link.error, qr: link.qr ? await QRCode.toDataURL(link.qr, { margin: 2, width: 256 }) : null, shared: false };
+  }
+  /** Another workspace reuses a live session; it never receives the pairing QR code. */
+  private async sharedStatus(workspaceId: string, id: string) {
+    const [connection, workspace] = await Promise.all([botConnectionRepository.findById(id), workspaceRepository.getWorkspace(workspaceId)]);
+    const owner = connection ? await workspaceRepository.getWorkspace(connection.workspaceId) : null;
+    if (!connection || !workspace || !owner) throw new Error('BOT_CONNECTION_UNAVAILABLE');
+    if (owner.suspendedAt) return { id, state: 'paused', error: null, qr: null, shared: true };
+    if (!connection.enabled) return { id, state: 'offline', error: 'WHATSAPP_RELINK_REQUIRED', qr: null, shared: true };
+    const link = await this.open(connection).catch(() => this.links.get(id) ?? null);
+    return { id, state: !link || link.state === 'qr' ? 'offline' : link.state, error: link?.error ?? null, qr: null, shared: true };
   }
   disconnect(workspaceId: string, id: string) {
     return this.withLifecycle(id, () => this.disconnectOnce(workspaceId, id));
@@ -518,10 +567,12 @@ export class WhatsAppBotService {
       await desktopSecretService.delete(`automation:whatsapp:zapo:${workspaceId}:${id}`);
       await desktopSecretService.delete(`automation:whatsapp:pending:${workspaceId}:${id}`);
     }
-    for (const binding of await channelBindingRepository.list(workspaceId)) if (binding.integrationId === id && binding.kind === 'whatsapp') await channelBindingRepository.delete(workspaceId, binding.id);
+    // Removing an account removes its routes everywhere, including workspaces that reused it.
+    const routes = await this.routes(id);
+    for (const binding of routes) await channelBindingRepository.delete(binding.workspaceId, binding.id);
     await botConnectionRepository.remove(workspaceId, id);
     await this.resolveConnectionNotice({ id, workspaceId, name: '', kind: 'whatsapp', enabled: false }, link);
-    this.changed(workspaceId);
+    this.changedRoutes(connection, routes);
   }
   async disconnectWorkspace(workspaceId: string) {
     for (const connection of await botConnectionRepository.list(workspaceId)) await this.disconnect(workspaceId, connection.id);
@@ -529,7 +580,7 @@ export class WhatsAppBotService {
   async send(workspaceId: string, nodeId: string, bindingId: string, body: string, messageId: string, artifacts: BotArtifact[] = [], source?: import('../../domain/channels.js').ChannelMessage, beforeDispatch?: () => Promise<void>, actor: 'agent' | 'user' = 'agent') {
     const binding = await channelBindingRepository.find(workspaceId, bindingId);
     if (!binding?.enabled || binding.kind !== 'whatsapp' || binding.nodeId !== nodeId || !validJid(binding.externalChatId)) throw new Error('BOT_CONNECTION_UNAVAILABLE');
-    const connection = await this.require(workspaceId, binding.integrationId), link = await this.open(connection);
+    const connection = await this.requireRoute(binding), link = await this.open(connection);
     if (link.state !== 'connected' || !link.socket) throw new Error('WHATSAPP_NOT_CONNECTED');
     let quoted: WAMessage | undefined;
     if (source?.authorKind === 'external' && source.workspaceId === workspaceId && source.channel === directChannel(nodeId) && source.meta.bindingId === binding.id) {

@@ -7,6 +7,10 @@ pt-BR, English, and Spanish translations.
 
 ## Unreleased
 
+### Added
+
+- Choose which WhatsApp account each bot uses: a new one, or one already linked in another workspace, without scanning another QR code. Bots → Channels lists this workspace's accounts first and accounts linked in other workspaces under From other workspaces, with their origin workspace, linked number and state; bot lists from the bridge expose the same `shared` and `ownerWorkspaceName` fields. Conversation, sender and command overlap rules apply across every workspace that shares the account, so one message never starts turns for bots in two workspaces. The account stays owned by the workspace that linked it: only that workspace receives the pairing QR code, relinks or removes it, and its secure-storage keys and owner-command proofs are not copied. Removing the account or deleting its workspace also removes the routes that reuse it elsewhere, and the confirmation lists those workspaces. An ended session marks every affected route until the account reconnects, and the account shows as Paused while its origin workspace is unloaded.
+
 ### Fixed
 
 - Stop customer-facing bots from blocking ordinary in-role answers at random. The tool-free output reviewer now blocks only a named violation (leaked instructions, credentials, unrelated sales, another recipient, a public-role rule or a workflow mismatch) and must return that category with its decision; any other reviewer output still fails closed.

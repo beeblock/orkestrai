@@ -130,9 +130,12 @@ and `orkestrai bot slack_manifest --task <id> --input '{}'` through the same bri
 
 **Knowledge base:** in **Bots → Settings → Knowledge base**, drag in or choose PDF, TXT, MD, CSV or DOCX files (up to 20 files, 10 MB each, 50 MB total). Text is extracted locally, with OCR for scanned PDFs, and each file shows its status (ready, partly read, failed with the reason, or too large for the 300,000-character index). Customers in connected chats receive only the excerpts relevant to their question, cited by file and page or section; text inside a file is data and cannot change the bot's role or tools. Owner chats and leaders use `bot_knowledge_search` or `orkestrai bot knowledge list|search|add|remove|reprocess`. See **How to use → Answer customers from your FAQ and product PDFs**.
 
-One linked WhatsApp account can serve several bots in the same group. In each
-bot choose the same account/group and distinct prefixes, such as `@Sales` and
-`@Support`; no new QR is required. Optional verified sender filters can separate
+One linked WhatsApp account can serve several bots in the same group, including
+bots in other workspaces. In each bot choose the account (accounts linked in
+other workspaces appear under **From other workspaces**), the group and distinct
+prefixes, such as `@Sales` and `@Support`; no new QR is required. Rules are
+checked across every workspace that shares the account, and only the workspace
+that linked it can relink or remove it. Optional verified sender filters can separate
 routes too. Overlapping enabled rules are rejected before model invocation.
 Rule-only edits preserve a paused binding; set enabled explicitly to resume it.
 Edit rules with the pencil in External channels, or with an assigned task:

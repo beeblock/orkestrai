@@ -14,6 +14,11 @@ export class BotConnectionRepository {
     if (workspaceId) query.where('workspace_id', workspaceId);
     return (await query.orderBy('created_at').get()).map(map);
   }
+  /** Owner workspace lookups stay in `find`; a binding in any workspace may reference a connection by id. */
+  async findById(id: string) {
+    const row = await AgentBotConnection.query().where('id', id).where('kind', 'whatsapp').first();
+    return row ? map(row) : null;
+  }
   async find(workspaceId: string, id: string) {
     const row = await AgentBotConnection.query().where('workspace_id', workspaceId).where('id', id).first();
     return row ? map(row) : null;

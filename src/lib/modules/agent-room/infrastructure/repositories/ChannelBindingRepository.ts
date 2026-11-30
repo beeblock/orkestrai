@@ -70,6 +70,13 @@ export class ChannelBindingRepository {
     return (await query.orderBy('created_at', 'asc').get()).map(mapBinding);
   }
 
+  /** Every binding of one linked account or integration, across workspaces that share it. */
+  async listByIntegration(integrationId: string, kind?: ChannelBindingKind): Promise<ChannelBinding[]> {
+    const query = AgentChannelBinding.query().where('integration_id', integrationId);
+    if (kind) query.where('kind', kind);
+    return (await query.orderBy('created_at', 'asc').get()).map(mapBinding);
+  }
+
   async listEnabled(): Promise<Array<ChannelBinding & { cursor: string | null }>> {
     const rows = await AgentChannelBinding.query().where('enabled', true).get();
     return rows.map((row) => ({ ...mapBinding(row), cursor: row.getAttribute('cursor') ?? null }));

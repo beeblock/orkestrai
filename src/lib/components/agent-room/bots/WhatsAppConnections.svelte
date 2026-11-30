@@ -10,7 +10,9 @@
   import { SegmentedControl } from '$lib/components/ui/segmented';
   import * as m from '$lib/paraglide/messages.js';
 
-  type Connection = { id: string; name: string; state: string; enabled: boolean; error: string | null; chats: Array<{ id: string; name: string }> };
+  /** Accounts linked here come first; `shared` accounts were linked in another workspace and are reused without a QR code. */
+  type Connection = { id: string; name: string; state: string; enabled: boolean; error: string | null; chats: Array<{ id: string; name: string }>;
+    shared: boolean; ownerWorkspaceName: string; account: string | null; usedBy: Array<{ workspaceId: string; workspaceName: string }> };
   let { workspaceId, nodeId, title = 'Bot', onChanged, onChats }: {
     workspaceId: string; nodeId: string; title?: string; onChanged: () => void;
     /** Publishes known chat names so connected conversations can show a readable name instead of a raw ID. */
@@ -23,6 +25,16 @@
   const prefixRules = $derived(prefixes.split(',').map(value => value.trim()).filter(Boolean));
   const senderRules = $derived(senders.split(',').map(value => value.trim()).filter(Boolean));
   const selected = $derived(connections.find(item => item.id === selectedId));
+  const ownConnections = $derived(connections.filter(item => !item.shared));
+  const sharedConnections = $derived(connections.filter(item => item.shared));
+  const ownerName = $derived(selected?.ownerWorkspaceName ?? '');
+  function accountLabel(connection: Connection | undefined) {
+    if (!connection) return 'WhatsApp';
+    return connection.account ? `${connection.name} · +${connection.account}` : connection.name;
+  }
+  function stateText(state: string) {
+    return state === 'connected' ? m['bots.connected']() : state === 'paused' ? m['bots.whatsapp_paused']() : m['bots.whatsapp_waiting']();
+  }
   const base = $derived(`/api/agent-room/workspaces/${workspaceId}/bots`);
   const nodeScope = $derived(`${workspaceId}:${nodeId}`);
   let generation = 0, displayedConnection = '';
@@ -71,6 +83,8 @@
   }
   async function retry() {
     if (busy) return;
+    // Another workspace links or relinks a reused account; here only its live state is refreshed.
+    if (selected?.shared) { await load(); return; }
     if (!selectedId || connectionState === 'connected') { await load(); return; }
     busy = true; failed = false;
     const workspace = workspaceId, id = selectedId;
@@ -99,8 +113,8 @@
     try { await botApi(base, { command: 'whatsapp_disconnect', connectionId: selectedId }); selectedId = ''; removing = false; await load(); onChanged(); }
     catch { failed = true; } finally { busy = false; }
   }
-  const stateLabel = $derived(connectionState === 'connected' ? m['bots.connected']() : connectionState === 'qr' ? m['bots.whatsapp_scan_short']() : m['bots.whatsapp_waiting']());
-  const failureText = $derived(failureCode === 'SECURE_STORAGE_UNLOCK_TIMEOUT' || failureCode === 'Secure credential request timed out.' ? m['bots.whatsapp_unlock_timeout']() : failureCode === 'BOT_AUDIO_NOT_READY' ? m['bots.audio_not_ready']() : failureCode.startsWith('BOT_AUDIO_') ? m['bots.audio_unreadable']() : failureCode === 'WHATSAPP_PASSKEY_REQUIRED' ? m['bots.whatsapp_passkey_required']() : failureCode === 'BOT_ROUTE_CONFLICT' ? m['bots.route_conflict']() : failureCode === 'BOT_CHAT_ALREADY_CONNECTED' ? m['bots.route_exists']() : failureCode === 'BOT_SENDER_INVALID' ? m['bots.route_sender_invalid']() : m['bots.whatsapp_error']());
+  const stateLabel = $derived(connectionState === 'qr' ? m['bots.whatsapp_scan_short']() : stateText(connectionState));
+  const failureText = $derived(failureCode === 'WHATSAPP_RELINK_REQUIRED' ? m['bots.whatsapp_relink_required']({ workspace: ownerName }) : failureCode === 'SECURE_STORAGE_UNLOCK_TIMEOUT' || failureCode === 'Secure credential request timed out.' ? m['bots.whatsapp_unlock_timeout']() : failureCode === 'BOT_AUDIO_NOT_READY' ? m['bots.audio_not_ready']() : failureCode.startsWith('BOT_AUDIO_') ? m['bots.audio_unreadable']() : failureCode === 'WHATSAPP_PASSKEY_REQUIRED' ? m['bots.whatsapp_passkey_required']() : failureCode === 'BOT_ROUTE_CONFLICT' ? m['bots.route_conflict']() : failureCode === 'BOT_CHAT_ALREADY_CONNECTED' ? m['bots.route_exists']() : failureCode === 'BOT_SENDER_INVALID' ? m['bots.route_sender_invalid']() : m['bots.whatsapp_error']());
 </script>
 
 <section class="wa" aria-labelledby="bot-whatsapp-heading" data-testid="bot-whatsapp">
@@ -115,10 +129,27 @@
 
   {#if connections.length}
     {#if connections.length > 1}
-      <Select.Root type="single" bind:value={selectedId}><Select.Trigger class="w-full min-w-0" aria-label={m['bots.whatsapp_account']()}><span class="min-w-0 truncate" title={selected?.name ?? 'WhatsApp'}>{selected?.name ?? 'WhatsApp'}</span></Select.Trigger><Select.Content>{#each connections as connection}<Select.Item class="max-w-full whitespace-normal break-all" value={connection.id}>{connection.name} · {connection.state === 'connected' ? m['bots.connected']() : m['bots.whatsapp_waiting']()}</Select.Item>{/each}</Select.Content></Select.Root>
+      <Select.Root type="single" bind:value={selectedId}>
+        <Select.Trigger class="w-full min-w-0" aria-label={m['bots.whatsapp_account']()}><span class="min-w-0 truncate" title={accountLabel(selected)}>{accountLabel(selected)}{#if selected?.shared}<span class="wa-origin"> · {m['bots.whatsapp_shared_from']({ workspace: selected.ownerWorkspaceName })}</span>{/if}</span></Select.Trigger>
+        <Select.Content>
+          {#if ownConnections.length}
+            <Select.Group>
+              {#if sharedConnections.length}<Select.GroupHeading>{m['bots.whatsapp_this_workspace']()}</Select.GroupHeading>{/if}
+              {#each ownConnections as connection (connection.id)}<Select.Item class="max-w-full whitespace-normal break-all" value={connection.id} label={accountLabel(connection)}>{accountLabel(connection)} · {stateText(connection.state)}</Select.Item>{/each}
+            </Select.Group>
+          {/if}
+          {#if sharedConnections.length}
+            <Select.Group>
+              <Select.GroupHeading>{m['bots.whatsapp_other_workspaces']()}</Select.GroupHeading>
+              {#each sharedConnections as connection (connection.id)}<Select.Item class="max-w-full whitespace-normal break-all" value={connection.id} label={accountLabel(connection)}>{accountLabel(connection)} · {connection.ownerWorkspaceName} · {stateText(connection.state)}</Select.Item>{/each}
+            </Select.Group>
+          {/if}
+        </Select.Content>
+      </Select.Root>
     {:else}
-      <p class="wa-account" title={selected?.name}><span class="sr-only">{m['bots.whatsapp_account']()}: </span>{selected?.name ?? 'WhatsApp'}</p>
+      <p class="wa-account" title={accountLabel(selected)}><span class="sr-only">{m['bots.whatsapp_account']()}: </span>{accountLabel(selected)}{#if selected?.shared}<span class="wa-origin"> · {m['bots.whatsapp_shared_from']({ workspace: selected.ownerWorkspaceName })}</span>{/if}</p>
     {/if}
+    {#if selected?.shared}<p class="hint" data-testid="bot-whatsapp-shared">{connectionState === 'paused' ? m['bots.whatsapp_paused_hint']({ workspace: selected.ownerWorkspaceName }) : m['bots.whatsapp_shared_hint']({ workspace: selected.ownerWorkspaceName })}</p>{/if}
     {#if qr}<div class="wa-qr"><img src={qr} width="208" height="208" alt={m['bots.whatsapp_scan']()} /><p>{m['bots.whatsapp_scan']()}</p></div>{/if}
 
     {#if connectionState === 'connected'}
@@ -147,19 +178,21 @@
         </form>
       {/if}
     {/if}
-    {#if !failed && (connectionState === 'offline' || connectionState === 'error' || connectionState === 'qr')}<Button size="sm" variant="outline" class="justify-self-start" disabled={busy} onclick={() => void retry()}><RefreshCw size={13} />{connectionState === 'qr' ? m['bots.whatsapp_new_qr']() : m['chat.profile_memory_retry']()}</Button>{/if}
-    <details class="wa-more">
-      <summary>{m['bots.whatsapp_manage']()}<ChevronDown size={14} aria-hidden="true" /></summary>
-      <p class="hint">{m['bots.whatsapp_routes_hint']()}</p>
-      <Button size="sm" variant="ghost" class="justify-self-start text-[var(--app-danger)]" disabled={busy} onclick={() => (removing = true)}><Trash2 size={13} />{m['bots.disconnect']()}</Button>
-    </details>
+    {#if !failed && !selected?.shared && (connectionState === 'offline' || connectionState === 'error' || connectionState === 'qr')}<Button size="sm" variant="outline" class="justify-self-start" disabled={busy} onclick={() => void retry()}><RefreshCw size={13} />{connectionState === 'qr' ? m['bots.whatsapp_new_qr']() : m['chat.profile_memory_retry']()}</Button>{/if}
+    {#if !selected?.shared}
+      <details class="wa-more">
+        <summary>{m['bots.whatsapp_manage']()}<ChevronDown size={14} aria-hidden="true" /></summary>
+        <p class="hint">{m['bots.whatsapp_routes_hint']()}</p>
+        <Button size="sm" variant="ghost" class="justify-self-start text-[var(--app-danger)]" disabled={busy} onclick={() => (removing = true)}><Trash2 size={13} />{m['bots.disconnect']()}</Button>
+      </details>
+    {/if}
   {:else}
     <p class="hint">{m['bots.whatsapp_hint']()}</p>
     <Button size="sm" class="justify-self-start" disabled={busy} onclick={() => void start()}>{#if busy}<LoaderCircle size={14} class="animate-spin" />{:else}<Plus size={14} />{/if}{m['bots.whatsapp_add']()}</Button>
   {/if}
-  {#if failed}<p class="wa-error" role="alert">{failureText}</p><Button size="sm" variant="outline" class="justify-self-start" disabled={busy} onclick={() => void retry()}><RefreshCw size={13} />{connectionState === 'qr' ? m['bots.whatsapp_new_qr']() : m['chat.profile_memory_retry']()}</Button>{/if}
+  {#if failed}<p class="wa-error" role="alert">{failureText}</p>{#if !selected?.shared}<Button size="sm" variant="outline" class="justify-self-start" disabled={busy} onclick={() => void retry()}><RefreshCw size={13} />{connectionState === 'qr' ? m['bots.whatsapp_new_qr']() : m['chat.profile_memory_retry']()}</Button>{/if}{/if}
 </section>
-<AlertDialog.Root bind:open={removing}><AlertDialog.Content><AlertDialog.Header><AlertDialog.Title>{m['bots.disconnect']()}</AlertDialog.Title><AlertDialog.Description>{m['bots.whatsapp_disconnect_hint']()}</AlertDialog.Description></AlertDialog.Header><AlertDialog.Footer><AlertDialog.Cancel>{m['bots.cancel']()}</AlertDialog.Cancel><AlertDialog.Action onclick={() => void disconnect()}>{m['bots.disconnect']()}</AlertDialog.Action></AlertDialog.Footer></AlertDialog.Content></AlertDialog.Root>
+<AlertDialog.Root bind:open={removing}><AlertDialog.Content><AlertDialog.Header><AlertDialog.Title>{m['bots.disconnect']()}</AlertDialog.Title><AlertDialog.Description>{m['bots.whatsapp_disconnect_hint']()}{#if selected?.usedBy.length} {m['bots.whatsapp_disconnect_shared']({ workspaces: selected.usedBy.map(item => item.workspaceName).join(', ') })}{/if}</AlertDialog.Description></AlertDialog.Header><AlertDialog.Footer><AlertDialog.Cancel>{m['bots.cancel']()}</AlertDialog.Cancel><AlertDialog.Action onclick={() => void disconnect()}>{m['bots.disconnect']()}</AlertDialog.Action></AlertDialog.Footer></AlertDialog.Content></AlertDialog.Root>
 
 <style>
   .wa { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 12px; }
@@ -170,6 +203,8 @@
   .wa-state { display: flex; align-items: center; gap: 5px; margin: 0; font-size: 12px; color: var(--app-text-muted); }
   .wa-state[data-state='connected'] { color: var(--app-success); }
   .wa-account { overflow: hidden; margin: 0; font-size: 12px; color: var(--app-text-soft); text-overflow: ellipsis; white-space: nowrap; }
+  .wa-origin { color: var(--app-text-muted); }
+  .wa-state[data-state='paused'] { color: var(--app-warning); }
   .wa-qr { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 8px; padding: 14px; border: 1px solid var(--app-border); border-radius: 12px; }
   .wa-qr img { max-width: 100%; border-radius: 8px; background: #fff; }
   .wa-qr p { margin: 0; font-size: 12px; line-height: 1.5; text-align: center; color: var(--app-text-muted); }

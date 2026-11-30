@@ -228,7 +228,7 @@
         <b>{binding.kind === 'telegram' ? 'Telegram' : binding.kind === 'whatsapp' ? 'WhatsApp' : 'Slack'}</b>
         <span class="mono">{binding.externalChatId}</span>
         {#if botEvents}<span class="meta">{binding.replyPrefixes?.length ? binding.replyPrefixes.join(', ') : m['bots.reply_all']()}</span><span class="meta">{binding.allowedSenders.length ? m['always_on.allowed']({ names: binding.allowedSenders.join(', ') }) : m['always_on.anyone']()}</span>{/if}
-        {#if binding.lastError}<span class="err" title={binding.lastError}>{binding.lastError === 'BOT_DELIVERY_PENDING' ? m['bots.delivery_pending']() : binding.lastError === 'BOT_DELIVERY_UNCERTAIN' ? m['bots.delivery_uncertain']() : binding.lastError}</span>
+        {#if binding.lastError}<span class="err" title={binding.lastError}>{binding.lastError === 'BOT_DELIVERY_PENDING' ? m['bots.delivery_pending']() : binding.lastError === 'BOT_DELIVERY_UNCERTAIN' ? m['bots.delivery_uncertain']() : binding.lastError === 'WHATSAPP_RELINK_REQUIRED' ? m['bots.route_relink_required']() : binding.lastError}</span>
         {:else if binding.lastInboundAt}<span class="meta">{m['always_on.last_message']({ time: time(binding.lastInboundAt) })}</span>
         {:else}<span class="meta">{binding.allowedSenders.length ? m['always_on.allowed']({ names: binding.allowedSenders.join(', ') }) : m['always_on.anyone']()}</span>{/if}
       </div>
@@ -311,7 +311,7 @@
             <div class="route-text">
               <b class="route-name">{routeName(binding)}</b>
               <span class="route-meta">{kindLabel(binding.kind)} · {binding.replyPrefixes?.length ? m['bots.route_trigger']({ prefixes: binding.replyPrefixes.join(', ') }) : m['bots.route_trigger_all']()} · {binding.allowedSenders.length ? m['always_on.allowed']({ names: binding.allowedSenders.join(', ') }) : m['always_on.anyone']()}</span>
-              {#if binding.lastError}<span class="err" title={binding.lastError}>{binding.lastError === 'BOT_DELIVERY_PENDING' ? m['bots.delivery_pending']() : binding.lastError === 'BOT_DELIVERY_UNCERTAIN' ? m['bots.delivery_uncertain']() : binding.lastError}</span>
+              {#if binding.lastError}<span class="err" title={binding.lastError}>{binding.lastError === 'BOT_DELIVERY_PENDING' ? m['bots.delivery_pending']() : binding.lastError === 'BOT_DELIVERY_UNCERTAIN' ? m['bots.delivery_uncertain']() : binding.lastError === 'WHATSAPP_RELINK_REQUIRED' ? m['bots.route_relink_required']() : binding.lastError}</span>
               {:else if binding.lastInboundAt}<span class="route-meta">{m['always_on.last_message']({ time: time(binding.lastInboundAt) })}</span>{/if}
               <span class="route-id" title={binding.externalChatId}>{binding.externalChatId}</span>
             </div>
