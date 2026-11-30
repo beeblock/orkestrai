@@ -135,7 +135,9 @@ bots in other workspaces. In each bot choose the account (accounts linked in
 other workspaces appear under **From other workspaces**), the group and distinct
 prefixes, such as `@Sales` and `@Support`; no new QR is required. Rules are
 checked across every workspace that shares the account, and only the workspace
-that linked it can relink or remove it. Optional verified sender filters can separate
+that linked it can relink or remove it. Account state, origin names and available
+conversations update live across workspaces, including after pausing or resuming
+the origin, without reloading the Canvas. Optional verified sender filters can separate
 routes too. Overlapping enabled rules are rejected before model invocation.
 Rule-only edits preserve a paused binding; set enabled explicitly to resume it.
 Edit rules with the pencil in External channels, or with an assigned task:

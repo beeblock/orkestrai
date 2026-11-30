@@ -83,6 +83,20 @@ describe('release-specific reviewed audit guards', () => {
       await expect(verifyReviewedGuards(root, new Date('2026-11-29T12:00:00Z'))).rejects.toThrow();
     }
   });
+  it('limits 0.57.0 to its own reviewed window without extending 0.56.0', async () => {
+    const root = fixture();
+    const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ ...manifest, version: '0.57.0' }));
+    expect(await verifyReviewedGuards(root, new Date('2026-11-30T12:00:00Z'))).toEqual(new Set([id, 'GHSA-6cf5-gc4q-fm3x', 'GHSA-fc5q-39xc-vjpf']));
+    await expect(verifyReviewedGuards(root, new Date('2026-11-29T23:59:59Z'))).rejects.toThrow();
+    await expect(verifyReviewedGuards(root, new Date('2026-12-04T00:00:00Z'))).rejects.toThrow();
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ ...manifest, version: '0.56.0' }));
+    await expect(verifyReviewedGuards(root, new Date('2026-12-02T12:00:00Z'))).rejects.toThrow();
+    const unsafe = fixture();
+    writeFileSync(join(unsafe, 'package.json'), JSON.stringify({ ...manifest, version: '0.57.0' }));
+    writeFileSync(join(unsafe, 'svelte.config.js'), 'export default { kit: { experimental: { remoteFunctions: true } } };');
+    await expect(verifyReviewedGuards(unsafe, new Date('2026-11-30T12:00:00Z'))).rejects.toThrow();
+  });
   it.each(['0.54.0', '0.55.0'])('does not extend the expired review for %s', async version => {
     const root = fixture();
     const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));

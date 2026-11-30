@@ -17,6 +17,8 @@ import { botExternalDeliveryService } from '$lib/modules/agent-room/application/
 import { botOwnerMessageService } from '$lib/modules/agent-room/application/services/BotOwnerMessageService.js';
 import { botSafetyService } from '$lib/modules/agent-room/application/services/BotSafetyService.js';
 import { WhatsAppBotService } from '$lib/modules/agent-room/application/services/WhatsAppBotService.js';
+import { workspaceService } from '$lib/modules/agent-room/application/services/WorkspaceService.js';
+import { UpdateWorkspaceDto } from '$lib/modules/agent-room/application/dto/WorkspaceDtos.js';
 import { createChannelBindingSchema } from '$lib/modules/agent-room/contracts/schemas/channel.schema.js';
 import { botSafetySchema } from '$lib/modules/agent-room/contracts/schemas/bot-safety.schema.js';
 
@@ -129,6 +131,24 @@ describe('one linked WhatsApp account reused by bots in several workspaces', () 
     await workspaceRepository.setWorkspaceSuspended(f.owner.workspace.id, false);
     await f.dispatch('#studio after resume');
     expect((await channelRepository.list(f.guest.workspace.id, `dm:${f.guest.bot.id}`)).map(item => item.meta.bindingId)).toEqual([studio.id]);
+  });
+
+  it('invalidates shared connection metadata on origin pause, resume and rename without broadcasting account data', async () => {
+    const f = await fixture();
+    await f.route(f.guest, ['#studio']);
+    const bus = globalThis as { __orkestraiBroadcast?: (frame: Record<string, unknown>) => void };
+    const previous = bus.__orkestraiBroadcast, frames: Record<string, unknown>[] = [];
+    bus.__orkestraiBroadcast = frame => frames.push(frame);
+    try {
+      await workspaceService.unloadWorkspace(f.owner.workspace.id);
+      expect((await f.service.list(f.guest.workspace.id))[0].state).toBe('paused');
+      await workspaceService.resumeWorkspace(f.owner.workspace.id);
+      await workspaceService.update(f.owner.workspace.id, new UpdateWorkspaceDto({ name: 'Renamed origin' }));
+      expect((await f.service.list(f.guest.workspace.id))[0].ownerWorkspaceName).toBe('Renamed origin');
+      expect(frames.filter(frame => frame.type === 'botConnectionsChanged')).toEqual([
+        { type: 'botConnectionsChanged' }, { type: 'botConnectionsChanged' }, { type: 'botConnectionsChanged' },
+      ]);
+    } finally { bus.__orkestraiBroadcast = previous; }
   });
 
   it('signs owner commands on reused routes with the account key and revokes them with the account', async () => {

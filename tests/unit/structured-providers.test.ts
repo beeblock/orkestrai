@@ -19,6 +19,36 @@ function setup() {
 }
 
 describe('structured provider transports', () => {
+  it.each([false, true])('bounds a cold Codex startup while allowing public state initialization (public=%s)', async publicWorker => {
+    vi.useFakeTimers();
+    const { options } = setup();
+    if (publicWorker) options.publicWorker = { serverName: 'public', codexCatalog: '/catalog.json', webSearch: false };
+    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, signalCode: null });
+    const send = (frame: unknown) => child.stdout.write(JSON.stringify(frame) + '\n');
+    child.stdin.on('data', chunk => {
+      const request = JSON.parse(chunk.toString());
+      if (!request.id) return;
+      if (request.method === 'initialize') setTimeout(() => send({ id: request.id, result: {} }), 40_000);
+      if (request.method === 'config/read') send({ id: request.id, result: { config: { web_search: 'disabled', model_catalog_json: '/catalog.json', developer_instructions: '', project_doc_max_bytes: 0, include_environment_context: false, mcp_servers: { public: { enabled: true } } } } });
+      if (request.method === 'thread/start') {
+        expect(request.params.ephemeral).toBe(publicWorker ? true : undefined);
+        send({ id: request.id, result: { thread: { id: 'cold-thread' } } });
+      }
+      if (request.method === 'turn/start') {
+        send({ id: request.id, result: { turn: { id: 'cold-turn' } } });
+        send({ method: 'turn/completed', params: { threadId: 'cold-thread', turn: { id: 'cold-turn', status: 'completed' } } });
+      }
+    });
+    const driver = new CodexStructuredDriver(options, () => child as never);
+    try {
+      const result = driver.run({ prompt: 'hello', conversationKey: 'public', messageId: 'cold-message', signal: new AbortController().signal, accepted: vi.fn(), output: vi.fn() })
+        .then(value => ({ value }), error => ({ error: error.message }));
+      await vi.advanceTimersByTimeAsync(40_001);
+      expect(await result).toEqual(publicWorker ? { value: '' } : { error: 'CODEX_RPC_TIMEOUT: initialize' });
+    } finally {
+      child.exitCode = 0 as never; child.emit('exit', 0); await driver.close(); vi.useRealTimers();
+    }
+  });
   it.each([false, true])('uses Codex JSON-RPC, isolates conversation keys and preserves the authoritative bot persona (bot=%s)', async personalBot => {
     const { options, sessions } = setup();
     options.personalBot = personalBot;

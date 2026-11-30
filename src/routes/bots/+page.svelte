@@ -117,7 +117,7 @@
     }).catch(() => { failed = true; loading = false; });
     const unregister = registerWorkspaceSelector(id => { workspaceId = id; selectedId = ''; groupId = ''; loading = true; });
     let stopped = false, socket: WebSocket | null = null, retry: ReturnType<typeof setTimeout> | undefined;
-    let refreshTimer: ReturnType<typeof setTimeout> | undefined, lastFrame = Date.now();
+    let refreshTimer: ReturnType<typeof setTimeout> | undefined, connectionTimer: ReturnType<typeof setTimeout> | undefined, lastFrame = Date.now();
     const schedule = () => {
       if (refreshTimer) return;
       refreshTimer = setTimeout(() => { refreshTimer = undefined; void refresh(); }, 300);
@@ -128,13 +128,22 @@
       socket = live;
       live.onopen = () => {
         connected = true; lastFrame = Date.now();
-        live.send(JSON.stringify({ type: 'subscribe', events: ['channelMessage', 'channelHistoryChanged', 'workspaceChanged', 'messageDelivery'] }));
+        live.send(JSON.stringify({ type: 'subscribe', events: ['channelMessage', 'channelHistoryChanged', 'workspaceChanged', 'messageDelivery', 'botConnectionsChanged'] }));
         schedule(); window.dispatchEvent(new CustomEvent('orkestrai:bots-changed')); window.dispatchEvent(new CustomEvent('orkestrai:bots-reconnected'));
       };
       live.onmessage = event => {
         lastFrame = Date.now();
         let frame: { type?: string; workspaceId?: string; channel?: string; message?: ChannelMessage };
         try { frame = JSON.parse(String(event.data)); } catch { return; }
+        if (frame.type === 'botConnectionsChanged') {
+          // Accounts may belong to another workspace. Refresh only account metadata,
+          // coalescing bursts; never reload its Canvas or switch the active workspace.
+          if (!connectionTimer) connectionTimer = setTimeout(() => {
+            connectionTimer = undefined;
+            window.dispatchEvent(new CustomEvent('orkestrai:bots-changed'));
+          }, 100);
+          return;
+        }
         if (frame.workspaceId && frame.workspaceId !== workspaceId) return;
         if (frame.type === 'channelMessage' && frame.message) {
           window.dispatchEvent(new CustomEvent('orkestrai:channel-message', { detail: frame }));
@@ -151,7 +160,7 @@
       if (Date.now() - lastFrame > 30_000) { socket.close(); return; }
       socket.send(JSON.stringify({ type: 'ping' }));
     }, 10_000);
-    return () => { stopped = true; generation++; clearInterval(clock); unregister(); clearWorkspaceContext('bots'); clearInterval(heartbeat); clearTimeout(retry); clearTimeout(refreshTimer); socket?.close(); };
+    return () => { stopped = true; generation++; clearInterval(clock); unregister(); clearWorkspaceContext('bots'); clearInterval(heartbeat); clearTimeout(retry); clearTimeout(refreshTimer); clearTimeout(connectionTimer); socket?.close(); };
   });
 
   function selectTab(value: string) {

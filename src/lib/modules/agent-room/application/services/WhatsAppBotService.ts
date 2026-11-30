@@ -23,6 +23,7 @@ import { attentionService } from './AttentionService.js';
 import { attentionRepository } from '../../infrastructure/repositories/AttentionRepository.js';
 import { nativeNotificationService } from './NativeNotificationService.js';
 import { settingsService } from './SettingsService.js';
+import { broadcastBotConnectionsChanged } from '../../infrastructure/BotConnectionEvents.js';
 import * as m from '$lib/paraglide/messages.js';
 import type { ZapoSecureStore } from '../../infrastructure/integrations/ZapoSecureStore.js';
 import type { ZapoWhatsAppTransport } from '../../infrastructure/integrations/ZapoWhatsAppTransport.js';
@@ -56,6 +57,7 @@ export class WhatsAppBotService {
   private pendingKey(link: Link) { return `automation:whatsapp:pending:${link.connection.workspaceId}:${link.connection.id}`; }
   private changed(workspaceId: string) {
     (globalThis as { __orkestraiBroadcast?: (frame: Record<string, unknown>) => void }).__orkestraiBroadcast?.({ type: 'workspaceChanged', workspaceId });
+    broadcastBotConnectionsChanged();
   }
   private async require(workspaceId: string, id: string) {
     const connection = await botConnectionRepository.find(workspaceId, id);

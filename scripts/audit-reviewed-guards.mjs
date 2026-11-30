@@ -9,12 +9,13 @@ const picoArchive = 'https://codeload.github.com/micromatch/picomatch/tar.gz/322
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
 const remoteAdvisories = ['GHSA-3r8g-jcqq-3p5j', 'GHSA-6cf5-gc4q-fm3x'];
 // Each review has its own window; a later review never revives an expired release.
-// See docs/reports/release-0560-readiness-2026-11-28.md.
+// See docs/reports/release-0570-readiness-2026-11-30.md.
 const reviewedReleases = new Map([
   ['0.54.0', ['2026-11-18T00:00:00Z', '2026-11-25T23:59:59Z']],
   ['0.55.0', ['2026-11-23T00:00:00Z', '2026-11-25T23:59:59Z']],
   ['0.55.1', ['2026-11-26T00:00:00Z', '2026-11-28T23:59:59Z']],
   ['0.56.0', ['2026-11-28T00:00:00Z', '2026-12-01T23:59:59Z']],
+  ['0.57.0', ['2026-11-30T00:00:00Z', '2026-12-03T23:59:59Z']],
 ]);
 
 /** This opt-in is a release-specific exception, not an audit bypass by severity. */

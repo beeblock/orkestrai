@@ -90,6 +90,9 @@ describe.skipIf(!process.env.PUBLIC_BOT_NATIVE_CONTRACT)('public native CLI isol
           expect(prepared.options.env.CLAUDE_CONFIG_DIR).toBe(original.env.CLAUDE_CONFIG_DIR);
         }
         expect(JSON.stringify(prepared.options.launchArgs)).not.toContain(proxy.token);
+        if (provider === 'codex') {
+          expect(prepared.options.launchArgs).toContain(`sqlite_home=${JSON.stringify(join(home, '.orkestrai/public-codex-state'))}`);
+        }
         driver = provider === 'codex' ? new CodexStructuredDriver(prepared.options) : new ClaudeStructuredDriver(prepared.options);
         let accepted = false;
         const answer = await driver.run({ prompt: 'Return PUBLIC_OK.', conversationKey: 'public', messageId: crypto.randomUUID(), signal: controller.signal, output: () => {}, accepted: () => { accepted = true; } });
@@ -103,6 +106,16 @@ describe.skipIf(!process.env.PUBLIC_BOT_NATIVE_CONTRACT)('public native CLI isol
         expect(await access(started).then(() => true, () => false)).toBe(false);
         const files = await readdir(prepared.options.hostCwd);
         expect(files.some(file => /context|auth|credential/.test(file))).toBe(false);
+        if (provider === 'codex') {
+          const firstDirectory = prepared.options.hostCwd;
+          await driver.close(); driver = undefined;
+          await prepared.close(); prepared = undefined;
+          expect(await access(join(home, '.orkestrai/public-codex-state')).then(() => true, () => false)).toBe(true);
+          prepared = await preparePublicWorker(provider, original, proxy, 'A different public role.', { webSearch });
+          expect(prepared.options.hostCwd).not.toBe(firstDirectory);
+          expect(prepared.options.launchArgs).toContain(`sqlite_home=${JSON.stringify(join(home, '.orkestrai/public-codex-state'))}`);
+          expect(prepared.options.env.CODEX_HOME).toBe(join(home, '.codex'));
+        }
       } finally {
         clearTimeout(timer); await driver?.close(); await prepared?.close(); proxy.close();
         server.closeAllConnections(); await new Promise<void>(yes => server.close(() => yes()));

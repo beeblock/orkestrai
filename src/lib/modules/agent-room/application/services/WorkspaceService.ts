@@ -4,6 +4,7 @@ import { access, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { isAbsolute, posix, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { agentStorageRoots } from '../../infrastructure/transcript/AgentStorageRoots.js';
+import { broadcastBotConnectionsChanged } from '../../infrastructure/BotConnectionEvents.js';
 import { profileSessionContinuityService } from './ProfileSessionContinuityService.js';
 import { profileTransitions } from '../../infrastructure/pty/ProfileTransitions.js';
 import { Connection } from '@beeblock/svelar/database';
@@ -140,6 +141,7 @@ export class WorkspaceService {
       ? await workspaceRepository.setWorkspaceSuspended(id, false)
       : existing;
     if (!workspace) throw new Error('Workspace nao encontrado.');
+    if (existing.suspendedAt) broadcastBotConnectionsChanged();
     await this.ensureProvisioned(workspace);
     return workspace;
   }
@@ -278,6 +280,7 @@ export class WorkspaceService {
       repositoryRoots,
     });
     if (!workspace) throw new Error('Workspace nao encontrado.');
+    if (dto.changes.name !== undefined && dto.changes.name !== existing.name) broadcastBotConnectionsChanged();
     if (codeIntelligenceModeChanged) await codeGraphIndexService.applyWorkspaceMode(workspace);
     if (runtimeChanged || repositoryRootsChanged) this.provisionChecked.delete(id);
     await this.writeInstructionFiles(workspace, existing.instructions);
@@ -1026,6 +1029,7 @@ export class WorkspaceService {
   async unloadWorkspace(id: string) {
     const workspace = await workspaceRepository.setWorkspaceSuspended(id, true);
     if (!workspace) throw new Error('Workspace nao encontrado.');
+    broadcastBotConnectionsChanged();
     const result = await this.unloadWorkspaceSessions(id);
     this.notifyStructureChanged(id);
     return { ...result, workspace };

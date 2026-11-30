@@ -5,7 +5,7 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
-## Unreleased
+## 0.57.0 - 2026-11-30
 
 ### Added
 
@@ -13,10 +13,13 @@ pt-BR, English, and Spanish translations.
 
 ### Fixed
 
+- Refresh shared WhatsApp account state, origin names and available conversations across workspaces as soon as connection metadata changes or the origin workspace is paused, resumed or renamed. Use a data-free invalidation event and coalesced metadata reads, preserving active conversations and avoiding Canvas reloads.
 - Stop customer-facing bots from blocking ordinary in-role answers at random. The tool-free output reviewer now blocks only a named violation (leaked instructions, credentials, unrelated sales, another recipient, a public-role rule or a workflow mismatch) and must return that category with its decision; any other reviewer output still fails closed.
-- Give a draft blocked for a named violation one tool-free rewrite with that reason. The rewrite is validated and reviewed again before anything reaches the customer, and a started workflow judged out of scope is never rewritten. Test as a customer and the bot conversation show the category of a blocked reply, never its text.
+- Give a draft blocked for a named violation one tool-free rewrite with that reason. The rewrite is validated and reviewed again before anything reaches the customer, and a started workflow judged out of scope is never rewritten. Test as a customer and the bot conversation show the category even when the failure is already classified as protection, never its blocked text. A later connection failure does not reuse a stale review reason.
 - Start Codex customer bots reliably. Public Codex workers reuse a dedicated state directory, `~/.orkestrai/public-codex-state`, separate from the owner's Codex state, instead of creating one per turn: a new state database took about 30 seconds at app-server start and exceeded the 30-second limit on most turns. Public threads stay ephemeral, and the single cold start may take up to 120 seconds.
 - Send automatic customer notices, such as the protection notice and workflow failures, in the interface language instead of English.
+
+- Re-review the existing dependency mitigations specifically for 0.57.0 through December 3, 2026 UTC: keep remote functions disabled and exact framework/Picomatch source checks. Do not extend older windows or accept new moderate-or-higher advisories. These are application mitigations, not upstream fixes.
 
 ## 0.56.0 - 2026-11-28
 
