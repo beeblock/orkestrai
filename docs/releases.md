@@ -56,6 +56,26 @@ Agentes responsáveis por uma release devem usar a skill
 `.claude/skills/orkestrai-release`). Ela cobre preflight, publicação, recuperação
 de falhas e auditoria do feed público.
 
+## Recuperação de indisponibilidade do runner ARM
+
+Se os quatro pacotes passaram, mas o GitHub cancelou o job ARM sem executar
+nenhum passo por não conseguir alocar um runner hospedado, use o workflow
+manual `Recover verified desktop release`. Informe a tag anotada existente e
+o ID do run original de `Release Desktop`. Ele executa o mesmo teste nativo
+do pacote assinado em `macos-26` ARM, sem recompilar nem mover a tag.
+
+O validador exige o commit exato da tag, versão correspondente, CI aprovado
+nesse commit, os quatro builds aprovados, evidência explícita da falha de
+alocação e os quatro artefatos imutáveis ainda válidos. Uma falha em código
+nativo, cancelamento depois de iniciar, pacote ausente/expirado, fork ou
+release já pública bloqueiam a recuperação. Downloads usam os IDs validados
+e falham diante de divergência de digest.
+
+O publicador só roda após o teste ARM passar e mantém as validações normais
+dos 15 arquivos, SHA-512, manifests e notas do changelog do commit original.
+A tag é conferida novamente antes da publicação. Nunca use esse caminho para
+contornar uma falha de teste ou modificar uma versão já publicada.
+
 ## Pin temporário de segurança do node-forge
 
 A 0.39.2 fixa o código revisado do PR upstream

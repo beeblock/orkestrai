@@ -1,0 +1,229 @@
+name: Recover verified desktop release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing unpublished annotated release tag
+        required: true
+        type: string
+      source_run_id:
+        description: Failed Release Desktop run with all four platform builds approved
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: desktop-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '24'
+  NPM_VERSION: '11.6.2'
+  NODE_OPTIONS: '--max-old-space-size=6144'
+
+jobs:
+  validate:
+    name: Verify recovery evidence
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.evidence.outputs.tag }}
+      version: ${{ steps.evidence.outputs.version }}
+      source_sha: ${{ steps.evidence.outputs.source_sha }}
+      source_run_id: ${{ steps.evidence.outputs.source_run_id }}
+      artifact_ids: ${{ steps.evidence.outputs.artifact_ids }}
+      arm64_artifact_id: ${{ steps.evidence.outputs.arm64_artifact_id }}
+    steps:
+      - name: Checkout the recovery workflow revision
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Require exact source CI, approved platforms and an unexecuted capacity failure
+        id: evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run_id }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: node scripts/release-recovery.mjs "$SOURCE_RUN" "$RELEASE_TAG"
+
+  verify-macos-arm64-voice:
+    name: Verify packaged voice on Apple Silicon
+    needs: validate
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.source_sha }}
+
+      - name: Set up native ARM64 Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          architecture: arm64
+
+      - name: Download signed Apple Silicon installer
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.validate.outputs.arm64_artifact_id }}
+          merge-multiple: true
+          run-id: ${{ needs.validate.outputs.source_run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          digest-mismatch: error
+          path: release
+
+      - name: Execute voice from the signed ARM64 package
+        env:
+          PACKAGE_VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -euo pipefail
+          node -e 'if (process.platform !== "darwin" || process.arch !== "arm64") process.exit(1)'
+          VOICE_QA_DIR="$(mktemp -d "$RUNNER_TEMP/orkestrai-voice.XXXXXX")"
+          trap 'rm -rf "$VOICE_QA_DIR"' EXIT
+          ditto -x -k "release/Orkestrai-$PACKAGE_VERSION-arm64-mac.zip" "$VOICE_QA_DIR"
+          codesign --verify --deep --strict "$VOICE_QA_DIR/Orkestrai.app"
+          env -u NODE_PATH -u ELECTRON_RUN_AS_NODE node scripts/validate-voice-runtime.mjs \
+            "$VOICE_QA_DIR/Orkestrai.app/Contents/Resources/app"
+          env -u NODE_PATH -u ELECTRON_RUN_AS_NODE node scripts/validate-ripgrep-runtime.mjs \
+            "$VOICE_QA_DIR/Orkestrai.app/Contents/Resources/app"
+          node scripts/run-packaged-startup-smoke.mjs "$VOICE_QA_DIR/Orkestrai.app/Contents/MacOS/Orkestrai" \
+            "$VOICE_QA_DIR/Orkestrai.app/Contents/Resources/app"
+          node tests/fixtures/zod-size-validation.mjs "$VOICE_QA_DIR/Orkestrai.app/Contents/Resources/app"
+
+  publish:
+    name: Publish verified release
+    needs: [validate, verify-macos-arm64-voice]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tagged source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.source_sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install release validator dependencies
+        run: |
+          npm install --global "npm@$NPM_VERSION"
+          npm ci --no-audit --no-fund --ignore-scripts
+
+      - name: Download packaged artifacts
+        uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.validate.outputs.artifact_ids }}
+          run-id: ${{ needs.validate.outputs.source_run_id }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          digest-mismatch: error
+          path: release
+          merge-multiple: true
+
+      - name: Validate installers and update manifests
+        run: |
+          node scripts/merge-macos-manifests.mjs release "${{ needs.validate.outputs.version }}"
+          node scripts/validate-release-artifacts.mjs release "${{ needs.validate.outputs.version }}"
+
+      - name: Prepare release notes
+        run: node scripts/release-notes.mjs "${{ needs.validate.outputs.version }}" CHANGELOG.md "$RUNNER_TEMP/release-notes.md"
+
+      - name: Recheck the annotated tag before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          SOURCE_SHA: ${{ needs.validate.outputs.source_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG")"
+          test "$(jq -r '.object.type' <<<"$ref")" = tag
+          annotation="$(jq -r '.object.sha' <<<"$ref")"
+          target="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$annotation" --jq '.object.sha')"
+          test "$target" = "$SOURCE_SHA"
+
+      - name: Publish verified release
+        env:
+          MAIN_TOKEN: ${{ github.token }}
+          LEGACY_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          TAG: ${{ needs.validate.outputs.tag }}
+          VERSION: ${{ needs.validate.outputs.version }}
+          NOTES_FILE: ${{ runner.temp }}/release-notes.md
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOCAL_COUNT="$(find release -maxdepth 1 -type f | wc -l | tr -d ' ')"
+          MAIN_REPOSITORY="beeblock/orkestrai"
+          LEGACY_REPOSITORY="beeblock/orkestrai-releases"
+          LEGACY_TRANSITION_VERSION="0.1.4"
+
+          prepare_release() {
+            local repository="$1"
+            local token="$2"
+            local target_mode="$3"
+            export GH_TOKEN="$token"
+
+            if gh release view "$TAG" --repo "$repository" >/dev/null 2>&1; then
+              local is_draft
+              is_draft="$(gh release view "$TAG" --repo "$repository" --json isDraft --jq .isDraft)"
+              if [[ "$is_draft" != "true" ]]; then
+                local published_count
+                published_count="$(gh release view "$TAG" --repo "$repository" --json assets --jq '.assets | length')"
+                if [[ "$LOCAL_COUNT" != "$published_count" ]]; then
+                  echo "::error::Published release $repository@$TAG is immutable and has an unexpected asset count"
+                  exit 1
+                fi
+                return
+              fi
+              gh release edit "$TAG" --repo "$repository" --title "Orkestrai $VERSION" --notes-file "$NOTES_FILE"
+            elif [[ "$target_mode" == "existing-tag" ]]; then
+              gh release create "$TAG" --repo "$repository" --verify-tag --draft \
+                --title "Orkestrai $VERSION" --notes-file "$NOTES_FILE"
+            else
+              gh release create "$TAG" --repo "$repository" --target main --draft \
+                --title "Orkestrai $VERSION" --notes-file "$NOTES_FILE"
+            fi
+
+            gh release upload "$TAG" release/* --repo "$repository" --clobber
+
+            local remote_count
+            remote_count="$(gh release view "$TAG" --repo "$repository" --json assets --jq '.assets | length')"
+            if [[ "$LOCAL_COUNT" != "$remote_count" ]]; then
+              echo "::error::Release asset count mismatch for $repository: local=$LOCAL_COUNT remote=$remote_count"
+              exit 1
+            fi
+          }
+
+          publish_release() {
+            local repository="$1"
+            local token="$2"
+            export GH_TOKEN="$token"
+            if [[ "$(gh release view "$TAG" --repo "$repository" --json isDraft --jq .isDraft)" == "true" ]]; then
+              gh release edit "$TAG" --repo "$repository" --draft=false --latest
+            fi
+            gh release view "$TAG" --repo "$repository" --json url --jq .url
+          }
+
+          prepare_release "$MAIN_REPOSITORY" "$MAIN_TOKEN" existing-tag
+
+          if [[ "$VERSION" == "$LEGACY_TRANSITION_VERSION" ]]; then
+            if [[ -z "$LEGACY_TOKEN" ]]; then
+              echo "::error::Missing RELEASES_TOKEN secret required for the $LEGACY_TRANSITION_VERSION transition"
+              exit 1
+            fi
+            prepare_release "$LEGACY_REPOSITORY" "$LEGACY_TOKEN" legacy-tag
+            publish_release "$LEGACY_REPOSITORY" "$LEGACY_TOKEN"
+          fi
+
+          publish_release "$MAIN_REPOSITORY" "$MAIN_TOKEN"
