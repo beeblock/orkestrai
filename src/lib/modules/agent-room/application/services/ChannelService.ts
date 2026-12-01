@@ -21,7 +21,9 @@ import { agentInboxService } from './AgentInboxService.js';
 import { attentionService } from './AttentionService.js';
 import { workspaceAttachmentService } from './WorkspaceAttachmentService.js';
 import { modelFromArgs } from '../../domain/agent-model.js';
-import { botArtifactLinks, normalizeBotArtifactLinks, type BotArtifact } from '../../domain/bot-artifacts.js';
+import { botArtifactLinks, normalizeBotArtifactLinks, hasUnresolvedBotArtifacts, type BotArtifact } from '../../domain/bot-artifacts.js';
+import { botFailureKind } from '../../domain/bot-failure.js';
+import { getAgentAdapter, hasAgentAdapter } from '../adapters/registry.js';
 import { workspaceFileForTerminal } from '../../infrastructure/WslRuntime.js';
 import { botDeliveryRepository } from '../../infrastructure/repositories/BotDeliveryRepository.js';
 import { WorkspaceAttachmentDto, WorkspaceAttachmentDeleteDto } from '../dto/WorkspaceAttachmentDto.js';
@@ -145,10 +147,12 @@ function envelopeMessage(envelope: AgentMessageEnvelope): ChannelMessage {
  * boundary); agents post and ask the owner through the bridge.
  */
 export class ChannelService {
-  async artifactBody(workspaceId: string, payload: TerminalNodePayload, body: string): Promise<string> {
+  async artifactBody(workspaceId: string, payload: TerminalNodePayload, body: string, ownerNodeId?: string): Promise<string> {
     const workspace = await workspaceRepository.getWorkspace(workspaceId);
     if (!workspace) throw new Error('WORKSPACE_NOT_FOUND');
-    return normalizeBotArtifactLinks(body, [workspace.workingDir, await realpath(workspace.workingDir).catch(() => workspace.workingDir), workspaceFileForTerminal(workspace, payload, '')]);
+    const normalized = normalizeBotArtifactLinks(body, [workspace.workingDir, await realpath(workspace.workingDir).catch(() => workspace.workingDir), workspaceFileForTerminal(workspace, payload, '')]);
+    const adapter = ownerNodeId && payload.provider && hasAgentAdapter(payload.provider) ? getAgentAdapter(payload.provider) : null;
+    return adapter?.importNativeArtifacts ? adapter.importNativeArtifacts(normalized, { workspace, nodeId: ownerNodeId!, payload }) : normalized;
   }
 
   /** Explicit owner repair of an older text-only result, without invoking a model
@@ -165,7 +169,7 @@ export class ChannelService {
     // owner authority, or reuse a revoked/changed original phone grant.
     if (!await botSafetyService.ownerSource(workspaceId, nodeId, String(original.meta.bindingId), original.replyToId)) throw new Error('BOT_PUBLIC_GRANT_REVOKED');
     if (Array.isArray(original.meta.artifacts) && original.meta.artifacts.length) throw new Error('BOT_ARTIFACT_ALREADY_QUEUED');
-    const normalized = await this.artifactBody(workspaceId, node.payload as TerminalNodePayload, original.body);
+    const normalized = await this.artifactBody(workspaceId, node.payload as TerminalNodePayload, original.body, nodeId);
     const files = botArtifactLinks(normalized);
     if (!files.length) throw new Error('BOT_ARTIFACT_NOT_FOUND');
     const turnId = await Connection.transaction(async () => {
@@ -191,7 +195,7 @@ export class ChannelService {
     const updated = await Connection.transaction(async () => {
       const current = await channelRepository.find(workspaceId, messageId);
       if (!current || !['owner', 'external'].includes(current.authorKind)) return null;
-      return channelRepository.mergeMeta(workspaceId, messageId, { modelFailure: phase, ...(/^BOT_PUBLIC_[A-Z_]+$/.test(errorCode ?? '') ? { modelFailureCode: errorCode } : {}) });
+      return channelRepository.mergeMeta(workspaceId, messageId, { modelFailure: phase, ...(errorCode ? { modelFailureKind: botFailureKind(errorCode) } : {}), ...(/^BOT_PUBLIC_[A-Z_]+$/.test(errorCode ?? '') || errorCode === 'BOT_ATTACHMENT_OUTPUT_UNAVAILABLE' ? { modelFailureCode: errorCode } : {}) });
     });
     if (updated) {
       broadcast(updated);
@@ -221,8 +225,10 @@ export class ChannelService {
       ? await safety.ownerSource(workspaceId, nodeId, original.meta.bindingId, sourceId) : null;
     // Only native owner contexts may map absolute host/guest paths. Public
     // worker output keeps its separately reviewed relative artifact contract.
-    if (original.authorKind !== 'external' || ownerSource) body = await this.artifactBody(workspaceId, node.payload as TerminalNodePayload, body);
+    if (original.authorKind !== 'external' || ownerSource) body = await this.artifactBody(workspaceId, node.payload as TerminalNodePayload, body,
+      original.authorKind === 'owner' || ownerSource ? nodeId : undefined);
     body = await (await import('./BotWorkflowService.js')).botWorkflowService.acknowledgmentBody(workspaceId, nodeId, sourceId, turnId, body);
+    if (hasUnresolvedBotArtifacts(body)) throw new Error('BOT_ATTACHMENT_OUTPUT_UNAVAILABLE');
     let publicApproval = original.authorKind === 'external' && !ownerSource
       ? await (await import('./BotSafetyService.js')).botSafetyService.approved(workspaceId, nodeId, sourceId, body, turnId) : null;
     const attachments: WorkspaceAttachment[] = [];

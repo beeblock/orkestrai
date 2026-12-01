@@ -6501,6 +6501,7 @@
   "bots.failure_quota": "I could not complete this request: the account reached a usage limit. The request and attachments were preserved. Switch the bot account or wait for the limit to reset before trying again.",
   "bots.failure_account": "I could not complete this request: the account needs authentication. Reconnect it in Orkestrai. Do not send passwords or tokens in this chat.",
   "bots.failure_attachment": "I could not read an attachment in this request. Resend the original file or audio; I will not invent its missing content.",
+  "bots.failure_artifact": "I couldn't send the generated file. Ask me to try sending it again.",
   "bots.failure_connection": "The connection to the model was interrupted before this request finished. The request was preserved. Check the bot connection in Orkestrai before trying again.",
   "bots.failure_safety": "I could not complete this request within the permissions and rules configured for this channel. The owner can check the bot protection in Orkestrai.",
   "bots.failure_generic": "I could not complete this request. It was preserved in Orkestrai so the failure can be checked. Do not consider the work delivered.",

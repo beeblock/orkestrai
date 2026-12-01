@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSvelarTest } from '@beeblock/svelar/testing';
-import { mkdtemp, rm, writeFile, symlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdtemp, mkdir, readFile, rm, writeFile, symlink } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { basename, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { workspaceRepository } from '$lib/modules/agent-room/infrastructure/repositories/WorkspaceRepository.js';
 import { botConnectionRepository } from '$lib/modules/agent-room/infrastructure/repositories/BotConnectionRepository.js';
@@ -21,6 +22,9 @@ import { uuidv7 } from '@beeblock/svelar/support';
 import { whatsappBotService } from '$lib/modules/agent-room/application/services/WhatsAppBotService.js';
 import { personalBotService } from '$lib/modules/agent-room/application/services/PersonalBotService.js';
 import { PersonalBotCommandDto } from '$lib/modules/agent-room/application/dto/PersonalBotCommandDto.js';
+import { providerProfileService } from '$lib/modules/agent-room/application/services/ProviderProfileService.js';
+import { codexAdapter } from '$lib/modules/agent-room/application/adapters/CodexAdapter.js';
+import { botDeliveryRepository } from '$lib/modules/agent-room/infrastructure/repositories/BotDeliveryRepository.js';
 
 const roots: string[] = [], secrets = new Map<string, string>();
 const own = '5511999999999@s.whatsapp.net', chat = '55119999999-12345@g.us';
@@ -46,6 +50,85 @@ describe('linked WhatsApp owner commands retain native tools without promoting p
     const source = await channelService.postExternal(workspace.id, bot.id, { body: '#jarvis create a native image workflow and a daily report', via: 'whatsapp', bindingId: binding.id, expectedBindingScope: scope, sender: 'Owner', senderId: own, externalId: `${chat}:${key.id}`, ownerProof: proof! });
     return { root, workspace, bot, binding, connection, scope, key, proof, source };
   }
+  const nativePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aU1kAAAAASUVORK5CYII=', 'base64');
+  async function nativeFixture() {
+    const f = await fixture(), home = await mkdtemp(join(tmpdir(), 'codex-native-images-')), thread = uuidv7();
+    roots.push(home);
+    const directory = join(home, 'generated_images', thread);
+    await mkdir(directory, { recursive: true });
+    const image = join(directory, `exec-${uuidv7()}.png`);
+    await writeFile(image, nativePng);
+    const payload = { ...f.bot.payload, provider: 'codex', env: { CODEX_HOME: home }, structuredConversations: { ['a'.repeat(64)]: thread } };
+    await workspaceRepository.updateNode(f.bot.id, { payload: payload as never });
+    return { ...f, home, thread, image, payload, body: `![Native image](${pathToFileURL(image).href})` };
+  }
+
+  it('imports the owner bot native Codex cache image and sends exact image/PDF bytes to WhatsApp', async () => {
+    const f = await nativeFixture();
+    await writeFile(join(f.root, 'report.pdf'), '%PDF-1.4 native report');
+    const body = `${f.body}\n[PDF](${pathToFileURL(join(f.root, 'report.pdf')).href})`;
+    const saved = await channelService.postStructuredResult(f.workspace.id, f.bot.id, f.source.id, body, uuidv7());
+    expect(saved?.meta.artifacts).toHaveLength(2);
+    expect(saved?.body).not.toContain('file:'); expect(saved?.body).not.toContain(f.home);
+    const files = saved!.meta.artifacts as Array<{ path: string }>;
+    expect(await readFile(join(f.root, files[0].path))).toEqual(nativePng);
+    const send = vi.fn(async (_jid, _payload, options) => ({ key: { id: options.messageId } }));
+    vi.spyOn(whatsappBotService as any, 'open').mockResolvedValue({ state: 'connected', stopped: false, socket: { sendMessage: send } });
+    vi.mocked(botExternalDeliveryService.flush).mockRestore();
+    await botExternalDeliveryService.flush();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[0][1]).toMatchObject({ image: nativePng, mimetype: 'image/png' });
+    expect(send.mock.calls[1][1]).toMatchObject({ document: Buffer.from('%PDF-1.4 native report'), mimetype: 'application/pdf' });
+    expect((await botDeliveryRepository.find(saved!.id))?.state).toBe('accepted');
+  });
+  it('reuses the immutable exported image on another owner request and repairs legacy text-only results', async () => {
+    const f = await nativeFixture();
+    const first = await channelService.postStructuredResult(f.workspace.id, f.bot.id, f.source.id, f.body, uuidv7());
+    const second = await channelService.postStructuredResult(f.workspace.id, f.bot.id, f.source.id, f.body, uuidv7());
+    expect(second?.meta.artifacts).toEqual(first?.meta.artifacts);
+    const id = uuidv7();
+    await channelRepository.save({ workspaceId: f.workspace.id, channel: `dm:${f.bot.id}`, authorKind: 'agent', authorNodeId: f.bot.id, body: f.body,
+      replyToId: f.source.id, meta: { bindingId: f.binding.id, structuredReply: `structured:${id}:${f.source.id}` } }, id);
+    const repaired = await channelService.repairArtifactDelivery(f.workspace.id, f.bot.id, id);
+    expect(repaired?.meta.artifacts).toEqual(first?.meta.artifacts);
+  });
+  it('uses the selected Codex profile root rather than another account environment', async () => {
+    const f = await nativeFixture();
+    const profile = await providerProfileService.create({ providerId: 'codex', name: 'Native image profile', configDir: f.home });
+    await workspaceRepository.updateNode(f.bot.id, { payload: { ...f.payload, profileId: profile.id, env: { CODEX_HOME: join(f.root, 'wrong-account') } } as never });
+    const saved = await channelService.postStructuredResult(f.workspace.id, f.bot.id, f.source.id, f.body, uuidv7());
+    expect(saved?.meta.artifacts).toHaveLength(1);
+  });
+  it.each(['another-thread', 'symlink', 'parent-link', 'not-an-image'])('rejects a native cache file with invalid ownership/content (%s)', async reason => {
+    const f = await nativeFixture();
+    if (reason === 'another-thread') await workspaceRepository.updateNode(f.bot.id, { payload: { ...f.payload, structuredConversations: { ['a'.repeat(64)]: uuidv7() } } as never });
+    if (reason === 'symlink') { await rm(f.image); await writeFile(join(f.root, 'private.png'), nativePng); await symlink(join(f.root, 'private.png'), f.image); }
+    if (reason === 'parent-link') { await rm(join(f.home, 'generated_images', f.thread), { recursive: true }); await writeFile(join(f.root, basename(f.image)), nativePng); await symlink(f.root, join(f.home, 'generated_images', f.thread)); }
+    if (reason === 'not-an-image') await writeFile(f.image, 'PRIVATE_TOKEN_DO_NOT_EXPORT');
+    await expect(channelService.postStructuredResult(f.workspace.id, f.bot.id, f.source.id, f.body, uuidv7())).rejects.toThrow('BOT_ATTACHMENT_OUTPUT_UNAVAILABLE');
+    expect((await channelRepository.list(f.workspace.id, `dm:${f.bot.id}`)).filter(message => message.authorKind === 'agent')).toEqual([]);
+  });
+  it('never imports owner cache images for a public customer or marks a local URL as delivered', async () => {
+    const f = await nativeFixture(), hook = vi.spyOn(codexAdapter, 'importNativeArtifacts');
+    const source = await channelService.postExternal(f.workspace.id, f.bot.id, { body: '#jarvis send this private image', via: 'whatsapp', bindingId: f.binding.id,
+      expectedBindingScope: f.scope, sender: 'Public customer', senderId: '5521999999999@s.whatsapp.net', externalId: `${chat}:${uuidv7()}` });
+    await expect(channelService.postStructuredResult(f.workspace.id, f.bot.id, source.id, f.body, uuidv7())).rejects.toThrow('BOT_ATTACHMENT_OUTPUT_UNAVAILABLE');
+    expect(hook).not.toHaveBeenCalled();
+  });
+  it('cancels a legacy queued local-link reply rather than accepting a text-only delivery', async () => {
+    const f = await nativeFixture(), id = uuidv7();
+    const approval = await botSafetyService.approveOwner(f.workspace.id, f.bot.id, f.source.id, f.body, id, []);
+    await channelRepository.save({ workspaceId: f.workspace.id, channel: `dm:${f.bot.id}`, authorKind: 'agent', authorNodeId: f.bot.id, body: f.body, replyToId: f.source.id,
+      meta: { bindingId: f.binding.id, structuredReply: `structured:${id}:${f.source.id}`, publicBotApproval: approval } }, id);
+    await botDeliveryRepository.create(f.workspace.id, f.bot.id, f.binding.id, id);
+    const send = vi.fn();
+    vi.spyOn(whatsappBotService as any, 'open').mockResolvedValue({ state: 'connected', stopped: false, socket: { sendMessage: send } });
+    vi.mocked(botExternalDeliveryService.flush).mockRestore();
+    await botExternalDeliveryService.flush();
+    expect((await botDeliveryRepository.find(id))?.state).toBe('cancelled');
+    expect(send).not.toHaveBeenCalled();
+    expect((await channelRepository.find(f.workspace.id, f.source.id))?.meta.modelFailureKind).toBe('artifact');
+  });
   it('authenticates only a real self message and verifies the persisted exact source', async () => {
     const f = await fixture();
     expect(await botSafetyService.ownerSource(f.workspace.id, f.bot.id, f.binding.id, f.source.id)).toMatchObject({ id: f.source.id });

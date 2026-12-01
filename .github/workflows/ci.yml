@@ -112,7 +112,7 @@ jobs:
           XDG_CONFIG_HOME: ${{ runner.temp }}/orkestrai-bot-home/.config
           CODEX_HOME: ''
           ORKESTRAI_DATA_DIR: ${{ runner.temp }}/orkestrai-bot-data
-        run: npm test -- --run tests/feature/bot-knowledge.test.ts tests/feature/bot-transfer.test.ts tests/feature/bot-service-desk.test.ts tests/feature/bot-usage.test.ts tests/feature/bot-simulator.test.ts tests/feature/bot-takeover.test.ts tests/feature/bot-business-hours.test.ts tests/feature/whatsapp-shared-connections.test.ts tests/unit/public-bot-runtime.test.ts tests/unit/structured-providers.test.ts tests/unit/bot-usage-transports.test.ts tests/unit/orkestrai-cli-bots.test.ts --maxWorkers=2 --testTimeout=20000
+        run: npm test -- --run tests/feature/bot-owner-messages.test.ts tests/unit/bot-media-and-auth.test.ts tests/feature/bot-knowledge.test.ts tests/feature/bot-transfer.test.ts tests/feature/bot-service-desk.test.ts tests/feature/bot-usage.test.ts tests/feature/bot-simulator.test.ts tests/feature/bot-takeover.test.ts tests/feature/bot-business-hours.test.ts tests/feature/whatsapp-shared-connections.test.ts tests/unit/public-bot-runtime.test.ts tests/unit/structured-providers.test.ts tests/unit/bot-usage-transports.test.ts tests/unit/orkestrai-cli-bots.test.ts --maxWorkers=2 --testTimeout=20000
 
       - name: Verify native Canvas image removal on Windows
         env:

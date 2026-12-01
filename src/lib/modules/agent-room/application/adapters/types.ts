@@ -54,6 +54,8 @@ export type ParsedAgentOutput = {
  * sem tocar no runner.
  */
 export interface AgentAdapter {
+  /** Private owner results only. Import provider-generated media into the existing workspace artifact pipeline. */
+  importNativeArtifacts?(body: string, context: { workspace: import('../../domain/types.js').Workspace; nodeId: string; payload: import('../../domain/types.js').TerminalNodePayload }): Promise<string>;
   /** Optional programmatic conversation transport; registered per provider. */
   createStructuredProcess?: import('./structured-types.js').StructuredAgentFactory;
   structuredTransportName?: string;

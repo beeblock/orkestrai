@@ -130,11 +130,26 @@ describe('bot channel files and secure WhatsApp sessions', () => {
     for (const path of ['c:\\users\\owner\\game\\reports\\report.pdf', '/mnt/c/Users/Owner/Game/reports/report.pdf', '\\\\wsl.localhost\\Ubuntu\\home\\owner\\game\\reports\\report.pdf']) {
       expect(botArtifactLinks(normalizeBotArtifactLinks(`[PDF](<${path}>)`, roots))).toMatchObject([{ path: 'reports/report.pdf' }]);
     }
-    for (const path of ['/mnt/c/Users/Owner/Game-other/report.pdf', '/mnt/c/Users/Owner/game/report.pdf', '/mnt/c/Users/Owner/Game/../private.pdf', '/mnt/c/Users/Owner/Game/%2e%2e/private.pdf', '/mnt/c/Users/Owner/Game/secrets/report.pdf', 'file:///mnt/c/Users/Owner/Game/report.pdf', 'https://example.com/a.pdf', '/mnt/c/Users/Owner/Game/a%00.pdf']) {
+    for (const path of ['/mnt/c/Users/Owner/Game-other/report.pdf', '/mnt/c/Users/Owner/game/report.pdf', '/mnt/c/Users/Owner/Game/../private.pdf', '/mnt/c/Users/Owner/Game/%2e%2e/private.pdf', '/mnt/c/Users/Owner/Game/secrets/report.pdf', 'https://example.com/a.pdf', '/mnt/c/Users/Owner/Game/a%00.pdf']) {
       expect(botArtifactLinks(normalizeBotArtifactLinks(`[PDF](<${path}>)`, roots))).toEqual([]);
     }
     const percent = normalizeBotArtifactLinks('[PDF](</game/100%2520done.pdf>)', ['/game']);
     expect(botArtifactLinks(percent)[0].path).toBe('100%20done.pdf');
+  });
+
+  it('normalizes owner file URLs inside host, Windows and WSL roots without admitting other hosts or traversal', () => {
+    for (const [url, root] of [
+      ['file:///Users/owner/game/report%20one.pdf', '/Users/owner/game'],
+      ['file:///C:/Users/Owner/Game/report%20one.pdf', 'C:\\Users\\Owner\\Game'],
+      ['file:///mnt/c/Users/Owner/Game/report%20one.pdf', '/mnt/c/Users/Owner/Game'],
+      ['file://wsl.localhost/Ubuntu/home/owner/game/report%20one.pdf', '\\\\wsl.localhost\\Ubuntu\\home\\owner\\game'],
+    ]) {
+      const normalized = normalizeBotArtifactLinks(`[PDF](${url} "Report")`, [root]);
+      expect(botArtifactLinks(normalized)).toMatchObject([{ path: 'report one.pdf' }]);
+    }
+    for (const url of ['file:///Users/owner/game/%2e%2e/private.pdf', 'file://remote/Users/owner/game/report.pdf', 'file:///Users/owner/game/report.pdf?token=private', 'file:///Users/owner/game/a%2fb.pdf']) {
+      expect(botArtifactLinks(normalizeBotArtifactLinks(`[PDF](${url})`, ['/Users/owner/game']))).toEqual([]);
+    }
   });
 
   it('accepts Telegram PDF/photo-only messages and Slack file shares without dropping the message', async () => {

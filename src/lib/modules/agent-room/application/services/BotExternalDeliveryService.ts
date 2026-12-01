@@ -2,7 +2,7 @@ import { botWorkflowRepository } from '../../infrastructure/repositories/BotWork
 import { botDeliveryRepository, type BotDelivery } from '../../infrastructure/repositories/BotDeliveryRepository.js';
 import { channelBindingRepository } from '../../infrastructure/repositories/ChannelBindingRepository.js';
 import { channelRepository } from '../../infrastructure/repositories/ChannelRepository.js';
-import { channelTextChunks, botArtifactText, botArtifactSchema, type BotArtifact } from '../../domain/bot-artifacts.js';
+import { channelTextChunks, botArtifactText, botArtifactSchema, hasUnresolvedBotArtifacts, type BotArtifact } from '../../domain/bot-artifacts.js';
 import { integrationExecutionService } from './IntegrationExecutionService.js';
 import type { ChannelBinding, ChannelMessage } from '../../domain/channels.js';
 
@@ -128,6 +128,12 @@ export class BotExternalDeliveryService {
       // Recheck a pause/revision immediately before the external effect.
       if (!await this.routineAllowed(delivery, message, binding)) {
         await botDeliveryRepository.settle(delivery, 'cancelled'); return;
+      }
+      if (!humanReply && hasUnresolvedBotArtifacts(message.body)) {
+        await botDeliveryRepository.settle(delivery, 'cancelled');
+        await channelBindingRepository.update(binding.id, { lastError: 'BOT_ATTACHMENT_OUTPUT_UNAVAILABLE' });
+        if (message.replyToId) await (await import('./BotStatusService.js')).botStatusService.failed(delivery.workspaceId, message.replyToId, 'BOT_ATTACHMENT_OUTPUT_UNAVAILABLE');
+        return;
       }
       if (binding.kind === 'simulator') {
         // "Testar como cliente": the reviewed reply passed every check above and is

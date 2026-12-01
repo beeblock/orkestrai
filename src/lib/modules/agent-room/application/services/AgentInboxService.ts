@@ -636,12 +636,12 @@ export class AgentInboxService {
                   const { channelService } = await import('./ChannelService.js');
                   try { await channelService.postStructuredResult(result.workspaceId, result.nodeId, source, result.body, result.id); }
                   catch (error) {
-                    if (!(error instanceof Error) || !/^BOT_PUBLIC_/.test(error.message)) throw error;
+                    if (!(error instanceof Error) || !(/^BOT_PUBLIC_/.test(error.message) || error.message === 'BOT_ATTACHMENT_OUTPUT_UNAVAILABLE')) throw error;
                     // An old/unapproved draft is permanently quarantined. Do
                     // not retry it on every sweep or restart the model.
-                    await channelService.modelFailure(result.workspaceId, source, 'turn');
+                    await channelService.modelFailure(result.workspaceId, source, 'turn', error.message);
                     const original = await channelRepository.find(result.workspaceId, source);
-                    if (typeof original?.meta.bindingId === 'string') {
+                    if (typeof original?.meta.bindingId === 'string' && /^BOT_PUBLIC_/.test(error.message)) {
                       const { botSafetyService } = await import('./BotSafetyService.js');
                       await botSafetyService.notice(result.workspaceId, result.nodeId, original.meta.bindingId, error);
                     }

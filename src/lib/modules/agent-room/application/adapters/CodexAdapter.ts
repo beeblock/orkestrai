@@ -16,6 +16,10 @@ function codexSandbox(request: AgentRunRequest) {
 }
 
 export const codexAdapter: AgentAdapter = {
+  async importNativeArtifacts(body, context) {
+    try { return await (await import('./codex-native-artifacts.js')).importCodexNativeArtifacts(body, context); }
+    catch { throw new Error('BOT_ATTACHMENT_OUTPUT_UNAVAILABLE'); }
+  },
   createStructuredProcess: createCodexStructuredProcess,
   structuredTransportName: 'Codex App Server',
   id: 'codex',

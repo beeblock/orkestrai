@@ -367,7 +367,7 @@
           <a href="#changelog" class="anchor-link" aria-label={m['docs.anchor_aria']({ title: m['docs.changelog_title']() })}>#</a>
         </header>
         <div class="grid">
-          {#each changelog as entry (entry.date)}
+          {#each changelog as entry}
             <details class="group border-t border-[var(--line)] first:border-t-0">
               <summary class="flex min-h-12 cursor-pointer list-none items-center gap-3 py-3 outline-none transition-colors hover:text-[var(--app-accent)] focus-visible:ring-2 focus-visible:ring-[var(--app-accent)]/45 [&::-webkit-details-marker]:hidden">
                 <span class="min-w-0 flex-1 text-xs font-semibold text-[var(--cyan)] tabular-nums">{entry.date}</span>

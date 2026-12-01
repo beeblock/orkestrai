@@ -391,6 +391,24 @@ describe('personal bot boundaries and persistence', () => {
     expect(await botResultRepository.pending()).toEqual([]);
   });
 
+  it('quarantines an unavailable generated file once without rerunning the model or reporting a security incident', async () => {
+    const f = await fixture();
+    vi.spyOn(agentInboxService, 'kick').mockImplementation(() => {});
+    const source = await channelRepository.save({ workspaceId: f.workspace.id, channel: `dm:${f.bot.id}`, authorKind: 'owner', body: 'Send my image' });
+    const packet = await agentInboxService.enqueueDeferred({ workspaceId: f.workspace.id, toNodeId: f.bot.id, kind: 'owner', content: 'Send my image', metadata: { channelMessageId: source.id } });
+    await botResultRepository.save({ id: uuidv7(), workspaceId: f.workspace.id, nodeId: f.bot.id, messageIds: [packet.envelope.id], body: '[Image](file:///missing/image.png)' });
+    const dispatcher = new AgentInboxService(), post = vi.spyOn(channelService, 'postStructuredResult'), notice = vi.spyOn(botSafetyService, 'notice');
+    try {
+      await (dispatcher as any).recoverStructuredResults();
+      await (dispatcher as any).recoverStructuredResults();
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(notice).not.toHaveBeenCalled();
+      expect(await botResultRepository.pending()).toEqual([]);
+      expect((await channelRepository.find(f.workspace.id, source.id))?.meta).toMatchObject({ modelFailureKind: 'artifact', modelFailureCode: 'BOT_ATTACHMENT_OUTPUT_UNAVAILABLE' });
+      expect((await channelRepository.list(f.workspace.id, source.channel)).filter(message => message.authorKind === 'agent')).toEqual([]);
+    } finally { dispatcher.reset(); }
+  });
+
   it('never routes a native final into another bot direct chat or an archived group', async () => {
     const f = await fixture(), group = await f.group();
     const dm = await channelRepository.save({ workspaceId: f.workspace.id, channel: `dm:${f.peer.id}`, authorKind: 'owner', body: 'Private' });

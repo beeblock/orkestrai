@@ -5,6 +5,16 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
+## 0.57.1 - 2026-11-30
+
+### Fixed
+
+- Send images from the owner bot’s own Codex generation cache as native WhatsApp attachments, including file URLs. Import only images from tracked conversations and the selected native/WSL account, with bounded reads, symlink checks and immutable workspace copies. Workspace PDFs and other supported files keep using the same verified attachment pipeline; public customer workers do not gain host-file access.
+- Never mark a local file link as successful external file delivery. Unavailable output produces a specific notice, and stored failed results stop retrying without launching another model turn.
+- Open How to use from the top menu even when changelog entries share dates or titles. Verify menu navigation and reloading in Portuguese, English and Spanish.
+- Run the unchanged signed Apple Silicon package verification on the macos-26 ARM runner after macos-15 runner allocation failed during the previous release. Keep all platform and publication gates.
+- Re-review the existing exact dependency mitigations for 0.57.1 through December 3, 2026 UTC, without extending older windows or accepting new moderate-or-higher advisories. These are application mitigations, not upstream fixes.
+
 ## 0.57.0 - 2026-11-30
 
 ### Added

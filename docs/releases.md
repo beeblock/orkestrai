@@ -151,7 +151,7 @@ antes de copiar para o aplicativo e assinar. Preserva os modelos já baixados.
 `validate-voice-runtime.mjs` verifica a estrutura e executa o addon com um WAV
 curto em Node real, incluindo os buffers externos que o Electron não permite.
 Os jobs Intel, Windows e Linux executam esse teste no pacote final. Um job
-separado em `macos-15` ARM64 extrai o ZIP assinado, verifica sua assinatura e
+separado em `macos-26` ARM64 extrai o ZIP assinado, verifica sua assinatura e
 executa o mesmo teste sem instalar dependências do projeto ou baixar modelos.
 A publicação depende desse job. Isso prova o carregamento nativo e buffers,
 não a permissão do microfone nem a inferência de todos os modelos; esses

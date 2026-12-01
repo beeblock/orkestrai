@@ -6501,6 +6501,7 @@
   "bots.failure_quota": "No pude completar esta solicitud: la cuenta alcanzó un límite de uso. La solicitud y los adjuntos se conservaron. Cambia la cuenta del bot o espera a que se renueve el límite antes de reintentar.",
   "bots.failure_account": "No pude completar esta solicitud: la cuenta necesita autenticación. Reconéctala en Orkestrai. No envíes contraseñas ni tokens por este chat.",
   "bots.failure_attachment": "No pude leer un adjunto de esta solicitud. Reenvía el archivo o audio original; no inventaré su contenido.",
+  "bots.failure_artifact": "No pude enviar el archivo generado. Pídeme que intente enviarlo de nuevo.",
   "bots.failure_connection": "La conexión con el modelo se interrumpió antes de completar esta solicitud. Se conservó el pedido. Revisa la conexión del bot en Orkestrai antes de reintentar.",
   "bots.failure_safety": "No pude completar esta solicitud con los permisos y reglas de este canal. El dueño puede revisar la protección del bot en Orkestrai.",
   "bots.failure_generic": "No pude completar esta solicitud. Se conservó en Orkestrai para revisar el fallo. No consideres el trabajo entregado.",

@@ -80,7 +80,7 @@ describe('release artifact validation', () => {
   it('blocks publication until every packaged voice runtime executes on its native CPU', () => {
     const workflow = parse(readFileSync('.github/workflows/release.yml', 'utf8'));
     const arm = workflow.jobs['verify-macos-arm64-voice'];
-    expect(arm['runs-on']).toBe('macos-15');
+    expect(arm['runs-on']).toBe('macos-26');
     expect(arm.needs).toEqual(['validate', 'build-macos']);
     expect(arm.steps[0].with.ref).toBe('${{ needs.validate.outputs.source_sha }}');
     expect(arm.steps.find((step: { name?: string }) => step.name === 'Set up native ARM64 Node.js').with.architecture).toBe('arm64');

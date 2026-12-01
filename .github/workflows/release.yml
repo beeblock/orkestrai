@@ -286,7 +286,7 @@ jobs:
     name: Verify packaged voice on Apple Silicon
     if: github.event_name != 'workflow_dispatch' || !inputs.windows_only
     needs: [validate, build-macos]
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 10
     steps:
       - name: Checkout tagged source

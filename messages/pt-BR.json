@@ -6501,6 +6501,7 @@
   "bots.failure_quota": "Não consegui concluir este pedido: a conta atingiu um limite de uso. O pedido e os anexos foram preservados. Troque a conta do bot ou aguarde a renovação antes de tentar novamente.",
   "bots.failure_account": "Não consegui concluir este pedido: a conta precisa de autenticação. Reconecte-a no Orkestrai. Não envie senhas ou tokens neste chat.",
   "bots.failure_attachment": "Não consegui ler um anexo deste pedido. Reenvie o arquivo ou áudio original; não vou inventar o conteúdo ausente.",
+  "bots.failure_artifact": "Não consegui enviar o arquivo gerado. Peça para eu tentar enviar novamente.",
   "bots.failure_connection": "A conexão com o modelo foi interrompida antes de concluir este pedido. O pedido foi preservado. Confira a conexão do bot no Orkestrai antes de tentar novamente.",
   "bots.failure_safety": "Não consegui concluir este pedido dentro das permissões e regras configuradas para este canal. O dono pode conferir a proteção do bot no Orkestrai.",
   "bots.failure_generic": "Não consegui concluir este pedido. Ele foi preservado no Orkestrai para verificar a falha. Não considere o trabalho entregue.",

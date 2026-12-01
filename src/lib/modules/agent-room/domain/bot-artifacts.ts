@@ -8,12 +8,43 @@ Object.assign(mime, { md: 'text/markdown', json: 'application/json', zip: 'appli
   odt: 'application/vnd.oasis.opendocument.text', ods: 'application/vnd.oasis.opendocument.spreadsheet', odp: 'application/vnd.oasis.opendocument.presentation',
   rtf: 'application/rtf', webm: 'video/webm', m4a: 'audio/mp4', flac: 'audio/flac' });
 
-function links(): RegExp { return /!?\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^\s)]+))\s*\)/g; }
+function links(): RegExp { return /!?\[([^\]\n]*)\]\(\s*(?:<([^>\n]+)>|([^\s)]+))(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\s*\)/g; }
 function decodedPath(value: string): string | null {
   try {
     const path = decodeURIComponent(value).replace(/\\/g, '/').replace(/^\.\//, '');
     return !path || /[\u0000-\u001f\u007f]/.test(path) || path.split('/').some(part => part === '..' || /^(?:\.env|credentials?|secrets?)(?:\.|$)/i.test(part)) ? null : path;
   } catch { return null; }
+}
+
+/** Lexical file URL decoding only; callers must still prove ownership and read policy. */
+function localPath(value: string): string | null {
+  const decoded = decodedPath(value);
+  if (!decoded || !/^file:/i.test(decoded)) return decoded;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'file:' || url.username || url.password || url.search || url.hash || /%(?:2f|5c)/i.test(url.pathname)) return null;
+    const path = decodedPath(url.pathname);
+    if (!path) return null;
+    if (url.hostname && url.hostname !== 'localhost') return `//${url.hostname}${path}`;
+    return /^\/[a-z]:\//i.test(path) ? path.slice(1) : path;
+  } catch { return null; }
+}
+
+export function botLocalArtifactReferences(body: string): Array<{ source: string; path: string; image: boolean }> {
+  const result = [];
+  for (const match of body.matchAll(links())) {
+    const path = localPath(match[2] ?? match[3]);
+    if (!path || !/^(?:\/|[a-z]:\/)/i.test(path) || path.length > 2000) continue;
+    const contentType = mime[path.split('.').at(-1)?.toLowerCase() ?? ''];
+    if (contentType) result.push({ source: match[0], path, image: contentType.startsWith('image/') });
+    if (result.length === 6) break;
+  }
+  return result;
+}
+
+/** Local URLs are not usable external delivery; never report them as a successful file send. */
+export function hasUnresolvedBotArtifacts(body: string): boolean {
+  return [...body.matchAll(links())].some(match => /^file:/i.test(match[2] ?? match[3])) || botLocalArtifactReferences(body).length > 0;
 }
 
 /** Map only explicit absolute links under an authenticated workspace root.
@@ -23,7 +54,7 @@ function decodedPath(value: string): string | null {
  */
 export function normalizeBotArtifactLinks(body: string, workspaceRoots: readonly string[]): string {
   return body.replace(links(), (whole, label, angle, bare) => {
-    const path = decodedPath(angle ?? bare);
+    const path = localPath(angle ?? bare);
     if (!path || !mime[path.split('.').at(-1)?.toLowerCase() ?? '']) return whole;
     for (const candidate of workspaceRoots) {
       const root = candidate.replace(/\\/g, '/').replace(/\/+$/, '');
