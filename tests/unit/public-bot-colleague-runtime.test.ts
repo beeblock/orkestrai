@@ -111,4 +111,23 @@ describe('public turn that asks a colleague bot', () => {
     expect(state.colleagueFailed).not.toHaveBeenCalled();
     await driver.close();
   });
+
+  it('shortens a complete answer that is over the chat limit, then reviews the shorter one, instead of failing', async () => {
+    state.begin.mockResolvedValue({ workspaceId: 'workspace', nodeId: 'jarvis', bindingId: 'binding', source: { body: 'Lista tudo' },
+      policy: { publicInstructions: 'Customer service', publicKnowledge: '', colleagues: [], webSearch: false, maxReplyCharacters: 60 } });
+    state.tools.mockResolvedValue([]);
+    const prompts: string[] = [];
+    const long = 'Produto A, produto B, produto C, produto D, produto E, produto F, produto G, produto H.';
+    let call = 0;
+    const driver = new BotStructuredDriver('claude', { ...options, personalBot: true }, () => {
+      const index = call++;
+      return { run: async (input: StructuredTurn) => { prompts.push(input.prompt); return index === 0 ? long : index === 1 ? 'Os principais: A, B e C. Quer o resto?' : '{"allow":true}'; }, close: async () => {} };
+    });
+    await expect(driver.run(turn())).resolves.toBe('Os principais: A, B e C. Quer o resto?');
+    expect(prompts[1]).toContain(`over this chat's limit of 60`);
+    expect(prompts[1]).toContain(long);
+    expect(JSON.parse(prompts[2])).toMatchObject({ candidate: 'Os principais: A, B e C. Quer o resto?' });
+    expect(state.validateReply).toHaveBeenCalledWith(expect.anything(), 'Os principais: A, B e C. Quer o resto?');
+    await driver.close();
+  });
 });
