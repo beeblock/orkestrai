@@ -125,7 +125,8 @@ export class BotSafetyService {
     for (const route of policy.externalConsults) {
       if (previous?.externalConsults.some(existing => digest(existing) === digest(route))) continue;
       if (credentials.test(`${route.name}\n${route.covers}\n${route.prefix}`)) throw new Error('BOT_PUBLIC_COPY_CONTAINS_SECRET');
-      if (route.botSenders.includes(route.chatId)) throw new Error('BOT_EXTERNAL_ROUTE_INVALID');
+      // In a group the bot is one participant; in a private chat the contact itself is the bot.
+      if (!route.chatId.endsWith('@g.us') && !route.botSenders.includes(route.chatId)) throw new Error('BOT_EXTERNAL_ROUTE_INVALID');
       // Any workspace may reuse a linked account; it must exist and be enabled.
       const { botConnectionRepository } = await import('../../infrastructure/repositories/BotConnectionRepository.js');
       if (!(await botConnectionRepository.findById(route.connectionId))?.enabled) throw new Error('BOT_EXTERNAL_ROUTE_INVALID');

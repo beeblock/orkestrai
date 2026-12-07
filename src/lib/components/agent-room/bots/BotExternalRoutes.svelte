@@ -20,7 +20,8 @@
   type Sender = { id: string; name: string; lastSeenAt: string };
   let connections = $state<Connection[]>([]);
   let draft = $state<BotExternalRoute | null>(null), editingId = $state<string | null>(null);
-  let senders = $state<Sender[]>([]), manualSender = $state(''), loadingSenders = $state(false), invalid = $state(false);
+  let senders = $state<Sender[]>([]), manualSender = $state(''), manualChat = $state(''), loadingSenders = $state(false), invalid = $state(false);
+  const isGroup = (jid: string) => jid.endsWith('@g.us');
   const controller = new AbortController();
   const timeouts = [30, 60, 90, 120, 150];
   const base = $derived(`/api/agent-room/workspaces/${workspaceId}/bots`);
@@ -47,6 +48,20 @@
       const result = await botApi<{ senders: Sender[] }>(base, { command: 'external_targets', nodeId: botId, integrationId: draft.connectionId, chatId: draft.chatId }, controller.signal);
       senders = result.senders;
     } catch { senders = []; } finally { loadingSenders = false; }
+  }
+  /** In a private chat the contact itself is the bot. */
+  function chooseChat(value: string) {
+    if (!draft || !value) return;
+    draft.chatId = value;
+    draft.botSenders = isGroup(value) ? [] : [value];
+    senders = [];
+    if (isGroup(value)) void loadSenders();
+  }
+  function usePrivateNumber() {
+    const raw = manualChat.trim().replace(/^\+/, '').replace(/[\s().-]/g, '');
+    if (!/^\d{8,15}$/.test(raw)) return;
+    chooseChat(`${raw}@s.whatsapp.net`);
+    manualChat = '';
   }
   function toggleSender(id: string, on: boolean) {
     if (!draft) return;
@@ -89,12 +104,15 @@
         </Select.Root>
       </div>
       <div class="grid gap-1.5"><span class="text-sm font-medium">{m['bots.external_chat']()}</span>
-        <Select.Root type="single" value={draft.chatId} onValueChange={value => { if (draft && value) { draft.chatId = value; draft.botSenders = []; void loadSenders(); } }}>
+        <Select.Root type="single" value={draft.chatId} onValueChange={value => chooseChat(value)}>
           <Select.Trigger class="w-full min-w-0" aria-label={m['bots.external_chat']()}><span class="min-w-0 truncate">{chats.find(chat => chat.id === draft?.chatId)?.name ?? (draft.chatId || m['bots.external_choose']())}</span></Select.Trigger>
           <Select.Content>{#each chats as chat (chat.id)}<Select.Item value={chat.id} label={chat.name}>{chat.name}</Select.Item>{/each}</Select.Content>
         </Select.Root>
+        <div class="flex gap-2"><Input bind:value={manualChat} placeholder={m['bots.external_chat_number']()} aria-label={m['bots.external_chat_number']()} onkeydown={(event: KeyboardEvent) => { if (event.key === 'Enter') { event.preventDefault(); usePrivateNumber(); } }} /><Button type="button" variant="outline" size="sm" onclick={usePrivateNumber}>{m['bots.external_use_chat_number']()}</Button></div>
       </div>
-      {#if draft.chatId}
+      {#if draft.chatId && !isGroup(draft.chatId)}
+        <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.external_private_chat']()}</p>
+      {:else if draft.chatId}
         <div class="grid gap-2">
           <div class="flex items-center justify-between gap-2"><span class="text-sm font-medium">{m['bots.external_who']()}</span>
             <Button type="button" variant="ghost" size="sm" disabled={loadingSenders} onclick={() => void loadSenders()}><RefreshCw size={14} class={loadingSenders ? 'animate-spin' : ''} />{m['bots.external_refresh']()}</Button></div>
@@ -108,7 +126,7 @@
           <div class="flex gap-2"><Input bind:value={manualSender} placeholder={m['bots.external_number']()} aria-label={m['bots.external_number']()} onkeydown={(event: KeyboardEvent) => { if (event.key === 'Enter') { event.preventDefault(); addManual(); } }} /><Button type="button" variant="outline" size="sm" onclick={addManual}>{m['bots.external_add_number']()}</Button></div>
         </div>
       {/if}
-      <label class="flex items-start gap-3 text-sm"><Checkbox checked={draft.mention} onCheckedChange={(value: unknown) => { if (draft) draft.mention = value === true; }} /><span>{m['bots.external_mention']()}</span></label>
+      {#if !draft.chatId || isGroup(draft.chatId)}<label class="flex items-start gap-3 text-sm"><Checkbox checked={draft.mention} onCheckedChange={(value: unknown) => { if (draft) draft.mention = value === true; }} /><span>{m['bots.external_mention']()}</span></label>{/if}
       <label class="grid gap-1.5 text-sm font-medium">{m['bots.external_prefix']()}<Input bind:value={draft.prefix} maxlength={40} placeholder="/pergunta" /></label>
       <div class="grid gap-1.5"><span class="text-sm font-medium">{m['bots.external_timeout']()}</span>
         <Select.Root type="single" value={String(draft.timeoutSeconds)} onValueChange={value => { if (draft && value) draft.timeoutSeconds = Number(value); }}>

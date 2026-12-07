@@ -74,6 +74,9 @@ describe('a customer bot asking a third-party bot over WhatsApp', () => {
     await expect(botSafetyService.validateSettings(f.workspace.id, f.policy, undefined, f.bot.id)).resolves.toMatchObject({ externalConsults: [expect.objectContaining({ id: f.route.id })] });
     await expect(botSafetyService.validateSettings(f.workspace.id, { ...f.policy, externalConsults: [{ ...f.route, id: uuidv7(), connectionId: uuidv7() }] }, undefined, f.bot.id)).rejects.toThrow('BOT_EXTERNAL_ROUTE_INVALID');
     await expect(botSafetyService.validateSettings(f.workspace.id, { ...f.policy, externalConsults: [{ ...f.route, id: uuidv7(), name: 'senha: hunter2hunter2' }] }, undefined, f.bot.id)).rejects.toThrow('BOT_PUBLIC_COPY_CONTAINS_SECRET');
+    // A private chat route: the contact itself is the bot; another sender there is refused.
+    await expect(botSafetyService.validateSettings(f.workspace.id, { ...f.policy, externalConsults: [{ ...f.route, id: uuidv7(), chatId: thirdParty, botSenders: [thirdParty] }] }, undefined, f.bot.id)).resolves.toBeDefined();
+    await expect(botSafetyService.validateSettings(f.workspace.id, { ...f.policy, externalConsults: [{ ...f.route, id: uuidv7(), chatId: thirdParty, botSenders: ['5521911112222@s.whatsapp.net'] }] }, undefined, f.bot.id)).rejects.toThrow('BOT_EXTERNAL_ROUTE_INVALID');
     const payload = f.bot.payload as TerminalNodePayload;
     const legacy = { ...payload, botSafety: (({ colleagues: _c, externalConsults: _e, ...rest }) => rest)(botSafetySchema.parse({ publicInstructions: 'Customer service for the shop.' })) } as TerminalNodePayload;
     expect(botSafetyService.policyIdentity(legacy)).toBe(botSafetyService.policyIdentity({ ...legacy, botSafety: botSafetySchema.parse({ publicInstructions: 'Customer service for the shop.' }) } as TerminalNodePayload));
@@ -176,5 +179,15 @@ describe('a customer bot asking a third-party bot over WhatsApp', () => {
     await receive(thirdPartyLid, { extendedTextMessage: { text: 'Temos 1.', contextInfo: { stanzaId: '3E4B0A00000000000000000000000005' } } });
     await expect(hidden).resolves.toBe('Temos 1.');
     expect(link.zapo.lidsFor).toHaveBeenCalledWith([thirdParty]);
+
+    // A private chat: no mention, and the reply may come back under the contact's private identity.
+    const privateRoute = { ...route, chatId: thirdParty, botSenders: [thirdParty], prefix: '' };
+    const direct = service.askExternal(f.workspace.id, f.bot.id, privateRoute, 'Tem retrovisor?', '3E4B0A00000000000000000000000006');
+    await vi.waitFor(() => expect(sent).toHaveLength(5));
+    expect(sent[4]).toMatchObject({ jid: thirdParty, content: { text: 'Tem retrovisor?' } });
+    expect((service as any).externalWaits.has(`${f.account.id}:${thirdPartyLid}`)).toBe(true);
+    await (service as any).receive(link, { key: { remoteJid: thirdPartyLid, id: uuidv7() }, message: { extendedTextMessage: { text: 'Sim, temos 2.', contextInfo: { stanzaId: '3E4B0A00000000000000000000000006' } } }, pushName: 'Fornecedor' });
+    await expect(direct).resolves.toBe('Sim, temos 2.');
+    expect((service as any).externalWaits.size).toBe(0);
   });
 });

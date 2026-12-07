@@ -640,17 +640,19 @@ export class WhatsAppBotService {
     const own = link.socket.user?.id ?? '';
     if (route.botSenders.some(sender => sameWhatsAppAccount(sender, own))) throw new Error('BOT_EXTERNAL_ROUTE_INVALID');
     // A typed phone number also matches the participant's private group identity (LID).
-    const phones = route.botSenders.filter(sender => sender.endsWith('@s.whatsapp.net'));
+    const phones = [...new Set([...route.botSenders, route.chatId].filter(jid => jid.endsWith('@s.whatsapp.net')))];
     const lids = phones.length ? await (link.zapo?.lidsFor(phones) ?? Promise.resolve([])).catch(() => [] as string[]) : [];
     const senders = [...new Set([...route.botSenders, ...lids])];
-    const key = `${route.connectionId}:${route.chatId}`;
-    const mention = route.mention ? route.botSenders[0] : null;
+    // A private chat may come back under the contact's private identity (LID) instead of its number.
+    const chats = route.chatId.endsWith('@g.us') ? [route.chatId] : [...new Set([route.chatId, ...lids.filter(lid => senders.includes(lid))])];
+    const keys = chats.map(chat => `${route.connectionId}:${chat}`);
+    const mention = route.mention && route.chatId.endsWith('@g.us') ? route.botSenders[0] : null;
     const text = [route.prefix, mention ? `@${mention.split('@')[0]}` : '', question].filter(Boolean).join(' ').slice(0, 4_000);
     let finish!: (answer: string | null) => void;
     const answer = new Promise<string | null>(resolve => { finish = resolve; });
     const wait: ExternalWait = { chatId: route.chatId, senders, questionId, replies: [], settle: null, finish };
     // Registered before sending, so a fast reply cannot be missed.
-    this.externalWaits.set(key, wait);
+    for (const key of keys) this.externalWaits.set(key, wait);
     const timeout = setTimeout(() => finish(wait.replies.length ? wait.replies.join('\n') : null), route.timeoutSeconds * 1000);
     const abort = () => finish(null);
     signal?.addEventListener('abort', abort, { once: true });
@@ -669,7 +671,7 @@ export class WhatsAppBotService {
     } finally {
       clearTimeout(timeout); if (wait.settle) clearTimeout(wait.settle);
       signal?.removeEventListener('abort', abort);
-      if (this.externalWaits.get(key) === wait) this.externalWaits.delete(key);
+      for (const key of keys) if (this.externalWaits.get(key) === wait) this.externalWaits.delete(key);
     }
   }
 
