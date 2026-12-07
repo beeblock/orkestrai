@@ -639,12 +639,16 @@ export class WhatsAppBotService {
     if (link.state !== 'connected' || !link.socket) throw new Error('WHATSAPP_NOT_CONNECTED');
     const own = link.socket.user?.id ?? '';
     if (route.botSenders.some(sender => sameWhatsAppAccount(sender, own))) throw new Error('BOT_EXTERNAL_ROUTE_INVALID');
+    // A typed phone number also matches the participant's private group identity (LID).
+    const phones = route.botSenders.filter(sender => sender.endsWith('@s.whatsapp.net'));
+    const lids = phones.length ? await (link.zapo?.lidsFor(phones) ?? Promise.resolve([])).catch(() => [] as string[]) : [];
+    const senders = [...new Set([...route.botSenders, ...lids])];
     const key = `${route.connectionId}:${route.chatId}`;
     const mention = route.mention ? route.botSenders[0] : null;
     const text = [route.prefix, mention ? `@${mention.split('@')[0]}` : '', question].filter(Boolean).join(' ').slice(0, 4_000);
     let finish!: (answer: string | null) => void;
     const answer = new Promise<string | null>(resolve => { finish = resolve; });
-    const wait: ExternalWait = { chatId: route.chatId, senders: route.botSenders, questionId, replies: [], settle: null, finish };
+    const wait: ExternalWait = { chatId: route.chatId, senders, questionId, replies: [], settle: null, finish };
     // Registered before sending, so a fast reply cannot be missed.
     this.externalWaits.set(key, wait);
     const timeout = setTimeout(() => finish(wait.replies.length ? wait.replies.join('\n') : null), route.timeoutSeconds * 1000);

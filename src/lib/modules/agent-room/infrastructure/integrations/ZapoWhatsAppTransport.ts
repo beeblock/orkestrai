@@ -109,5 +109,11 @@ export class ZapoWhatsAppTransport {
     }); });
     return socket;
   }
+  /** Private group identities (LIDs) of phone JIDs; groups that hide numbers show participants only by LID. */
+  async lidsFor(phoneJids: readonly string[]): Promise<string[]> {
+    if (!this.active || !phoneJids.length) return [];
+    const results = await this.active.profile.getLidsByPhoneNumbers(phoneJids.slice(0, 10).map(jid => jid.split('@')[0]));
+    return results.flatMap(result => result.exists && result.lidJid ? [result.lidJid] : []);
+  }
   async close() { if (this.active) await this.active.disconnect(); await this.shutdown; this.active = null; }
 }

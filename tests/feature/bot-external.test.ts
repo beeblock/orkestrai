@@ -168,5 +168,13 @@ describe('a customer bot asking a third-party bot over WhatsApp', () => {
       await expect(silent).resolves.toBeNull();
     } finally { vi.useRealTimers(); }
     await expect(service.askExternal(f.workspace.id, f.bot.id, { ...route, botSenders: [own] }, 'Oi', '3E4B0A00000000000000000000000004')).rejects.toThrow('BOT_EXTERNAL_ROUTE_INVALID');
+
+    // In groups that hide numbers, a typed phone number still matches the participant's private identity.
+    link.zapo = { lidsFor: vi.fn(async (phones: string[]) => phones.includes(thirdParty) ? [thirdPartyLid] : []) };
+    const hidden = service.askExternal(f.workspace.id, f.bot.id, route, 'Tem lanterna?', '3E4B0A00000000000000000000000005');
+    await vi.waitFor(() => expect(sent).toHaveLength(4));
+    await receive(thirdPartyLid, { extendedTextMessage: { text: 'Temos 1.', contextInfo: { stanzaId: '3E4B0A00000000000000000000000005' } } });
+    await expect(hidden).resolves.toBe('Temos 1.');
+    expect(link.zapo.lidsFor).toHaveBeenCalledWith([thirdParty]);
   });
 });
