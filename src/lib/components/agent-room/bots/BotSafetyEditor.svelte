@@ -13,6 +13,7 @@
   import { botSafetySchema, type BotSafetySettings } from '$lib/modules/agent-room/contracts/schemas/bot-safety.schema.js';
   import type { PersonalBotSummary } from '$lib/modules/agent-room/contracts/schemas/personal-bot.schema.js';
   import { botApi } from './bot-api.js';
+  import BotExternalRoutes from './BotExternalRoutes.svelte';
   import * as m from '$lib/paraglide/messages.js';
 
   let { workspaceId, bot, layout = 'dialog', onSaved, onClose = () => {} }: {
@@ -41,7 +42,7 @@
         validated.data = current;
         baseline = structuredClone(current); revision = saved.safetyRevision;
         onSaved();
-      } catch (failure) { error = failure instanceof Error && failure.message === 'BOT_PUBLIC_POLICY_CONFLICT' ? m['bots.safety_conflict']() : failure instanceof Error && failure.message === 'BOT_CONFIGURATION_BUSY' ? m['bots.edit_busy']() : failure instanceof Error && failure.message === 'BOT_COLLEAGUE_INVALID' ? m['bots.colleagues_invalid']() : m['bots.safety_save_failed'](); }
+      } catch (failure) { error = failure instanceof Error && failure.message === 'BOT_PUBLIC_POLICY_CONFLICT' ? m['bots.safety_conflict']() : failure instanceof Error && failure.message === 'BOT_CONFIGURATION_BUSY' ? m['bots.edit_busy']() : failure instanceof Error && failure.message === 'BOT_COLLEAGUE_INVALID' ? m['bots.colleagues_invalid']() : failure instanceof Error && failure.message === 'BOT_EXTERNAL_ROUTE_INVALID' ? m['bots.external_route_invalid']() : m['bots.safety_save_failed'](); }
       finally { saving = false; }
     },
   });
@@ -171,6 +172,10 @@
     <section class="bot-card" id="bot-colleague-settings" aria-labelledby="bot-colleagues-heading" data-testid="bot-colleagues">
       <header><h3 id="bot-colleagues-heading">{m['bots.colleagues']()}</h3><p>{m['bots.colleagues_hint']()}</p></header>
       {@render colleagueList()}
+    </section>
+    <section class="bot-card" id="bot-external-settings" aria-labelledby="bot-external-heading">
+      <header><h3 id="bot-external-heading">{m['bots.external_title']()}</h3><p>{m['bots.external_hint']()}</p></header>
+      <BotExternalRoutes {workspaceId} botId={bot.id} bind:routes={$data.externalConsults} />
     </section>
     <section class="bot-card" aria-labelledby="bot-owner-heading">
       <header><h3 id="bot-owner-heading">{m['bots.settings_owner']()}</h3><p>{m['bots.settings_owner_hint']()}</p></header>

@@ -1,9 +1,26 @@
 import { z } from 'zod/v3';
 import { BOT_COLLEAGUES } from '../../domain/bot-colleagues.js';
+import { BOT_EXTERNAL } from '../../domain/bot-external.js';
 
 const publicField = z.string().trim().min(1).max(160)
   .regex(/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/)
   .refine(value => !value.split('.').some(part => ['__proto__', 'constructor', 'prototype'].includes(part)));
+
+const whatsAppJid = z.string().trim().regex(/^\d{5,22}(?:-\d{1,22})?@(?:s\.whatsapp\.net|g\.us|lid)$/);
+export const botExternalRouteSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().trim().min(1).max(60),
+  covers: z.string().trim().min(1).max(400),
+  connectionId: z.string().uuid(),
+  chatId: whatsAppJid,
+  botSenders: z.array(whatsAppJid.refine(value => !value.endsWith('@g.us'))).min(1).max(BOT_EXTERNAL.maxSenders)
+    .refine(ids => new Set(ids).size === ids.length),
+  mention: z.boolean().default(true),
+  prefix: z.string().trim().max(40).refine(value => !/[\r\n\x00-\x1f]/.test(value)).default(''),
+  timeoutSeconds: z.number().int().min(BOT_EXTERNAL.minTimeoutSeconds).max(BOT_EXTERNAL.maxTimeoutSeconds).default(BOT_EXTERNAL.defaultTimeoutSeconds),
+  maxPerHour: z.number().int().min(1).max(60).default(BOT_EXTERNAL.defaultPerHour),
+}).strict();
+export type BotExternalRoute = z.infer<typeof botExternalRouteSchema>;
 
 /** Owner-controlled capabilities; never inferred from a customer's message. */
 export const botSafetySchema = z.object({
@@ -25,6 +42,9 @@ export const botSafetySchema = z.object({
   /** Other bots of this workspace that may answer this bot's factual questions during a customer chat. */
   colleagues: z.array(z.string().uuid()).max(BOT_COLLEAGUES.maxColleagues).default([])
     .refine(ids => new Set(ids).size === ids.length),
+  /** Owner-fixed routes to bots someone else runs, reached through a linked WhatsApp account. */
+  externalConsults: z.array(botExternalRouteSchema).max(BOT_EXTERNAL.maxRoutes).default([])
+    .refine(routes => new Set(routes.map(route => route.id)).size === routes.length),
 }).strict();
 
 export type BotSafetySettings = z.infer<typeof botSafetySchema>;

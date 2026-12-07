@@ -107,6 +107,18 @@
     return Array.isArray(value) ? value.flatMap(item => item && typeof item === 'object' && typeof item.title === 'string' && typeof item.question === 'string'
       ? [{ title: item.title.slice(0, 80), question: item.question.slice(0, 400), answer: typeof item.answer === 'string' ? item.answer.slice(0, 1200) : null, failed: item.failed === true }] : []).slice(0, 6) : [];
   }
+  type External = { name: string; question: string; answer: string | null; status: string };
+  /** Owner-only view of the questions this bot posted to third-party bots for this message. */
+  function externals(message: ChannelMessage): External[] {
+    const value = message.meta.externalConsults;
+    return Array.isArray(value) ? value.flatMap(item => item && typeof item === 'object' && typeof item.name === 'string' && typeof item.question === 'string'
+      ? [{ name: item.name.slice(0, 60), question: item.question.slice(0, 400), answer: typeof item.answer === 'string' ? item.answer.slice(0, 1200) : null, status: String(item.status ?? '') }] : []).slice(0, 4) : [];
+  }
+  function externalLabel(item: External): string {
+    return item.status === 'answered' ? m['bots.simulator_external_answered']({ name: item.name }) : item.status === 'no_answer' ? m['bots.simulator_external_no_answer']({ name: item.name })
+      : item.status === 'blocked' ? m['bots.simulator_external_blocked']({ name: item.name }) : item.status === 'waiting' ? m['bots.simulator_external_waiting']({ name: item.name })
+        : m['bots.simulator_external_failed']({ name: item.name });
+  }
   function reviewBlocked(message: ChannelMessage): boolean {
     return REVIEW_CODES.includes(String(message.meta.modelFailureCode ?? ''));
   }
@@ -127,6 +139,12 @@
     {#if message.meta.publicBotBlocked}<p class="note danger" role="alert">{m['bots.simulator_no_public_role']()}</p>
     {:else if message.meta.modelFailure && !reviewBlocked(message)}<p class="note danger" role="alert">{m['bots.simulator_failed']()}</p>
     {:else if reviewBlocked(message) && publicReviewReason(message.meta)}<p class="note danger" role="status">{publicReviewReason(message.meta)}</p>{/if}
+    {#if externals(message).length}
+      <div class="run consults" data-testid="bot-simulator-externals">
+        <p>{m['bots.simulator_externals']()}</p>
+        <ol>{#each externals(message) as item, index (index)}<li><strong>{externalLabel(item)}</strong><span>{item.question}</span>{#if item.answer}<span class="answer">{item.answer}</span>{/if}</li>{/each}</ol>
+      </div>
+    {/if}
     {#if consults(message).length}
       <div class="run consults" data-testid="bot-simulator-consults">
         <p>{m['bots.simulator_consults']()}</p>
@@ -163,6 +181,7 @@
         <Badge variant="secondary">{m['bots.simulator_badge']()}</Badge>
       </div>
       <Sheet.Description class="text-pretty text-[12px] leading-[1.5] text-[var(--app-text-muted)]">{m['bots.simulator_hint']()}</Sheet.Description>
+      {#if bot.safety.externalConsults?.length}<p class="note warning" role="note">{m['bots.simulator_external_real']()}</p>{/if}
     </Sheet.Header>
 
     <div class="settings" role="group" aria-label={m['bots.simulator_settings']()}>

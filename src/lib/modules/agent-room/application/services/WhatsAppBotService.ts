@@ -28,6 +28,8 @@ import * as m from '$lib/paraglide/messages.js';
 import type { ZapoSecureStore } from '../../infrastructure/integrations/ZapoSecureStore.js';
 import type { ZapoWhatsAppTransport } from '../../infrastructure/integrations/ZapoWhatsAppTransport.js';
 import type { WhatsAppTransport } from '../../infrastructure/integrations/WhatsAppTransport.js';
+import { BOT_EXTERNAL, externalReplyText, sameWhatsAppAccount } from '../../domain/bot-external.js';
+import type { BotExternalRoute } from '../../contracts/schemas/bot-safety.schema.js';
 
 const logger = { level: 'silent', child() { return this; }, trace() {}, debug() {}, info() {}, warn() {}, error() {} };
 type Link = {
@@ -39,12 +41,22 @@ type Link = {
   wakeDrain?: () => void;
   pending: WAMessage[]; saveTail: Promise<unknown>; draining: boolean; attempts: number; epoch: number;
   disconnectTimer?: ReturnType<typeof setTimeout> | null;
+  /** Who spoke recently in each chat, so the owner can point at a third-party bot (LID or phone JID). */
+  recentSenders?: Map<string, Map<string, { name: string; at: number }>>;
 };
 const PENDING_LIMIT = 64;
+/** One question to a third-party bot waiting for its reply in one chat of one linked account. */
+type ExternalWait = {
+  chatId: string; senders: string[]; questionId: string; replies: string[];
+  settle: ReturnType<typeof setTimeout> | null; finish: (answer: string | null) => void;
+};
 
 /** Linked-device WhatsApp. All keys and pending encrypted messages stay in desktop secure storage. */
 export class WhatsAppBotService {
   private links = new Map<string, Link>();
+  /** One open question per account and chat, so an unquoted reply can never answer the wrong customer. */
+  private externalWaits = new Map<string, ExternalWait>();
+  private externalQueues = new Map<string, Promise<unknown>>();
   private starts = new Map<string, Promise<Link>>();
   private lifecycle = new Map<string, Promise<unknown>>();
   private withLifecycle<T>(id: string, operation: () => Promise<T>): Promise<T> {
@@ -305,6 +317,9 @@ export class WhatsAppBotService {
     if (!sender || !message.message) return;
     const { normalizeMessageContent } = await import('@whiskeysockets/baileys');
     const content = normalizeMessageContent(message.message);
+    if (!message.key.fromMe) this.rememberSender(link, chat, sender, message.pushName);
+    // A third-party bot answering an open question is consumed here, never routed as a customer message.
+    if (!message.key.fromMe && this.externalReply(link, chat, sender, content as Record<string, unknown> | undefined)) return;
     if (!content?.conversation && !content?.extendedTextMessage && !content?.imageMessage && !content?.documentMessage && !content?.audioMessage) return;
     const discovered = link.chats.size < 1000 && !link.chats.has(chat);
     if (discovered) link.chats.set(chat, (message.pushName || chat).slice(0, 120));
@@ -579,6 +594,96 @@ export class WhatsAppBotService {
   async disconnectWorkspace(workspaceId: string) {
     for (const connection of await botConnectionRepository.list(workspaceId)) await this.disconnect(workspaceId, connection.id);
   }
+  private rememberSender(link: Link, chat: string, sender: string, pushName?: string | null) {
+    if (!chat.endsWith('@g.us') || sender === chat) return;
+    const chats = link.recentSenders ??= new Map();
+    let senders = chats.get(chat);
+    if (!senders) { if (chats.size >= 200) chats.delete(chats.keys().next().value!); senders = new Map(); chats.set(chat, senders); }
+    senders.delete(sender);
+    senders.set(sender, { name: String(pushName ?? '').replace(/[\u0000-\u001f]/g, '').slice(0, 80), at: Date.now() });
+    if (senders.size > 30) senders.delete(senders.keys().next().value!);
+  }
+
+  /** Chats of a linked account and who spoke recently in one of them, for the owner's third-party bot setup. */
+  async externalTargets(workspaceId: string, connectionId: string, chatId?: string) {
+    const connection = await botConnectionRepository.findById(connectionId);
+    if (!connection?.enabled) throw new Error('BOT_CONNECTION_UNAVAILABLE');
+    if (connection.workspaceId !== workspaceId) await this.require(connection.workspaceId, connection.id);
+    const link = this.links.get(connectionId);
+    const chats = [...(link?.chats ?? new Map<string, string>()).entries()].map(([id, name]) => ({ id, name })).filter(chat => validJid(chat.id)).slice(0, 1000);
+    const senders = chatId ? [...(link?.recentSenders?.get(chatId) ?? new Map()).entries()].reverse()
+      .map(([id, value]) => ({ id, name: value.name, lastSeenAt: new Date(value.at).toISOString() })) : [];
+    return { state: link?.state ?? 'offline', chats, senders };
+  }
+
+  /**
+   * Sends one question to a third-party bot in an owner-fixed chat and waits for its reply.
+   * A reply that quotes the question is taken at once; otherwise the next messages from the
+   * configured bot are collected for a short settle window. Returns null when nothing arrives.
+   */
+  async askExternal(workspaceId: string, nodeId: string, route: BotExternalRoute, question: string, questionId: string, signal?: AbortSignal): Promise<string | null> {
+    const key = `${route.connectionId}:${route.chatId}`;
+    const previous = this.externalQueues.get(key) ?? Promise.resolve();
+    const run = previous.catch(() => undefined).then(() => this.askExternalOnce(workspaceId, nodeId, route, question, questionId, signal));
+    this.externalQueues.set(key, run);
+    void run.finally(() => { if (this.externalQueues.get(key) === run) this.externalQueues.delete(key); }).catch(() => undefined);
+    return run;
+  }
+
+  private async askExternalOnce(workspaceId: string, nodeId: string, route: BotExternalRoute, question: string, questionId: string, signal?: AbortSignal): Promise<string | null> {
+    signal?.throwIfAborted();
+    const connection = await botConnectionRepository.findById(route.connectionId);
+    if (!connection?.enabled) throw new Error('BOT_CONNECTION_UNAVAILABLE');
+    await this.require(connection.workspaceId, connection.id);
+    const link = await this.open(connection);
+    if (link.state !== 'connected' || !link.socket) throw new Error('WHATSAPP_NOT_CONNECTED');
+    const own = link.socket.user?.id ?? '';
+    if (route.botSenders.some(sender => sameWhatsAppAccount(sender, own))) throw new Error('BOT_EXTERNAL_ROUTE_INVALID');
+    const key = `${route.connectionId}:${route.chatId}`;
+    const mention = route.mention ? route.botSenders[0] : null;
+    const text = [route.prefix, mention ? `@${mention.split('@')[0]}` : '', question].filter(Boolean).join(' ').slice(0, 4_000);
+    let finish!: (answer: string | null) => void;
+    const answer = new Promise<string | null>(resolve => { finish = resolve; });
+    const wait: ExternalWait = { chatId: route.chatId, senders: route.botSenders, questionId, replies: [], settle: null, finish };
+    // Registered before sending, so a fast reply cannot be missed.
+    this.externalWaits.set(key, wait);
+    const timeout = setTimeout(() => finish(wait.replies.length ? wait.replies.join('\n') : null), route.timeoutSeconds * 1000);
+    const abort = () => finish(null);
+    signal?.addEventListener('abort', abort, { once: true });
+    try {
+      await autonomyPolicyService.execute({ workspaceId, capability: 'integration', operation: 'whatsapp.linked.send_message',
+        target: route.chatId, mutation: true, risk: 'external_publication', actorType: 'agent', actorId: nodeId,
+        input: { externalRouteId: route.id, messageId: questionId }, network: { url: 'https://web.whatsapp.com/', method: 'POST' }, certainty: 'semantic' }, async () => {
+        if (link.stopped) throw new Error('BOT_CONNECTION_UNAVAILABLE');
+        const sent = await link.socket!.sendMessage(route.chatId, { text, ...(mention ? { mentions: [mention] } : {}) }, { messageId: questionId });
+        if (!sent?.key.id) throw new Error('WHATSAPP_DELIVERY_UNCONFIRMED');
+        return { messageIds: [sent.key.id] };
+      });
+      const reply = await answer;
+      signal?.throwIfAborted();
+      return reply ? reply.slice(0, BOT_EXTERNAL.maxAnswerCharacters) : null;
+    } finally {
+      clearTimeout(timeout); if (wait.settle) clearTimeout(wait.settle);
+      signal?.removeEventListener('abort', abort);
+      if (this.externalWaits.get(key) === wait) this.externalWaits.delete(key);
+    }
+  }
+
+  /** True when the message is the configured third-party bot answering the open question in this chat. */
+  private externalReply(link: Link, chat: string, sender: string, content: Record<string, unknown> | undefined): boolean {
+    const wait = this.externalWaits.get(`${link.connection.id}:${chat}`);
+    if (!wait || !wait.senders.some(item => sameWhatsAppAccount(item, sender))) return false;
+    const reply = externalReplyText(content);
+    if (!reply) return true;
+    wait.replies.push(reply.slice(0, BOT_EXTERNAL.maxAnswerCharacters));
+    const contexts = Object.values(content ?? {}).map(value => (value && typeof value === 'object' ? (value as { contextInfo?: { stanzaId?: string | null } }).contextInfo : undefined));
+    const quotesQuestion = contexts.some(context => context?.stanzaId === wait.questionId);
+    if (wait.settle) clearTimeout(wait.settle);
+    if (quotesQuestion) wait.finish(wait.replies.join('\n'));
+    else { wait.settle = setTimeout(() => wait.finish(wait.replies.join('\n')), BOT_EXTERNAL.settleMs); wait.settle.unref?.(); }
+    return true;
+  }
+
   async send(workspaceId: string, nodeId: string, bindingId: string, body: string, messageId: string, artifacts: BotArtifact[] = [], source?: import('../../domain/channels.js').ChannelMessage, beforeDispatch?: () => Promise<void>, actor: 'agent' | 'user' = 'agent') {
     const binding = await channelBindingRepository.find(workspaceId, bindingId);
     if (!binding?.enabled || binding.kind !== 'whatsapp' || binding.nodeId !== nodeId || !validJid(binding.externalChatId)) throw new Error('BOT_CONNECTION_UNAVAILABLE');

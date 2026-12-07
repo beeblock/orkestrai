@@ -132,6 +132,8 @@ and `orkestrai bot slack_manifest --task <id> --input '{}'` through the same bri
 
 **Colleague bots:** in **Bots → Settings → Colleagues it can ask**, choose which other bots of the workspace may answer a bot. While serving a customer, a question outside its own public role, public information and knowledge base becomes one short question to a colleague, answered in a separate model call from that colleague's public scope, knowledge base and web search setting only. The question is untrusted data, the colleague gets no actions, workflows, attachments or further consultations (at most 3 per message), and the output review still checks the final reply. **Test as customer** shows the owner each question and answer.
 
+**Third-party bots:** in **Bots → Settings → Third-party bots it can ask**, fix a route to a bot someone else runs in a WhatsApp group (linked account, chat, which participant is the bot, @ mention and/or command). The customer bot posts one short question after a personal-data check and a tool-free review, takes only that participant's reply (quoted, or its next messages), and answers the customer attributing the source. Questions are really sent, including from **Test as customer**; at most 2 per message, one open question per chat, with an hourly limit per route.
+
 One linked WhatsApp account can serve several bots in the same group, including
 bots in other workspaces. In each bot choose the account (accounts linked in
 other workspaces appear under **From other workspaces**), the group and distinct

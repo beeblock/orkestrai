@@ -72,6 +72,9 @@ export const personalBotCommandSchema = z.discriminatedUnion('command', [
   z.object({ command: z.literal('group_post'), groupId: z.string().uuid(), body: z.string().trim().min(1).max(8_000) }).strict(),
   z.object({ command: z.literal('connect'), binding: createChannelBindingSchema }).strict(),
   z.object({ command: z.literal('channel_targets'), nodeId: z.string().uuid(), integrationId: z.string().uuid() }).strict(),
+  /** Owner-only: a linked account's chats and who spoke recently in one of them (third-party bot setup). */
+  z.object({ command: z.literal('external_targets'), nodeId: z.string().uuid(), integrationId: z.string().uuid(),
+    chatId: z.string().regex(/^\d{5,22}(?:-\d{1,22})?@(?:s\.whatsapp\.net|g\.us|lid)$/).optional() }).strict(),
   updateChannelBindingSchema.extend({ command: z.literal('set_binding'), bindingId: z.string().uuid() }).strict(),
   z.object({ command: z.literal('disconnect'), bindingId: z.string().uuid() }).strict(),
   z.object({ command: z.literal('slack_manifest') }).strict(),

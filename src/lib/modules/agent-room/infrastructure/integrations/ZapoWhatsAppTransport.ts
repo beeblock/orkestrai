@@ -38,7 +38,11 @@ export class ZapoWhatsAppTransport {
       sendMessage: async (jid, content, options) => {
         if (!isCurrent() || blocked || this.auth.failed) throw new Error('WHATSAPP_CONNECTION_STALE');
         let body: WaSendMessageContent;
-        if ('text' in content && typeof content.text === 'string') body = content.text;
+        if ('text' in content && typeof content.text === 'string') {
+          // A mention reaches the other participant's client as a real @ notification.
+          const mentions = 'mentions' in content && Array.isArray(content.mentions) ? content.mentions.filter((jid): jid is string => typeof jid === 'string').slice(0, 5) : [];
+          body = mentions.length ? { type: 'text', text: content.text, contextInfo: { mentionedJids: mentions } } : content.text;
+        }
         else if ('image' in content && Buffer.isBuffer(content.image)) body = { type: 'image', media: content.image, mimetype: content.mimetype, caption: content.caption };
         else if ('document' in content && Buffer.isBuffer(content.document)) body = { type: 'document', media: content.document, mimetype: content.mimetype, fileName: content.fileName };
         else throw new Error('WHATSAPP_MEDIA_UNSUPPORTED');

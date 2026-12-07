@@ -37,7 +37,7 @@ function summary(node: { id: string; title: string | null; payload: unknown }): 
 }
 
 /** Owner-only: unreviewed owner text and the in-app test chat are never reachable through the agent bridge. */
-const OWNER_ONLY_COMMANDS = new Set(['conversation_messages', 'conversation_reply', 'simulator_transcript', 'simulator_send', 'simulator_reset']);
+const OWNER_ONLY_COMMANDS = new Set(['conversation_messages', 'conversation_reply', 'simulator_transcript', 'simulator_send', 'simulator_reset', 'external_targets']);
 
 export function botGroupChannel(id: string): string { return `botgroup:${id}`; }
 
@@ -407,6 +407,11 @@ export class PersonalBotService {
         return binding;
       }
       case 'slack_manifest': return (await import('../../domain/bot-channel-setup.js')).slackBotManifest();
+      case 'external_targets': {
+        await this.requireBot(workspaceId, input.nodeId);
+        const { whatsappBotService } = await import('./WhatsAppBotService.js');
+        return whatsappBotService.externalTargets(workspaceId, input.integrationId, input.chatId);
+      }
       case 'channel_targets': {
         await this.requireBot(workspaceId, input.nodeId);
         const { channelBridgeService } = await import('./ChannelBridgeService.js');

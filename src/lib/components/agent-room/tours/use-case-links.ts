@@ -18,6 +18,7 @@ export const USE_CASE_TOUR_IDS: Record<string, string> = {
   'whatsapp-group-routing': 'whatsapp-group-routing',
   'whatsapp-shared-account': 'whatsapp-shared-account',
   'bot-colleagues': 'bot-colleagues',
+  'bot-external-consults': 'bot-external-consults',
   'external-agent-messages': 'external-agent-messages',
   'attention-read-all': 'attention-read-all',
   'canvas-file-source': 'canvas-file-source',
