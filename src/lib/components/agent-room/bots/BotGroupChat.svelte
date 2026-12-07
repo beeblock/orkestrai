@@ -69,7 +69,6 @@
     <span class="to-label">{m['bots.group_to']()}</span>
     <button type="button" class="to-chip" onclick={() => address(everyoneMention)}>{everyoneMention}</button>
     {#each members as member (member.id)}<button type="button" class="to-chip" onclick={() => address(`@${member.title}`)}>@{member.title}{#if member.id === group.coordinatorId}<span class="coord">{m['bots.group_coordinator_tag']()}</span>{/if}</button>{/each}
-    <span class="to-hint">{m['bots.group_hint']()}</span>
   </div>
   {#if failed || staged.error}<p class="px-6 text-sm text-[var(--app-danger)]" role="alert">{staged.error || m['bots.error']()}</p>{/if}
   <div class="px-6">{#if staged.items.length}<AttachmentList {workspaceId} attachments={staged.items} compact onRemove={staged.sending ? undefined : staged.remove} />{/if}</div>
@@ -86,5 +85,4 @@
   .to-chip:hover { color: var(--app-text); background: var(--app-hover); }
   .to-chip:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
   .coord { padding: 0 6px; border-radius: 999px; background: var(--app-accent-soft); color: var(--app-text); font-size: 10.5px; }
-  .to-hint { flex-basis: 100%; font-size: 11.5px; line-height: 1.45; color: var(--app-text-muted); }
 </style>

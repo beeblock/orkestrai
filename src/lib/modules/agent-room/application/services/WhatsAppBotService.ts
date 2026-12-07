@@ -1,5 +1,5 @@
 import { botOwnerMessageService } from './BotOwnerMessageService.js';
-import { validWhatsAppJid as validJid, whatsAppInboundSender, whatsAppOutputId } from '../../domain/whatsapp-messages.js';
+import { validWhatsAppJid as validJid, whatsAppInboundSender, whatsAppOutputId, isWhatsAppOutputId } from '../../domain/whatsapp-messages.js';
 import { botConnectionRepository, type BotConnection } from '../../infrastructure/repositories/BotConnectionRepository.js';
 import { channelBindingRepository } from '../../infrastructure/repositories/ChannelBindingRepository.js';
 import { channelRepository } from '../../infrastructure/repositories/ChannelRepository.js';
@@ -57,6 +57,34 @@ export class WhatsAppBotService {
   /** One open question per account and chat, so an unquoted reply can never answer the wrong customer. */
   private externalWaits = new Map<string, ExternalWait>();
   private externalQueues = new Map<string, Promise<unknown>>();
+  /** Recently sent bot message IDs -> the route that sent them, so a quoted reply reaches that bot. */
+  private sentByRoute = new Map<string, string>();
+  private rememberSent(messageId: string, bindingId: string) {
+    this.sentByRoute.delete(messageId); this.sentByRoute.set(messageId, bindingId);
+    if (this.sentByRoute.size > 5_000) this.sentByRoute.delete(this.sentByRoute.keys().next().value!);
+  }
+
+  /**
+   * The route whose bot sent the message this one quotes, if any. Replying to a bot's message
+   * addresses that bot even without its leading command; sender rules still apply.
+   */
+  private async quotedRoute(content: Record<string, unknown> | undefined, bindings: ChannelBinding[]): Promise<string | null> {
+    const contexts = Object.values(content ?? {}).map(value => (value && typeof value === 'object' ? (value as { contextInfo?: { stanzaId?: string | null } }).contextInfo : undefined));
+    const quotedId = contexts.map(context => context?.stanzaId).find(id => isWhatsAppOutputId(id));
+    if (!quotedId) return null;
+    const known = this.sentByRoute.get(quotedId);
+    if (known && bindings.some(binding => binding.id === known)) return known;
+    // After a restart the IDs are recomputed from each route's recent replies (they are deterministic).
+    for (const binding of bindings) {
+      const recent = await channelRepository.listForBinding(binding.workspaceId, directChannel(binding.nodeId), binding.id, 40).catch(() => []);
+      for (const message of recent) {
+        if (message.authorKind !== 'agent') continue;
+        const parts = ['text', 'file:0', 'file:1', 'file:2', 'file:3', 'file:4', 'file:5'];
+        if (parts.some(part => whatsAppOutputId(binding.id, message.id, part) === quotedId)) { this.rememberSent(quotedId, binding.id); return binding.id; }
+      }
+    }
+    return null;
+  }
   private starts = new Map<string, Promise<Link>>();
   private lifecycle = new Map<string, Promise<unknown>>();
   private withLifecycle<T>(id: string, operation: () => Promise<T>): Promise<T> {
@@ -325,7 +353,8 @@ export class WhatsAppBotService {
     if (discovered) link.chats.set(chat, (message.pushName || chat).slice(0, 120));
     const bindings = (await this.routes(link.connection.id)).filter(binding => binding.enabled && binding.externalChatId === chat);
     const body = String(content?.conversation ?? content?.extendedTextMessage?.text ?? content?.imageMessage?.caption ?? content?.documentMessage?.caption ?? '');
-    if (!bindings.some(binding => senderAllowed(binding, sender, null) && (content?.audioMessage || channelPrefixAllowed(binding, body)))) { if (discovered) this.changed(link.connection.workspaceId); return; }
+    const quotedRoute = await this.quotedRoute(content as Record<string, unknown> | undefined, bindings);
+    if (!bindings.some(binding => senderAllowed(binding, sender, null) && (content?.audioMessage || channelPrefixAllowed(binding, body) || binding.id === quotedRoute))) { if (discovered) this.changed(link.connection.workspaceId); return; }
     await this.mutatePending(link, async () => {
       if (link.pending.some(item => item.key.id === message.key.id && item.key.remoteJid === chat)) return;
       if (link.pending.length >= PENDING_LIMIT) throw new Error('WHATSAPP_PENDING_LIMIT');
@@ -402,7 +431,9 @@ export class WhatsAppBotService {
     const audio = content?.audioMessage;
     const media = content?.imageMessage ?? content?.documentMessage ?? audio;
     let body = String(content?.conversation ?? content?.extendedTextMessage?.text ?? ('caption' in (media ?? {}) ? (media as { caption?: string }).caption : '') ?? '').slice(0, 8000);
-    let bindings = (await this.routes(link.connection.id)).filter(binding => binding.enabled && binding.externalChatId === chat && senderAllowed(binding, sender, null) && (audio || channelPrefixAllowed(binding, body)));
+    const chatRoutes = (await this.routes(link.connection.id)).filter(binding => binding.enabled && binding.externalChatId === chat);
+    const quotedRoute = await this.quotedRoute(content as Record<string, unknown> | undefined, chatRoutes);
+    let bindings = chatRoutes.filter(binding => senderAllowed(binding, sender, null) && (audio || channelPrefixAllowed(binding, body) || binding.id === quotedRoute));
     if (!bindings.length) return;
     let audioBytes: Buffer | null = null;
     if (audio) {
@@ -470,7 +501,7 @@ export class WhatsAppBotService {
           attachments.push(attachment); uploaded.push(attachment);
         }
         const latest = await channelBindingRepository.find(binding.workspaceId, binding.id);
-        if (link.stopped || !latest?.enabled || latest.integrationId !== link.connection.id || latest.nodeId !== binding.nodeId || latest.externalChatId !== chat || !senderAllowed(latest, sender, null) || !channelPrefixAllowed(latest, body)) continue;
+        if (link.stopped || !latest?.enabled || latest.integrationId !== link.connection.id || latest.nodeId !== binding.nodeId || latest.externalChatId !== chat || !senderAllowed(latest, sender, null) || !(channelPrefixAllowed(latest, body) || latest.id === quotedRoute)) continue;
         const scope = (await import('./BotSafetyService.js')).botSafetyService.bindingScope(latest);
         const ownerProof = await botOwnerMessageService.issue(latest, scope, message.key, link.socket?.user?.id);
         const participant = (message.key.participant ?? (chat.endsWith('@g.us') ? sender : '')).replace(/:\d+@/, '@');
@@ -727,7 +758,7 @@ export class WhatsAppBotService {
         await beforeDispatch?.();
         const sent = await link.socket!.sendMessage(binding.externalChatId, { text: text.slice(0, 60_000) }, { messageId: id, ...(quoted ? { quoted } : {}) });
         if (!sent?.key.id) throw new Error('WHATSAPP_DELIVERY_UNCONFIRMED');
-        ids.push(sent.key.id);
+        ids.push(sent.key.id); this.rememberSent(sent.key.id, binding.id);
       }
       if (!text && !files.length) throw new Error('BOT_ARTIFACT_INVALID');
       for (const [index, file] of files.entries()) {
@@ -738,7 +769,7 @@ export class WhatsAppBotService {
         await beforeDispatch?.();
         const receipt = await link.socket!.sendMessage(binding.externalChatId, payload, { messageId: fileId, ...(quoted ? { quoted } : {}) });
         if (!receipt?.key.id) throw new Error('WHATSAPP_DELIVERY_UNCONFIRMED');
-        ids.push(receipt.key.id);
+        ids.push(receipt.key.id); this.rememberSent(receipt.key.id, binding.id);
       }
       return { messageIds: ids };
     });

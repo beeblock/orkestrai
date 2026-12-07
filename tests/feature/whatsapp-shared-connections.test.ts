@@ -19,6 +19,7 @@ import { botSafetyService } from '$lib/modules/agent-room/application/services/B
 import { WhatsAppBotService } from '$lib/modules/agent-room/application/services/WhatsAppBotService.js';
 import { workspaceService } from '$lib/modules/agent-room/application/services/WorkspaceService.js';
 import { UpdateWorkspaceDto } from '$lib/modules/agent-room/application/dto/WorkspaceDtos.js';
+import { whatsAppOutputId } from '$lib/modules/agent-room/domain/whatsapp-messages.js';
 import { createChannelBindingSchema } from '$lib/modules/agent-room/contracts/schemas/channel.schema.js';
 import { botSafetySchema } from '$lib/modules/agent-room/contracts/schemas/bot-safety.schema.js';
 
@@ -78,6 +79,27 @@ describe('one linked WhatsApp account reused by bots in several workspaces', () 
     expect(shared).toMatchObject({ id: f.account.id, shared: true, ownerWorkspaceName: 'Main', workspaceId: f.owner.workspace.id });
     const [owned] = await f.service.list(f.owner.workspace.id);
     expect(owned).toMatchObject({ id: f.account.id, shared: false, usedBy: [{ workspaceId: f.guest.workspace.id, workspaceName: 'Masterclass' }] });
+  });
+
+  it('routes a reply that quotes a bot message to that bot, even without its command', async () => {
+    const f = await fixture();
+    const studio = await f.route(f.guest, ['#studio']);
+    const jarvis = await f.route(f.owner, ['#jarvis']);
+    // A reply the Studio bot sent earlier in this group (its WhatsApp ID is derived from route and message).
+    const reply = await channelRepository.save({ workspaceId: f.guest.workspace.id, channel: `dm:${f.guest.bot.id}`, authorKind: 'agent', authorNodeId: f.guest.bot.id,
+      body: 'Want me to book the quote?', meta: { bindingId: studio.id } });
+    const studioMessageId = whatsAppOutputId(studio.id, reply.id, 'text');
+    const quote = (text: string, stanzaId: string, sender = own, id = uuidv7()) => (f.service as any).dispatch(f.link, {
+      key: { remoteJid: group, participant: sender, id }, pushName: 'Display name',
+      message: { extendedTextMessage: { text, contextInfo: { stanzaId, participant: own, quotedMessage: { conversation: 'Want me to book the quote?' } } } } });
+    await quote('yes, book it', studioMessageId);
+    await quote('another reply to a message nobody sent', whatsAppOutputId(studio.id, uuidv7(), 'text'));
+    await quote('reply to a person', 'ABCDEF0123456789');
+    await f.dispatch('plain chatter without a command');
+    const delivered = await channelRepository.list(f.guest.workspace.id, `dm:${f.guest.bot.id}`);
+    expect(delivered.filter(message => message.authorKind === 'external').map(message => message.body)).toEqual(['yes, book it']);
+    expect(await channelRepository.list(f.owner.workspace.id, `dm:${f.owner.bot.id}`)).toEqual([]);
+    expect(jarvis).toBeDefined();
   });
 
   it('applies route conflicts across every workspace that shares the account', async () => {
