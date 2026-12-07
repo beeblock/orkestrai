@@ -1,4 +1,5 @@
 import { z } from 'zod/v3';
+import { BOT_COLLEAGUES } from '../../domain/bot-colleagues.js';
 
 const publicField = z.string().trim().min(1).max(160)
   .regex(/^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/)
@@ -21,6 +22,9 @@ export const botSafetySchema = z.object({
   requestsPerMinute: z.number().int().min(1).max(30).default(6),
   maxActionsPerTurn: z.number().int().min(0).max(20).default(5),
   maxReplyCharacters: z.number().int().min(200).max(8_000).default(4_000),
+  /** Other bots of this workspace that may answer this bot's factual questions during a customer chat. */
+  colleagues: z.array(z.string().uuid()).max(BOT_COLLEAGUES.maxColleagues).default([])
+    .refine(ids => new Set(ids).size === ids.length),
 }).strict();
 
 export type BotSafetySettings = z.infer<typeof botSafetySchema>;

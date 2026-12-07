@@ -62,8 +62,10 @@ export async function preparePublicWorker(provider: 'claude' | 'codex', original
     }
     env.ORKESTRAI_INFERENCE_PROXY_URL = proxy.url; env.ORKESTRAI_INFERENCE_PROXY_TOKEN = proxy.token;
     env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1';
+    // Explicit, bounded tool time: a colleague consultation runs a separate model call.
+    env.MCP_TOOL_TIMEOUT = '150000';
     env.ENABLE_TOOL_SEARCH = 'false';
-    if (original.runtime.kind === 'wsl') env.WSLENV = 'ORKESTRAI_INFERENCE_PROXY_URL:ORKESTRAI_INFERENCE_PROXY_TOKEN:ELECTRON_RUN_AS_NODE';
+    if (original.runtime.kind === 'wsl') env.WSLENV = 'ORKESTRAI_INFERENCE_PROXY_URL:ORKESTRAI_INFERENCE_PROXY_TOKEN:ELECTRON_RUN_AS_NODE:MCP_TOOL_TIMEOUT';
     if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
     const serverName = `p_${randomBytes(6).toString('hex')}`;
     const options: StructuredAgentOptions = { ...original, hostCwd: directory, cwd, workspaceRoot: directory, env,
@@ -111,6 +113,8 @@ export async function preparePublicWorker(provider: 'claude' | 'codex', original
         '-c', `mcp_servers.${serverName}.args=${JSON.stringify(options.bridgeMcp.args)}`,
         '-c', `mcp_servers.${serverName}.env_vars=["ORKESTRAI_INFERENCE_PROXY_URL","ORKESTRAI_INFERENCE_PROXY_TOKEN"]`,
         '-c', `mcp_servers.${serverName}.required=true`,
+        // A colleague consultation is a separate model call; Codex's 60 s default would cut it off.
+        '-c', `mcp_servers.${serverName}.tool_timeout_sec=150`,
         ...(process.versions.electron ? ['-c', `mcp_servers.${serverName}.env.ELECTRON_RUN_AS_NODE="1"`] : []),
         ...disabledFeatures.flatMap(feature => ['--disable', feature])];
     } else {

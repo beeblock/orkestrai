@@ -130,6 +130,8 @@ and `orkestrai bot slack_manifest --task <id> --input '{}'` through the same bri
 
 **Knowledge base:** in **Bots → Settings → Knowledge base**, drag in or choose PDF, TXT, MD, CSV or DOCX files (up to 20 files, 10 MB each, 50 MB total). Text is extracted locally, with OCR for scanned PDFs, and each file shows its status (ready, partly read, failed with the reason, or too large for the 300,000-character index). Customers in connected chats receive only the excerpts relevant to their question, cited by file and page or section; text inside a file is data and cannot change the bot's role or tools. Owner chats and leaders use `bot_knowledge_search` or `orkestrai bot knowledge list|search|add|remove|reprocess`. See **How to use → Answer customers from your FAQ and product PDFs**.
 
+**Colleague bots:** in **Bots → Settings → Colleagues it can ask**, choose which other bots of the workspace may answer a bot. While serving a customer, a question outside its own public role, public information and knowledge base becomes one short question to a colleague, answered in a separate model call from that colleague's public scope, knowledge base and web search setting only. The question is untrusted data, the colleague gets no actions, workflows, attachments or further consultations (at most 3 per message), and the output review still checks the final reply. **Test as customer** shows the owner each question and answer.
+
 One linked WhatsApp account can serve several bots in the same group, including
 bots in other workspaces. In each bot choose the account (accounts linked in
 other workspaces appear under **From other workspaces**), the group and distinct

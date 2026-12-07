@@ -20,6 +20,7 @@
   } = $props();
   type Action = { id: string; name: string; revision: number; outputFields: string[] };
   let ownerContacts = $state<Array<{ kind: 'whatsapp' | 'telegram' | 'slack'; senderId: string; name: string }>>([]);
+  let colleagueOptions = $state<Array<{ id: string; title: string }>>([]);
   let options = $state<Action[]>([]), loading = $state(false), saving = $state(false), error = $state('');
   let advanced = $state(false), loaded = false;
   const controller = new AbortController();
@@ -40,7 +41,7 @@
         validated.data = current;
         baseline = structuredClone(current); revision = saved.safetyRevision;
         onSaved();
-      } catch (failure) { error = failure instanceof Error && failure.message === 'BOT_PUBLIC_POLICY_CONFLICT' ? m['bots.safety_conflict']() : failure instanceof Error && failure.message === 'BOT_CONFIGURATION_BUSY' ? m['bots.edit_busy']() : m['bots.safety_save_failed'](); }
+      } catch (failure) { error = failure instanceof Error && failure.message === 'BOT_PUBLIC_POLICY_CONFLICT' ? m['bots.safety_conflict']() : failure instanceof Error && failure.message === 'BOT_CONFIGURATION_BUSY' ? m['bots.edit_busy']() : failure instanceof Error && failure.message === 'BOT_COLLEAGUE_INVALID' ? m['bots.colleagues_invalid']() : m['bots.safety_save_failed'](); }
       finally { saving = false; }
     },
   });
@@ -63,6 +64,8 @@
   onMount(() => {
     void botApi<typeof ownerContacts>(`/api/agent-room/workspaces/${workspaceId}/bots`, { command: 'owner_senders', nodeId: bot.id }, controller.signal)
       .then(contacts => { if (!controller.signal.aborted) ownerContacts = contacts; }).catch(() => {});
+    void botApi<{ bots: PersonalBotSummary[] }>(`/api/agent-room/workspaces/${workspaceId}/bots`, undefined, controller.signal)
+      .then(list => { if (!controller.signal.aborted) colleagueOptions = list.bots.filter(item => item.id !== bot.id).map(item => ({ id: item.id, title: item.title })); }).catch(() => {});
     return () => controller.abort();
   });
   function showAdvanced() {
@@ -78,6 +81,9 @@
   function toggleAction(action: Action, enabled: boolean) {
     $data.actions = enabled ? [...$data.actions, { toolId: action.id, revision: action.revision, outputFields: [], artifactFields: [] }]
       : $data.actions.filter(item => item.toolId !== action.id);
+  }
+  function toggleColleague(id: string, enabled: boolean) {
+    $data.colleagues = enabled ? [...$data.colleagues.filter(item => item !== id), id] : $data.colleagues.filter(item => item !== id);
   }
   function toggleField(id: string, field: string, enabled: boolean, artifact = false) {
     $data.actions = $data.actions.map(action => {
@@ -108,6 +114,16 @@
   <div class="grid gap-1"><p class="text-sm font-medium">{m['bots.owner_contacts']()}</p><p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.owner_contacts_hint']()}</p></div>
   {#each ownerContacts as contact (`${contact.kind}:${contact.senderId}`)}<label class="flex items-start gap-3 text-sm"><Checkbox checked={$data.ownerSenders.some(owner => owner.kind === contact.kind && owner.senderId === contact.senderId)} onCheckedChange={(value: unknown) => { $data.ownerSenders = value === true ? [...$data.ownerSenders.filter(owner => owner.kind !== contact.kind || owner.senderId !== contact.senderId), { kind: contact.kind, senderId: contact.senderId }] : $data.ownerSenders.filter(owner => owner.kind !== contact.kind || owner.senderId !== contact.senderId); }} /><span class="min-w-0"><span class="block break-words">{contact.name}</span><span class="block break-all text-xs text-[var(--app-text-muted)]">{contact.kind} · {contact.senderId}</span></span></label>{/each}
   {#if !ownerContacts.length}<p class="text-xs text-[var(--app-text-muted)]">{m['bots.owner_contacts_empty']()}</p>{/if}
+{/snippet}
+
+{#snippet colleagueList()}
+  {#each colleagueOptions as colleague (colleague.id)}
+    <label class="flex items-center gap-3 text-sm"><Checkbox checked={$data.colleagues.includes(colleague.id)} onCheckedChange={(value: unknown) => toggleColleague(colleague.id, value === true)} /><span class="min-w-0 break-words">{colleague.title}</span></label>
+  {/each}
+  {#each $data.colleagues.filter(id => !colleagueOptions.some(option => option.id === id)) as stale (stale)}
+    <div class="flex items-center justify-between gap-3 text-sm"><span class="text-[var(--app-text-muted)]">{m['bots.colleague_removed']()}</span><Button type="button" variant="outline" size="sm" onclick={() => toggleColleague(stale, false)}>{m['bots.remove']()}</Button></div>
+  {/each}
+  {#if !colleagueOptions.length}<p class="text-xs text-[var(--app-text-muted)]">{m['bots.colleagues_empty']()}</p>{/if}
 {/snippet}
 
 {#snippet advancedFields()}
@@ -151,6 +167,10 @@
         <Switch id="bot-public-web" checked={$data.webSearch} onCheckedChange={(value: boolean) => ($data.webSearch = value)} aria-label={m['bots.public_web_search']()} />
       </div>
       <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.safety_simple_cost']()}</p>
+    </section>
+    <section class="bot-card" id="bot-colleague-settings" aria-labelledby="bot-colleagues-heading" data-testid="bot-colleagues">
+      <header><h3 id="bot-colleagues-heading">{m['bots.colleagues']()}</h3><p>{m['bots.colleagues_hint']()}</p></header>
+      {@render colleagueList()}
     </section>
     <section class="bot-card" aria-labelledby="bot-owner-heading">
       <header><h3 id="bot-owner-heading">{m['bots.settings_owner']()}</h3><p>{m['bots.settings_owner_hint']()}</p></header>
@@ -197,6 +217,10 @@
         </div>
         {@render publicFields()}
         <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.safety_simple_cost']()}</p>
+        <div class="grid gap-3 rounded-lg border border-[var(--app-border)] p-3" data-testid="bot-colleagues">
+          <div class="grid gap-1"><p class="text-sm font-medium">{m['bots.colleagues']()}</p><p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.colleagues_hint']()}</p></div>
+          {@render colleagueList()}
+        </div>
         <Button type="button" variant="ghost" size="sm" class="justify-start" aria-expanded={advanced} onclick={showAdvanced}>{m['bots.advanced']()}</Button>
         {#if advanced}<div class="grid gap-4 border-t border-[var(--app-border)] pt-4">{@render advancedFields()}</div>{/if}
         {@render messages()}

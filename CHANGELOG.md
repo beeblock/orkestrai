@@ -5,6 +5,12 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
+## Unreleased
+
+### Added
+
+- Let customer-facing bots ask each other. In Settings → Colleagues it can ask, choose which bots of the workspace may answer a bot. While serving a customer, when a question falls outside its own public role, public information and knowledge base, the bot asks a colleague one short question and answers with what it learns, in its own voice. The colleague answers in a separate model call using only its own public role, public information, knowledge base and web search setting. The question arrives as untrusted data; the colleague runs no actions, workflows, attachments or further consultations, and each message allows at most 3 consultations of up to 90 seconds. The answer becomes reference evidence for the output review, which still checks the final reply. Test as customer shows the owner each question and answer. Bots without colleagues keep their existing policy identity, so upgrading keeps approved replies and recent history.
+
 ## 0.57.1 - 2026-11-30
 
 ### Fixed

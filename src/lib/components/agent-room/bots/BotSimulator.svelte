@@ -100,6 +100,13 @@
   function opensAt(value: string | null): string {
     return value ? new Date(value).toLocaleString(getLocale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   }
+  type Consult = { title: string; question: string; answer: string | null; failed: boolean };
+  /** Owner-only view of the questions this bot put to its colleagues for this message. */
+  function consults(message: ChannelMessage): Consult[] {
+    const value = message.meta.colleagueConsults;
+    return Array.isArray(value) ? value.flatMap(item => item && typeof item === 'object' && typeof item.title === 'string' && typeof item.question === 'string'
+      ? [{ title: item.title.slice(0, 80), question: item.question.slice(0, 400), answer: typeof item.answer === 'string' ? item.answer.slice(0, 1200) : null, failed: item.failed === true }] : []).slice(0, 6) : [];
+  }
   function reviewBlocked(message: ChannelMessage): boolean {
     return REVIEW_CODES.includes(String(message.meta.modelFailureCode ?? ''));
   }
@@ -120,6 +127,12 @@
     {#if message.meta.publicBotBlocked}<p class="note danger" role="alert">{m['bots.simulator_no_public_role']()}</p>
     {:else if message.meta.modelFailure && !reviewBlocked(message)}<p class="note danger" role="alert">{m['bots.simulator_failed']()}</p>
     {:else if reviewBlocked(message) && publicReviewReason(message.meta)}<p class="note danger" role="status">{publicReviewReason(message.meta)}</p>{/if}
+    {#if consults(message).length}
+      <div class="run consults" data-testid="bot-simulator-consults">
+        <p>{m['bots.simulator_consults']()}</p>
+        <ol>{#each consults(message) as consult, index (index)}<li><strong>{consult.failed ? m['bots.simulator_consult_failed']({ name: consult.title }) : m['bots.simulator_consulted']({ name: consult.title })}</strong><span>{consult.question}</span>{#if consult.answer}<span class="answer">{consult.answer}</span>{/if}</li>{/each}</ol>
+      </div>
+    {/if}
     {#if run?.simulation === 'dry_run'}
       <div class="run" data-testid="bot-simulator-run">
         {#if run.simulatedStop}
@@ -214,6 +227,7 @@
   .run ol { display: grid; gap: 6px; margin: 8px 0 0; padding-left: 18px; }
   .run li { display: grid; gap: 2px; }
   .run li span { color: var(--app-text-muted); overflow-wrap: anywhere; }
+  .run li span.answer { color: var(--app-text-soft); white-space: pre-line; }
   .composer-area { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 16px 12px; border-top: 1px solid var(--app-border); }
   .status { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; color: var(--app-text-muted); }
   .composer { display: flex; align-items: flex-end; gap: 8px; }

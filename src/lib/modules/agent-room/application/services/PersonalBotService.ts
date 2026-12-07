@@ -332,12 +332,12 @@ export class PersonalBotService {
         const existing = await this.requireBot(workspaceId, input.nodeId);
         const old = existing.payload as TerminalNodePayload;
         if ((old.botSafetyRevision ?? 0) !== input.revision) throw new Error('BOT_PUBLIC_POLICY_CONFLICT');
-        await botSafetyService.validateSettings(workspaceId, input.settings, botSafetyService.settings(old.botSafety));
+        await botSafetyService.validateSettings(workspaceId, input.settings, botSafetyService.settings(old.botSafety), input.nodeId);
         const commit = async (base?: Record<string, unknown>) => Connection.transaction(async () => {
           const fresh = await this.requireBot(workspaceId, input.nodeId);
           const payload = fresh.payload as TerminalNodePayload;
           if ((payload.botSafetyRevision ?? 0) !== input.revision) throw new Error('BOT_PUBLIC_POLICY_CONFLICT');
-          const settings = await botSafetyService.validateSettings(workspaceId, input.settings, botSafetyService.settings(payload.botSafety));
+          const settings = await botSafetyService.validateSettings(workspaceId, input.settings, botSafetyService.settings(payload.botSafety), input.nodeId);
           const next: Record<string, unknown> = { ...payload, botSafety: settings, botSafetyRevision: input.revision + 1,
             ...(settings.publicInstructions !== botSafetyService.settings(payload.botSafety).publicInstructions ? { botVoiceSource: 'public' } : {}) };
           if (base) for (const key of ['env', 'agentSessionId', 'sessionId', 'resumeRecovery']) {
