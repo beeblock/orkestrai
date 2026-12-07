@@ -8,7 +8,10 @@
   import { Textarea } from '$lib/components/ui/textarea';
   import { Button } from '$lib/components/ui/button';
   import { SegmentedControl } from '$lib/components/ui/segmented';
-  import { CircleAlert, LoaderCircle } from '@lucide/svelte';
+  import { CircleAlert, LoaderCircle, Palette, ChevronDown } from '@lucide/svelte';
+  import BotMascot, { MASCOT_COLORS } from '../BotMascot.svelte';
+  import BotAvatarPicker from './BotAvatarPicker.svelte';
+  import { PRESET_AVATARS, randomBotAvatar, type BotAvatar } from '$lib/modules/agent-room/domain/bot-avatar.js';
   import ModelCombobox from '../canvas/ModelCombobox.svelte';
   import { personalBotEditorSchema, type PersonalBotSummary } from '$lib/modules/agent-room/contracts/schemas/personal-bot.schema.js';
   import type { AgentModelOption, ProviderProfile } from '$lib/modules/agent-room/domain/types.js';
@@ -97,7 +100,7 @@
   const { form: data, enhance, errors } = form;
   const nativeWorkflows = $derived(botWorkflowsRequireNative($data.workflows));
   $effect(() => { if (nativeWorkflows) untrack(() => { $data.transport = 'structured'; }); });
-  const profileKeys = ['title', 'instructions', 'provider', 'model', 'effort', 'profileId', 'transport'] as const;
+  const profileKeys = ['title', 'instructions', 'provider', 'model', 'effort', 'profileId', 'transport', 'avatar'] as const;
   const dirty = $derived.by(() => {
     if (!originalSettings) return false;
     const keys: readonly string[] = part === 'workflows' ? ['workflows'] : part === 'profile' ? profileKeys : [...profileKeys, 'workflows'];
@@ -116,7 +119,7 @@
     advanced = focusWorkflow;
     const preset = bot ? null : getBotPreset('assistant', getLocale());
     const initial = { title: bot?.title ?? preset?.name ?? '', instructions: bot?.instructions ?? preset?.purpose ?? '',
-      personality: preset?.personality ?? '', rules: preset?.rules ?? '', provider: bot?.provider ?? providers[0]?.id ?? '',
+      personality: preset?.personality ?? '', rules: preset?.rules ?? '', provider: bot?.provider ?? providers[0]?.id ?? '', avatar: bot?.avatar ?? PRESET_AVATARS.assistant,
       model: bot?.model ?? null, effort: bot?.effort ?? null, profileId: bot?.profileId ?? null, transport: bot?.transport ?? 'structured', workflows: (bot?.workflows ?? (bot?.workflow ? [bot.workflow] : [])).map(plan => ({ ...plan, steps: plan.steps.map(step => ({ ...step })) })) };
     originalSettings = $state.snapshot(initial); data.set(initial);
   });
@@ -125,7 +128,7 @@
     if (layout !== 'section' || !current) return;
     const saved = { title: current.title, instructions: current.instructions, provider: current.provider,
       model: current.model ?? null, effort: current.effort ?? null, profileId: current.profileId ?? null,
-      transport: current.transport, workflows: current.workflows ?? (current.workflow ? [current.workflow] : []) };
+      transport: current.transport, workflows: current.workflows ?? (current.workflow ? [current.workflow] : []), avatar: current.avatar };
     untrack(() => {
       if (!originalSettings || saving) return;
       const values = $state.snapshot($data) as Record<string, unknown>;
@@ -149,9 +152,16 @@
       safetyOpen = Boolean(safetyBot);
     } catch { error = m['bots.error'](); }
   }
+  // The face follows the chosen preset until the owner customizes it.
+  let avatarEdited = $state(false), faceOpen = $state(false), detailsOpen = $state(false);
+  const avatar = $derived<BotAvatar>($data.avatar ?? PRESET_AVATARS.assistant);
+  const avatarKey = $derived(JSON.stringify(avatar));
+  const heroTint = $derived(avatar.kind === 'mascot' ? MASCOT_COLORS[avatar.color].body : 'var(--app-accent)');
+  function chooseAvatar(next: BotAvatar) { $data.avatar = next; if (!bot) avatarEdited = true; }
   function selectPreset(id: BotPresetId | 'custom') {
     if (id === selectedPreset) return;
     selectedPreset = id;
+    if (!avatarEdited) $data.avatar = id === 'custom' ? randomBotAvatar() : PRESET_AVATARS[id];
     const preset = id === 'custom' ? null : getBotPreset(id, getLocale());
     if (!$data.title.trim() || !titleEdited) $data.title = preset?.name ?? '';
     $data.instructions = preset?.purpose ?? '';
@@ -260,6 +270,13 @@
     {#if part === 'workflows'}
       {@render workflowFields()}
     {:else}
+      <section class="bot-card" id="bot-face-settings" aria-labelledby="bot-face-heading" data-testid="bot-face-settings">
+        <div class="face-head">
+          {#key avatarKey}<span class="hero-pop"><BotMascot {avatar} size={56} track {workspaceId} /></span>{/key}
+          <header><h3 id="bot-face-heading">{m['bots.avatar_title']()}</h3><p>{m['bots.avatar_hint']()}</p></header>
+        </div>
+        <BotAvatarPicker value={avatar} {workspaceId} onChange={chooseAvatar} />
+      </section>
       <section class="bot-card" aria-labelledby="bot-identity-heading">
         <header><h3 id="bot-identity-heading">{m['bots.settings_identity']()}</h3><p>{m['bots.settings_identity_hint']()}</p></header>
         <label class="grid gap-1.5 text-sm font-medium">{m['bots.name']()}<Input name="title" bind:value={$data.title} maxlength={48} required /></label>
@@ -289,21 +306,43 @@
     <form bind:this={formElement} use:enhance inert={saving} aria-busy={saving} class="flex min-h-0 flex-col overflow-hidden" data-testid="bot-editor">
       <div class={`grid min-h-0 flex-1 overflow-y-auto ${!bot ? 'md:grid-cols-[250px_minmax(0,1fr)] md:overflow-hidden' : ''}`}>
       {#if !bot}<BotPresetPicker value={selectedPreset} onValueChange={selectPreset} onImportFile={file => void importFile(file)} {importError} />{/if}
-      <div class="min-h-0 space-y-4 p-5 pt-1 md:overflow-y-auto">
-      {#if !bot}<div class="space-y-1 text-xs text-[var(--app-text-muted)]" aria-live="polite">
-        <p class="font-medium">{selectedPreset === 'custom' ? m['bots.preset_custom']() : m['bots.preset_selected']({ name: getBotPreset(selectedPreset, getLocale()).name })}</p>
-        <p class="leading-relaxed">{selectedPreset === 'custom' ? m['bots.preset_custom_hint']() : getBotPreset(selectedPreset, getLocale()).description}</p>
-      </div>{/if}
+      <div class="space-y-4 p-5 pt-1 md:min-h-0 md:overflow-y-auto">
+      {#if !bot}
+        <div class="create-hero" style:--hero={heroTint} data-testid="bot-create-hero">
+          <button type="button" class="hero-face" tabindex="-1" aria-hidden="true" title={m['bots.avatar_customize']()} onclick={() => (faceOpen = !faceOpen)}>
+            {#key avatarKey}<span class="hero-pop"><BotMascot {avatar} size={72} track {workspaceId} /></span>{/key}
+            <span class="hero-badge" aria-hidden="true"><Palette size={12} /></span>
+          </button>
+          <div class="hero-fields">
+            <label class="grid gap-1.5 text-sm font-medium">{m['bots.name']()}<Input name="title" bind:value={$data.title} oninput={() => (titleEdited = true)} maxlength={48} required /></label>
+            <p class="hero-preset" aria-live="polite"><strong>{selectedPreset === 'custom' ? m['bots.preset_custom']() : m['bots.preset_selected']({ name: getBotPreset(selectedPreset, getLocale()).name })}</strong>
+              {selectedPreset === 'custom' ? m['bots.preset_custom_hint']() : getBotPreset(selectedPreset, getLocale()).description}</p>
+          </div>
+        </div>
+        <Button type="button" variant="ghost" size="sm" class="justify-start" aria-expanded={faceOpen} aria-controls="bot-create-face" onclick={() => (faceOpen = !faceOpen)}>
+          <Palette size={14} />{m['bots.avatar_customize']()}<ChevronDown size={14} class="transition-transform {faceOpen ? 'rotate-180' : ''}" />
+        </Button>
+        {#if faceOpen}<div id="bot-create-face" class="face-panel"><BotAvatarPicker value={avatar} {workspaceId} onChange={chooseAvatar} /></div>{/if}
+      {:else}
       <label class="grid gap-1.5 text-sm font-medium">{m['bots.name']()}<Input name="title" bind:value={$data.title} oninput={() => (titleEdited = true)} maxlength={48} required /></label>
+      {/if}
       {#if $errors.title}<p class="text-sm text-[var(--app-danger)]">{$errors.title}</p>{/if}
       {#if !bot}
       <label class="grid gap-1.5 text-sm font-medium">{m['bots.purpose']()}<Textarea name="instructions" bind:value={$data.instructions} rows={3} maxlength={3000} placeholder={m['bots.purpose_example']()} required /></label>
       <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.purpose_public_hint']()}</p>
       {#if $errors.instructions}<p class="text-sm text-[var(--app-danger)]">{$errors.instructions}</p>{/if}
+      <button type="button" class="details-toggle" aria-expanded={detailsOpen || Boolean($errors.personality || $errors.rules)} aria-controls="bot-create-details" onclick={() => (detailsOpen = !detailsOpen)}>
+        <span><strong>{m['bots.create_details']()}</strong><small>{m['bots.create_details_hint']()}</small></span>
+        <ChevronDown size={16} class="shrink-0 transition-transform {detailsOpen ? 'rotate-180' : ''}" />
+      </button>
+      {#if detailsOpen || $errors.personality || $errors.rules}
+      <div id="bot-create-details" class="grid gap-4">
       <label class="grid gap-1.5 text-sm font-medium">{m['bots.personality']()}<Textarea name="personality" bind:value={$data.personality} rows={2} maxlength={1200} /></label>
       {#if $errors.personality}<p class="text-sm text-[var(--app-danger)]">{$errors.personality}</p>{/if}
       <label class="grid gap-1.5 text-sm font-medium">{m['bots.rules']()}<Textarea name="rules" bind:value={$data.rules} rows={3} maxlength={1600} /></label>
       {#if $errors.rules}<p class="text-sm text-[var(--app-danger)]">{$errors.rules}</p>{/if}
+      </div>
+      {/if}
       <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.preset_permissions_hint']()}</p>
       {/if}
       {#if bot}
@@ -346,5 +385,26 @@
   .bot-save-bar { position: static; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 0; background: linear-gradient(to bottom, transparent, var(--app-canvas) 30%); }
   .bot-save-state { margin-right: auto; font-size: 12px; color: var(--app-text-soft); }
   .bot-save-bar[data-dirty] { position: sticky; bottom: 0; }
+  .create-hero { display: flex; align-items: center; gap: 16px; padding: 16px; border: 1px solid color-mix(in srgb, var(--hero) 28%, var(--app-border)); border-radius: 14px;
+    background: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--hero) 16%, transparent), transparent 62%), var(--app-surface); }
+  .hero-face { position: relative; flex: none; display: grid; place-items: center; width: 88px; height: 88px; border: 0; border-radius: 22px; background: transparent; cursor: pointer; }
+  .hero-face:hover { background: color-mix(in srgb, var(--hero) 10%, transparent); }
+  .hero-face:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+  .hero-badge { position: absolute; right: 4px; bottom: 4px; display: grid; place-items: center; width: 22px; height: 22px; border: 1px solid var(--app-border); border-radius: 999px; background: var(--app-surface); color: var(--app-text-soft); }
+  .hero-fields { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-width: 0; gap: 8px; }
+  .hero-preset { margin: 0; font-size: 12px; line-height: 1.5; color: var(--app-text-muted); text-wrap: pretty; }
+  .hero-preset strong { display: block; font-weight: 600; color: var(--app-text-soft); }
+  .hero-pop { display: inline-grid; animation: hero-pop 260ms cubic-bezier(.2, .9, .3, 1.3); }
+  @keyframes hero-pop { from { transform: scale(.82); opacity: .4; } to { transform: scale(1); opacity: 1; } }
+  .face-panel { padding: 14px; border: 1px solid var(--app-border); border-radius: 12px; background: var(--app-surface); }
+  .face-head { display: flex; align-items: center; gap: 14px; min-width: 0; }
+  .face-head header { flex: 1; min-width: 0; }
+  .details-toggle { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--app-border); border-radius: 10px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+  .details-toggle:hover { background: var(--app-hover); }
+  .details-toggle:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
+  .details-toggle span { display: grid; gap: 2px; min-width: 0; }
+  .details-toggle strong { font-size: 13px; font-weight: 600; }
+  .details-toggle small { font-size: 12px; line-height: 1.45; color: var(--app-text-muted); }
+  @media (prefers-reduced-motion: reduce) { .hero-pop { animation: none; } }
   .bot-save-bar[data-dirty] .bot-save-state::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 8px; border-radius: 999px; background: var(--app-accent); vertical-align: 1px; }
 </style>

@@ -18,6 +18,7 @@ import { mentionedTitles } from '../../domain/channels.js';
 import { providerProfileService } from './ProviderProfileService.js';
 import { botSafetyService } from './BotSafetyService.js';
 import { composeBotInstructions, getBotPreset, listBotPresets } from '../../domain/bot-presets.js';
+import { botAvatarOf } from '../../domain/bot-avatar.js';
 import { botTransferFileName, botTransferTexts, buildBotTransferDocument, resolveBotTransferWorkflows } from '../../domain/bot-transfer.js';
 import type { BotWorkflow } from '../../contracts/schemas/bot-workflow.schema.js';
 import { botBusinessHoursService } from './BotBusinessHoursService.js';
@@ -31,6 +32,7 @@ function summary(node: { id: string; title: string | null; payload: unknown }): 
     effort: payload.effort ?? null, profileId: payload.profileId ?? null, instructions: payload.botInstructions ?? '',
     transport: payload.agentTransport ?? 'terminal', sessionId: payload.sessionId ?? null, runtimeMode: payload.agentRuntimeMode ?? 'interactive',
     usageBlock: agentRuntimeService.usageBlock(payload), presetId: payload.botPresetId ?? null,
+    avatar: botAvatarOf(node.id, payload),
     workflow: payload.botWorkflow ?? payload.botWorkflows?.[0] ?? null, workflows: botWorkflows(payload, node.id),
     safety: botSafetyService.settings(payload.botSafety), safetyRevision: payload.botSafetyRevision ?? 0,
     businessHours: botBusinessHoursService.settings(payload.botBusinessHours), businessHoursRevision: payload.botBusinessHoursRevision ?? 0 };
@@ -169,7 +171,8 @@ export class PersonalBotService {
         const workflows = settings.workflows === undefined ? undefined : await botWorkflowService.validateMany(workspaceId, '', settings.workflows);
         if (botWorkflowsRequireNative(workflows ?? (botWorkflow ? [botWorkflow] : [])) && settings.transport !== 'structured') throw new Error('BOT_WORKFLOW_NATIVE_REQUIRED');
         const node = await workspaceService.createNode(CreateCanvasNodeDto.from(workspaceId, { type: 'terminal', title: input.settings.title,
-          payload: { ...payload, botWorkflow, ...(workflows ? { botWorkflows: workflows } : {}), ...(input.settings.presetId ? { botPresetId: input.settings.presetId } : {}) } as never, width: 560, height: 360 }));
+          payload: { ...payload, botWorkflow, ...(workflows ? { botWorkflows: workflows } : {}), ...(input.settings.presetId ? { botPresetId: input.settings.presetId } : {}),
+            ...(input.settings.avatar ? { botAvatar: input.settings.avatar } : {}) } as never, width: 560, height: 360 }));
         return summary(node);
       }
       case 'export': {
@@ -239,12 +242,14 @@ export class PersonalBotService {
           const fresh = await this.requireBot(workspaceId, node.id);
           const stored = fresh.payload as TerminalNodePayload;
           const changedPlan = writesWorkflows && JSON.stringify(plans) !== JSON.stringify(botWorkflows(stored, node.id));
+          const changedAvatar = input.settings.avatar !== undefined && JSON.stringify(input.settings.avatar) !== JSON.stringify(stored.botAvatar ?? null);
           if (changedPlan && await botWorkflowRepository.active(workspaceId, node.id)) throw new Error('BOT_WORKFLOW_ACTIVE');
           if (!base && (stored.provider !== old.provider || (stored.profileId ?? null) !== (old.profileId ?? null)
             || (stored.agentTransport ?? 'terminal') !== current.transport)) throw new Error('BOT_CONFIGURATION_CHANGED');
           const payload: Record<string, unknown> = { ...stored, ...(command ?? {}),
             ...(changedPlan ? input.settings.workflows !== undefined ? { botWorkflows: plans, botWorkflow: null } : { botWorkflow: plans[0] ?? null, botWorkflows: undefined } : {}),
-            ...(input.settings.instructions !== undefined && settings.instructions !== stored.botInstructions ? { botVoiceSource: 'private' } : {}), ...(!unchanged ? { botLaunchSelectionOverride: true } : {}) };
+            ...(input.settings.instructions !== undefined && settings.instructions !== stored.botInstructions ? { botVoiceSource: 'private' } : {}), ...(!unchanged ? { botLaunchSelectionOverride: true } : {}),
+            ...(changedAvatar ? { botAvatar: input.settings.avatar } : {}) };
           if (base) {
             for (const key of ['env', 'agentSessionId', 'sessionId', 'resumeRecovery']) {
               if (Object.hasOwn(base, key)) payload[key] = base[key]; else delete payload[key];
@@ -262,7 +267,7 @@ export class PersonalBotService {
             if (restored?.agentSessionId) payload.agentSessionId = restored.agentSessionId; else delete payload.agentSessionId;
           }
           return workspaceRepository.updateNode(fresh.id, { ...(input.settings.title !== undefined ? { title: settings.title } : {}),
-            ...(!unchanged || changedPlan ? { payload: payload as never } : {}) });
+            ...(!unchanged || changedPlan || changedAvatar ? { payload: payload as never } : {}) });
         });
         let updated;
         if (unchanged || hot) updated = await commit();

@@ -10,6 +10,7 @@ import { botKnowledgeCommandSchemas } from './bot-knowledge.schema.js';
 import { botServiceRequestsCommandSchema, botServiceRequestCommandSchema, botUsageCommandSchema } from './bot-service-desk.schema.js';
 import { botBusinessHoursSchema, type BotBusinessHours } from './bot-business-hours.schema.js';
 import { MAX_CHANNEL_BODY } from '../../domain/channels.js';
+import { botAvatarSchema, type BotAvatar } from '../../domain/bot-avatar.js';
 
 export const personalBotSettingsSchema = z.object({
   title: z.string().trim().min(1).max(48),
@@ -23,6 +24,7 @@ export const personalBotSettingsSchema = z.object({
   effort: z.string().trim().max(24).nullable().default(null),
   profileId: z.string().uuid().nullable().default(null),
   transport: z.enum(['terminal', 'structured']).default('structured'),
+  avatar: botAvatarSchema.optional(),
 }).strict();
 
 /** Editable composition fields share the same bounds in the creation UI. */
@@ -109,6 +111,8 @@ export type PersonalBotSummary = {
   usageBlock?: AgentUsageBlock | null;
   /** Built-in preset the bot was created from, if any (drives first-task suggestions). */
   presetId?: import('../../domain/bot-preset-types.js').BotPresetId | null;
+  /** Saved face, or a deterministic default mascot. */
+  avatar: BotAvatar;
   safety: BotSafetySettings; safetyRevision: number; businessHours: BotBusinessHours; businessHoursRevision: number; workflows?: import('./bot-workflow.schema.js').BotWorkflow[]; workflow?: import('./bot-workflow.schema.js').BotWorkflow | null;
 };
 export type PersonalBotGroup = BotGroupSettings & { id: string; workspaceId: string; revision: number; archived: boolean };

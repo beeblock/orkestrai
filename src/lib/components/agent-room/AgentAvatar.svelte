@@ -1,17 +1,31 @@
 <script lang="ts">
   import { agentColor, agentInitials } from './agent-identity.js';
+  import { botAvatarFor } from './bot-avatars.svelte.js';
+  import BotMascot from './BotMascot.svelte';
+  import type { BotAvatar } from '$lib/modules/agent-room/domain/bot-avatar.js';
 
-  let { nodeId, title, size = 20 }: { nodeId: string; title: string; size?: number } = $props();
+  /** Initials tile for agents; bots with a saved face (passed in or remembered for the node) show their mascot. */
+  let { nodeId, title, size = 20, avatar = null, workspaceId = '', state: mood = 'idle' }: {
+    nodeId: string; title: string; size?: number; avatar?: BotAvatar | null; workspaceId?: string;
+    state?: 'idle' | 'working' | 'attention' | 'sleeping';
+  } = $props();
 
+  const remembered = $derived(avatar ? null : botAvatarFor(nodeId));
+  const face = $derived(avatar ?? remembered?.avatar ?? null);
+  const faceWorkspace = $derived(workspaceId || remembered?.workspaceId || '');
   const color = $derived(agentColor(nodeId));
   const initials = $derived(agentInitials(title));
 </script>
 
-<span
-  class="agent-avatar"
-  aria-hidden="true"
-  style={`--avatar-size:${size}px;--avatar-bg:${color.bg};--avatar-ink:${color.ink}`}
->{initials}</span>
+{#if face}
+  <BotMascot avatar={face} {size} state={mood} workspaceId={faceWorkspace} />
+{:else}
+  <span
+    class="agent-avatar"
+    aria-hidden="true"
+    style={`--avatar-size:${size}px;--avatar-bg:${color.bg};--avatar-ink:${color.ink}`}
+  >{initials}</span>
+{/if}
 
 <style>
   .agent-avatar {

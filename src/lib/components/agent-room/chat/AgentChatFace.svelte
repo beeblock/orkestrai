@@ -3,6 +3,8 @@
   import { getCsrfToken } from '@beeblock/svelar/http';
   import { ArrowUp, LoaderCircle, Mic, UserRound } from '@lucide/svelte';
   import MarkdownView from '../MarkdownView.svelte';
+  import BotMascot from '../BotMascot.svelte';
+  import type { BotAvatar } from '$lib/modules/agent-room/domain/bot-avatar.js';
   import QuestionCard from './QuestionCard.svelte';
   import ComposerVoice from '../canvas/ComposerVoice.svelte';
   import { TEXT_DICTATION_COMMAND } from '../text-dictation.js';
@@ -27,9 +29,11 @@
    * messages as in Chat, without reading the terminal screen. With `voice`,
    * the microphone stays available alongside Send to continue a dictated draft.
    */
-  let { workspaceId, nodeId, title, voice = false, personalBot = false, starters = [] }: { workspaceId: string; nodeId: string; title: string; voice?: boolean; personalBot?: boolean;
+  let { workspaceId, nodeId, title, voice = false, personalBot = false, starters = [], avatar = null }: { workspaceId: string; nodeId: string; title: string; voice?: boolean; personalBot?: boolean;
     /** First tasks for an empty chat; choosing one only fills the composer, it never sends. */
-    starters?: string[] } = $props();
+    starters?: string[];
+    /** A bot's face, greeting above the first tasks. */
+    avatar?: BotAvatar | null } = $props();
   function useStarter(text: string) { draft = text; void tick().then(() => field?.focus()); }
 
   let messages = $state<ChannelMessage[]>([]);
@@ -189,6 +193,7 @@
     {:else}
       {#if starters.length}
         <div class="starters" data-testid="chat-starters">
+          {#if avatar}<span class="starter-face" aria-hidden="true"><BotMascot {avatar} size={64} track {workspaceId} /></span>{/if}
           <p>{m['chat.starters_title']({ name: title })}</p>
           <div class="starter-list">{#each starters as starter (starter)}<button type="button" onclick={() => useStarter(starter)}>{starter}</button>{/each}</div>
           <small>{m['chat.starters_hint']()}</small>
@@ -275,6 +280,9 @@
   .takeover-tag { display: inline-block; margin-bottom: 4px; padding: 1px 7px; border-radius: 999px; background: var(--app-accent-soft); color: var(--app-text); font-size: 11px; font-weight: 500; }
   .bubble.history-actions { position: relative; padding-right: 42px; min-height: 40px; }
 
+  .starter-face { justify-self: center; margin-bottom: 4px; animation: starter-face-in 420ms cubic-bezier(.2, .9, .3, 1.3) both; }
+  @keyframes starter-face-in { from { transform: translateY(8px) scale(.85); opacity: 0; } to { transform: none; opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .starter-face { animation: none; } }
   .starters { display: grid; gap: 10px; margin: auto; width: min(100%, 460px); text-align: center; }
   .starters p { margin: 0; font-size: 13px; font-weight: 500; color: var(--app-text); }
   .starters small { font-size: 11.5px; color: var(--app-text-muted); }

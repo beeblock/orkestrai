@@ -9,6 +9,8 @@
   import NodeShell from './NodeShell.svelte';
   import NodeEmptyState from './NodeEmptyState.svelte';
   import AgentAvatar from '../AgentAvatar.svelte';
+  import { rememberBotAvatar } from '../bot-avatars.svelte.js';
+  import { botAvatarOf } from '$lib/modules/agent-room/domain/bot-avatar.js';
   import StatusPill from '../StatusPill.svelte';
   import { agentPause } from '../agent-pause.svelte.js';
   import { useNodes } from '@xyflow/svelte';
@@ -127,6 +129,8 @@
   let providerRequest = 0;
   const isWindows = typeof navigator !== 'undefined' && navigator.platform.startsWith('Win');
   const isPureShell = $derived(!data.payload.provider);
+  // Bots show their face on the Canvas too; other Canvas lists read it from the shared registry.
+  $effect(() => { rememberBotAvatar(id, data.workspaceId, data.payload.personalBot ? botAvatarOf(id, data.payload) : null); });
   const shellLaunch = $derived(isPureShell
     ? restoreShellDirectory(data.payload.command ?? '', data.payload.args ?? [], data.workingDir, data.payload.currentWorkingDir, data.executionRuntime, isWindows)
     : { cwd: data.workingDir, args: data.payload.args ?? [] });

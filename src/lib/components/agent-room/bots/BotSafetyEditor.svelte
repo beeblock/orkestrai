@@ -14,6 +14,7 @@
   import type { PersonalBotSummary } from '$lib/modules/agent-room/contracts/schemas/personal-bot.schema.js';
   import { botApi } from './bot-api.js';
   import BotExternalRoutes from './BotExternalRoutes.svelte';
+  import BotSettingsGroupTitle from './BotSettingsGroupTitle.svelte';
   import * as m from '$lib/paraglide/messages.js';
 
   let { workspaceId, bot, layout = 'dialog', onSaved, onClose = () => {} }: {
@@ -160,6 +161,15 @@
 {#if layout === 'section'}
   <form use:enhance inert={saving} aria-busy={saving} class="bot-section-form" data-testid="bot-safety-editor">
     {#if bot.transport !== 'structured'}<p role="alert" class="text-sm text-[var(--app-danger)]">{m['bots.safety_structured_required']()}</p>{/if}
+    <section class="bot-card" id="bot-colleague-settings" aria-labelledby="bot-colleagues-heading" data-testid="bot-colleagues">
+      <header><h3 id="bot-colleagues-heading">{m['bots.colleagues']()}</h3><p>{m['bots.colleagues_hint']()}</p></header>
+      {@render colleagueList()}
+    </section>
+    <section class="bot-card" id="bot-external-settings" aria-labelledby="bot-external-heading">
+      <header><h3 id="bot-external-heading">{m['bots.external_title']()}</h3><p>{m['bots.external_hint']()}</p></header>
+      <BotExternalRoutes {workspaceId} botId={bot.id} bind:routes={$data.externalConsults} />
+    </section>
+    <BotSettingsGroupTitle id="bot-group-service" label={m['bots.settings_group_service']()} hint={m['bots.settings_group_service_hint']()} />
     <section class="bot-card" id="bot-public-settings" aria-labelledby="bot-public-heading">
       <header><h3 id="bot-public-heading">{m['bots.settings_public']()}</h3><p>{m['bots.settings_public_hint']()}</p></header>
       {@render publicFields()}
@@ -168,14 +178,6 @@
         <Switch id="bot-public-web" checked={$data.webSearch} onCheckedChange={(value: boolean) => ($data.webSearch = value)} aria-label={m['bots.public_web_search']()} />
       </div>
       <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.safety_simple_cost']()}</p>
-    </section>
-    <section class="bot-card" id="bot-colleague-settings" aria-labelledby="bot-colleagues-heading" data-testid="bot-colleagues">
-      <header><h3 id="bot-colleagues-heading">{m['bots.colleagues']()}</h3><p>{m['bots.colleagues_hint']()}</p></header>
-      {@render colleagueList()}
-    </section>
-    <section class="bot-card" id="bot-external-settings" aria-labelledby="bot-external-heading">
-      <header><h3 id="bot-external-heading">{m['bots.external_title']()}</h3><p>{m['bots.external_hint']()}</p></header>
-      <BotExternalRoutes {workspaceId} botId={bot.id} bind:routes={$data.externalConsults} />
     </section>
     <section class="bot-card" aria-labelledby="bot-owner-heading">
       <header><h3 id="bot-owner-heading">{m['bots.settings_owner']()}</h3><p>{m['bots.settings_owner_hint']()}</p></header>

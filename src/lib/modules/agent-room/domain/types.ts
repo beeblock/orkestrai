@@ -684,6 +684,8 @@ export type TerminalNodePayload = {
   botInstructions?: string;
   /** Built-in preset the bot started from, kept only so a bot file can name it. */
   botPresetId?: import('./bot-preset-types.js').BotPresetId;
+  /** The bot's face (mascot or picture); visual only. */
+  botAvatar?: import('./bot-avatar.js').BotAvatar;
   /** Last explicitly edited voice source; private rules never become public. */
   botVoiceSource?: 'private' | 'public';
   /** Consume explicit editor selections before consulting older terminal metadata. */

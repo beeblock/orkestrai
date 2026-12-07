@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { replaceState } from '$app/navigation';
-  import { CircleAlert, Bot, UsersRound, Plus, RadioTower, Blocks, LoaderCircle, Trash2, MessagesSquare, Link2, Workflow, CalendarClock, Activity, SlidersHorizontal, Inbox } from '@lucide/svelte';
+  import { CircleAlert, UsersRound, Plus, RadioTower, Blocks, LoaderCircle, Trash2, MessagesSquare, Link2, Workflow, CalendarClock, Activity, SlidersHorizontal, Inbox } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Tabs from '$lib/components/ui/tabs';
   import BotEditor from '$lib/components/agent-room/bots/BotEditor.svelte';
@@ -14,6 +14,7 @@
   import BotMemory from '$lib/components/agent-room/bots/BotMemory.svelte';
   import BotChecklist from '$lib/components/agent-room/bots/BotChecklist.svelte';
   import BotSettingsNav from '$lib/components/agent-room/bots/BotSettingsNav.svelte';
+  import BotSettingsGroupTitle from '$lib/components/agent-room/bots/BotSettingsGroupTitle.svelte';
   import BotExportCard from '$lib/components/agent-room/bots/BotExportCard.svelte';
   import BotServiceDesk from '$lib/components/agent-room/bots/BotServiceDesk.svelte';
   import BotUsage from '$lib/components/agent-room/bots/BotUsage.svelte';
@@ -23,6 +24,10 @@
   import AgentChatFace from '$lib/components/agent-room/chat/AgentChatFace.svelte';
   import AgentAlwaysOnPanel from '$lib/components/agent-room/chat/AgentAlwaysOnPanel.svelte';
   import AgentAvatar from '$lib/components/agent-room/AgentAvatar.svelte';
+  import BotMascot from '$lib/components/agent-room/BotMascot.svelte';
+  import BotWelcome from '$lib/components/agent-room/bots/BotWelcome.svelte';
+  import { rememberBotAvatar } from '$lib/components/agent-room/bot-avatars.svelte.js';
+  import { PRESET_AVATARS } from '$lib/modules/agent-room/domain/bot-avatar.js';
   import AgentGlyph from '$lib/components/agent-room/AgentGlyph.svelte';
   import WhatsAppConnections from '$lib/components/agent-room/bots/WhatsAppConnections.svelte';
   import BotGroupChat from '$lib/components/agent-room/bots/BotGroupChat.svelte';
@@ -48,6 +53,7 @@
   let bots = $state<PersonalBotSummary[]>([]), groups = $state<PersonalBotGroup[]>([]), providers = $state<BotProviderOption[]>([]);
   let selectedId = $state(''), groupId = $state(''), loading = $state(true), failed = $state(false), connected = $state(false);
   let creating = $state(false), groupEditor = $state(false), runtimeOpen = $state(false);
+  let welcomeBot = $state<PersonalBotSummary | null>(null);
   let tab = $state<BotTab>('chat');
   let visited = $state<BotTab[]>(['chat']);
   let chatNames = $state<Record<string, string>>({});
@@ -80,6 +86,7 @@
       const previous = new Map(bots.map(bot => [bot.id, bot]));
       bots = result.bots.map(bot => { const old = previous.get(bot.id); return old && Object.keys(bot).every(key => old[key as keyof PersonalBotSummary] === bot[key as keyof PersonalBotSummary]) ? old : bot; });
       groups = result.groups; providers = result.providers; failed = false;
+      for (const bot of result.bots) rememberBotAvatar(bot.id, id, bot.avatar);
       if (!selectedId && !groupId) selectedId = bots[0]?.id ?? '';
       if (selectedId && !bots.some(bot => bot.id === selectedId)) selectedId = bots[0]?.id ?? '';
       if (groupId && !groups.some(item => item.id === groupId)) groupId = '';
@@ -182,7 +189,12 @@
       confirmRemove = false; await refresh();
     } catch { failed = true; }
   }
-  function created(bot: PersonalBotSummary) { selectedId = bot.id; groupId = ''; creating = false; tab = 'channels'; visited = ['channels']; void refresh(); }
+  // A new bot opens on its conversation: it already works in the app, and channels stay an optional next step.
+  function created(bot: PersonalBotSummary) { selectedId = bot.id; groupId = ''; creating = false; tab = 'chat'; visited = ['chat']; welcomeBot = bot; void refresh(); }
+  function mascotState(bot: PersonalBotSummary) {
+    const tone = agentTone(botActivity(bot));
+    return tone === 'working' ? 'working' as const : tone === 'attention' || tone === 'blocked' ? 'attention' as const : botActivity(bot) === 'idle' && bot.runtimeMode === 'on_demand' && !agentStatus.agents[bot.id]?.sessionAlive ? 'sleeping' as const : 'idle' as const;
+  }
   function applySaved(bot: PersonalBotSummary) { if (bot?.id) bots = bots.map(item => item.id === bot.id ? bot : item); }
   async function profileSaved(bot: PersonalBotSummary) { applySaved(bot); await refresh(); }
   async function flowsSaved(bot: PersonalBotSummary) { applySaved(bot); await refresh(); }
@@ -213,6 +225,18 @@
   ]);
 </script>
 
+{#snippet groupFace(item: PersonalBotGroup, size: number)}
+  {@const members = item.memberIds.map(id => bots.find(bot => bot.id === id)).filter((bot): bot is PersonalBotSummary => Boolean(bot)).slice(0, 3)}
+  {#if members.length}
+    <!-- Up to three member faces, overlapped like a small crew. -->
+    <span class="group-face" data-count={members.length} style:--size={`${size}px`} aria-hidden="true">
+      {#each members as member (member.id)}<span><BotMascot avatar={member.avatar} size={Math.round(size * (members.length === 1 ? 1 : .62))} {workspaceId} /></span>{/each}
+    </span>
+  {:else}
+    <span class="group-avatar" class:large={size > 30} aria-hidden="true"><UsersRound size={size > 30 ? 18 : 16} /></span>
+  {/if}
+{/snippet}
+
 <svelte:window bind:innerWidth={viewportWidth} />
 <div class="bots-mode" data-testid="bots-mode">
   <aside class="bot-sidebar" aria-label={m['bots.title']()}>
@@ -223,12 +247,12 @@
     <nav class="bot-list" aria-label={m['bots.list_label']()}>
       {#each bots as bot (bot.id)}
         <button class="bot-row" title={bot.title} aria-label={`${bot.title}, ${botStatus(bot)}`} aria-current={selectedId === bot.id && !groupId ? 'page' : undefined} onclick={() => { selectedId = bot.id; groupId = ''; }}>
-          <AgentAvatar nodeId={bot.id} title={bot.title} size={30} />
+          <AgentAvatar nodeId={bot.id} title={bot.title} size={30} avatar={bot.avatar} {workspaceId} state={mascotState(bot)} />
           <span class="bot-info"><strong>{bot.title}</strong><small><AgentGlyph tone={agentTone(botActivity(bot))} label={botStatus(bot)} size={10} />{botStatus(bot)}</small></span>
         </button>
       {/each}
       <div class="group-heading"><span>{m['bots.groups']()}</span><Button size="icon-sm" variant="ghost" aria-label={m['bots.create_group']()} title={m['bots.create_group']()} disabled={!bots.length} onclick={() => { groupEditing = null; groupEditor = true; }}><Plus size={14} /></Button></div>
-      {#each groups as item (item.id)}<button class="bot-row" title={item.title} aria-label={item.title} aria-current={groupId === item.id ? 'page' : undefined} onclick={() => { groupId = item.id; selectedId = ''; }}><span class="group-avatar" aria-hidden="true"><UsersRound size={16} /></span><span class="bot-info"><strong>{item.title}</strong><small>{item.memberIds.length} · {m['bots.members']()}</small></span></button>{/each}
+      {#each groups as item (item.id)}<button class="bot-row" title={item.title} aria-label={item.title} aria-current={groupId === item.id ? 'page' : undefined} onclick={() => { groupId = item.id; selectedId = ''; }}>{@render groupFace(item, 30)}<span class="bot-info"><strong>{item.title}</strong><small>{item.memberIds.length} · {m['bots.members']()}</small></span></button>{/each}
       {#if !groups.length && bots.length}<p class="group-empty">{m['bots.no_groups']()}</p>{/if}
     </nav>
     <a class="apps-link" href={workspaceId ? `/skills?workspace=${encodeURIComponent(workspaceId)}&tab=mcps` : '/skills'} title={m['bots.apps_title']()}><Blocks size={14} aria-hidden="true" /><span class="apps-link-label">{m['bots.apps_title']()}</span></a>
@@ -239,7 +263,7 @@
     {#if loading}<div class="bot-empty"><LoaderCircle class="animate-spin" size={24} /><p>{m['bots.loading']()}</p></div>
     {:else if selected && selectedPayload}
       <header class="bot-header">
-        <AgentAvatar nodeId={selected.id} title={selected.title} size={36} />
+        <AgentAvatar nodeId={selected.id} title={selected.title} size={40} avatar={selected.avatar} {workspaceId} state={mascotState(selected)} />
         <div class="bot-identity">
           <h2>{selected.title}</h2>
           <p data-testid="agent-profile-status"><AgentGlyph tone={agentTone(botActivity(selected))} label={botStatus(selected)} size={10} /><span>{botStatus(selected)}{#if selectedSince}{` · ${selectedSince}`}{/if}</span><span aria-hidden="true">·</span><span class="truncate">{providerName(selected)}</span></p>
@@ -269,7 +293,7 @@
           {#snippet children({ runtime, activity, accounts, routes, bindingCount })}
             <Tabs.Content value="chat" class="tab-panel chat-panel">
               <BotChecklist {workspaceId} bot={selected!} {bindingCount} onOpen={(target, anchor) => void openSection(target, anchor)} />
-              <div class="bot-conversation"><AgentChatFace {workspaceId} nodeId={selected!.id} title={selected!.title} voice personalBot starters={botStarters(selected!.presetId ?? null)} /></div>
+              <div class="bot-conversation"><AgentChatFace {workspaceId} nodeId={selected!.id} title={selected!.title} voice personalBot starters={botStarters(selected!.presetId ?? null)} avatar={selected!.avatar} /></div>
             </Tabs.Content>
             <Tabs.Content value="channels" class="tab-panel">
               {#if visited.includes('channels')}
@@ -318,11 +342,15 @@
                 <div class="panel-inner settings-layout">
                 <BotSettingsNav root={settingsColumn} />
                 <div class="settings-col" bind:this={settingsColumn}>
+                  <BotSettingsGroupTitle id="bot-group-profile" label={m['bots.settings_group_profile']()} hint={m['bots.settings_group_profile_hint']()} />
                   <BotEditor layout="section" part="profile" bot={selected} {workspaceId} {providers} onSaved={bot => void profileSaved(bot)} />
-                  <BotSafetyEditor layout="section" bot={selected!} {workspaceId} onSaved={() => void refresh()} />
-                  <BotKnowledge bot={selected!} {workspaceId} />
+                  <BotSettingsGroupTitle id="bot-group-tools" label={m['bots.settings_group_tools']()} hint={m['bots.settings_group_tools_hint']()} />
                   <BotAppsSkills {workspaceId} />
+                  <BotSettingsGroupTitle id="bot-group-knowledge" label={m['bots.settings_group_knowledge']()} hint={m['bots.settings_group_knowledge_hint']()} />
+                  <BotKnowledge bot={selected!} {workspaceId} />
+                  <BotSafetyEditor layout="section" bot={selected!} {workspaceId} onSaved={() => void refresh()} />
                   <BotBusinessHoursEditor bot={selected!} {workspaceId} onSaved={() => void refresh()} />
+                  <BotSettingsGroupTitle id="bot-group-advanced" label={m['bots.settings_group_advanced']()} hint={m['bots.settings_group_advanced_hint']()} />
                   <section class="card" aria-labelledby="bot-runtime-heading">
                     <header class="card-head"><h3 id="bot-runtime-heading">{m['bots.runtime_controls']()}</h3><p>{m['bots.settings_runtime_hint']()}</p></header>
                     {@render runtime(false)}
@@ -342,7 +370,7 @@
       {/key}
     {:else if group}
       <header class="bot-header">
-        <span class="group-avatar large" aria-hidden="true"><UsersRound size={18} /></span>
+        {@render groupFace(group, 40)}
         <div class="bot-identity"><h2>{group.title}</h2><p><span>{m['bots.group_hint']()}</span></p></div>
       </header>
       {#if failed}<p class="bot-error" role="alert">{m['bots.error']()}</p>{/if}
@@ -364,10 +392,11 @@
         </Tabs.Content>
       </Tabs.Root>
       {/key}
-    {:else}<div class="bot-empty"><span class="empty-avatar"><Bot size={34} strokeWidth={1.4} /></span><h2>{m['bots.empty']()}</h2><p>{failed ? m['bots.error']() : m['bots.empty_hint']()}</p><Button disabled={!workspaceId} onclick={() => (creating = true)}><Plus size={16} />{m['bots.create']()}</Button></div>{/if}
+    {:else}<div class="bot-empty"><span class="empty-crew" aria-hidden="true"><BotMascot avatar={PRESET_AVATARS.support} size={52} /><BotMascot avatar={PRESET_AVATARS.assistant} size={72} state="working" /><BotMascot avatar={PRESET_AVATARS.creative} size={52} /></span><h2>{m['bots.empty']()}</h2><p>{failed ? m['bots.error']() : m['bots.empty_hint']()}</p><Button disabled={!workspaceId} onclick={() => (creating = true)}><Plus size={16} />{m['bots.create']()}</Button></div>{/if}
   </main>
 </div>
 {#if creating}<BotEditor {workspaceId} {providers} bot={null} onSaved={created} onClose={() => (creating = false)} />{/if}
+{#if welcomeBot}<BotWelcome bot={welcomeBot} {workspaceId} onChat={() => { welcomeBot = null; selectTab('chat'); }} onChannels={() => { welcomeBot = null; selectTab('channels'); }} />{/if}
 {#if groupEditor}<BotGroupEditor {workspaceId} {bots} group={groupEditing} onSaved={item => { groupId = item.id; selectedId = ''; groupEditor = false; void refresh(); }} onClose={() => (groupEditor = false)} />{/if}
 {#if selected}<AgentRuntimeDialog open={runtimeOpen} {workspaceId} nodeId={selected.id} onChanged={() => void refresh()} onClose={() => (runtimeOpen = false)} />{/if}
 
@@ -390,6 +419,13 @@
   .bot-info small { display: flex; align-items: center; gap: 6px; overflow: hidden; font-size: 11px; color: var(--app-text-muted); white-space: nowrap; }
   .group-avatar { display: grid; grid-template-columns: minmax(0, 1fr); flex: none; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--app-hover); color: var(--app-text-soft); }
   .group-avatar.large { width: 36px; height: 36px; border-radius: 11px; }
+  .group-face { position: relative; flex: none; width: var(--size); height: var(--size); }
+  .group-face > span { position: absolute; display: inline-grid; }
+  .group-face[data-count='2'] > span:nth-child(1) { left: 0; top: 0; }
+  .group-face[data-count='2'] > span:nth-child(2) { right: 0; bottom: 0; }
+  .group-face[data-count='3'] > span:nth-child(1) { left: 19%; top: 0; }
+  .group-face[data-count='3'] > span:nth-child(2) { left: 0; bottom: 0; }
+  .group-face[data-count='3'] > span:nth-child(3) { right: 0; bottom: 0; }
   .group-heading { display: flex; align-items: center; justify-content: space-between; margin: 16px 6px 4px 8px; color: var(--app-text-muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
   .group-empty { padding: 2px 8px; font-size: 12px; line-height: 1.5; color: var(--app-text-muted); }
   .connection-state { display: flex; gap: 7px; align-items: center; padding: 0 6px; color: var(--app-text-muted); font-size: 11px; } .connection-state.online { color: var(--app-success); }
@@ -437,7 +473,8 @@
   .routes-col { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 14px; }
   .divider { height: 1px; background: var(--app-border); }
 
-  .bot-empty { display: flex; flex: 1; gap: 16px; flex-direction: column; align-items: center; justify-content: center; padding: 32px; text-align: center; } .bot-empty h2 { font-size: 22px; letter-spacing: -.025em; font-weight: 600; } .bot-empty p { max-width: 390px; color: var(--app-text-muted); font-size: 14px; line-height: 1.65; text-wrap: pretty; } .empty-avatar { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; width: 72px; height: 72px; border-radius: 20px; background: var(--app-accent-soft); color: var(--app-accent); }
+  .empty-crew { display: flex; align-items: flex-end; gap: 4px; }
+  .bot-empty { display: flex; flex: 1; gap: 16px; flex-direction: column; align-items: center; justify-content: center; padding: 32px; text-align: center; } .bot-empty h2 { font-size: 22px; letter-spacing: -.025em; font-weight: 600; } .bot-empty p { max-width: 390px; color: var(--app-text-muted); font-size: 14px; line-height: 1.65; text-wrap: pretty; }
   .bot-automations-body > :global([data-testid="automation-workspace"]) { width: 100%; border-left: 0; }
   @media (max-width: 760px) { .bot-sidebar { width: 180px; min-width: 160px; } .bot-header { padding: 12px 14px 8px; } .notice { margin: 0 14px 10px; } .panel-inner { padding: 16px 12px 32px; } :global(.bot-tab-list) { padding: 0 4px !important; } :global(.bot-tab) { padding: 0 8px !important; } :global(.bot-tab) span:not(.tab-count) { display: none; } }
   /* Phones: the bot list collapses to avatars so the open bot keeps most of the width. */

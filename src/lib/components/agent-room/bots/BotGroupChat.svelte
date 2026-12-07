@@ -15,6 +15,7 @@
   import type { ChannelMessage } from '$lib/modules/agent-room/domain/channels.js';
   import * as m from '$lib/paraglide/messages.js';
   import BotHistoryAction from './BotHistoryAction.svelte';
+  import BotMascot from '../BotMascot.svelte';
   let { workspaceId, group, bots }: { workspaceId: string; group: PersonalBotGroup; bots: PersonalBotSummary[] } = $props();
   let messages = $state<ChannelMessage[]>([]), draft = $state(''), sending = $state(false), failed = $state(false), listening = $state(false);
   let scroller = $state<HTMLDivElement | null>(null);
@@ -63,7 +64,18 @@
 <div class="flex min-h-0 flex-1 flex-col" data-testid="bot-group-chat">
   <div class="flex justify-end px-4"><BotHistoryAction {workspaceId} channel={`botgroup:${group.id}`} throughMessageId={messages.at(-1)?.id ?? null} onChanged={load} /></div>
   <div class="min-h-0 flex-1 overflow-y-auto p-6" bind:this={scroller} aria-live="polite">
-    {#each messages as message (message.id)}<article class={`mx-auto mb-6 max-w-3xl rounded-xl ${message.authorKind === 'owner' ? 'bg-[var(--app-accent-soft)] p-4' : ''}`}><div class="flex items-center justify-between"><small class="mb-2 block text-xs text-[var(--app-text-muted)]">{message.authorKind === 'owner' ? m['chat.you']() : bots.find(bot => bot.id === message.authorNodeId)?.title ?? m['bots.title']()}</small>{#if message.kind !== 'question' || message.answeredAt}<BotHistoryAction {workspaceId} channel={`botgroup:${group.id}`} messageId={message.id} onChanged={load} />{/if}</div><MarkdownView {workspaceId} content={botMessageContent(message.body, message.meta, workspaceId)} /><MessageAttachments {workspaceId} attachments={messageAttachments(message.meta)} /></article>{/each}
+    {#if !messages.length}
+      <section class="group-intro" aria-labelledby="group-intro-heading" data-testid="bot-group-intro">
+        <div class="crew" aria-hidden="true">{#each members.slice(0, 6) as member, index (member.id)}<span style:--i={index}><BotMascot avatar={member.avatar} size={44} {workspaceId} /></span>{/each}</div>
+        <h3 id="group-intro-heading">{m['bots.group_intro_title']()}</h3>
+        <ol>
+          <li>{m['bots.group_intro_coordinator']({ name: members.find(member => member.id === group.coordinatorId)?.title ?? members[0]?.title ?? '' })}</li>
+          <li>{m['bots.group_intro_mentions']({ everyone: everyoneMention })}</li>
+          <li>{m['bots.group_intro_uses']()}</li>
+        </ol>
+      </section>
+    {/if}
+    {#each messages as message (message.id)}{@const author = message.authorKind === 'owner' ? null : bots.find(bot => bot.id === message.authorNodeId)}<article class={`mx-auto mb-6 max-w-3xl rounded-xl ${message.authorKind === 'owner' ? 'bg-[var(--app-accent-soft)] p-4' : ''}`}><div class="flex items-center justify-between"><small class="author mb-2 text-xs text-[var(--app-text-muted)]">{#if author}<BotMascot avatar={author.avatar} size={20} {workspaceId} />{/if}{message.authorKind === 'owner' ? m['chat.you']() : author?.title ?? m['bots.title']()}</small>{#if message.kind !== 'question' || message.answeredAt}<BotHistoryAction {workspaceId} channel={`botgroup:${group.id}`} messageId={message.id} onChanged={load} />{/if}</div><MarkdownView {workspaceId} content={botMessageContent(message.body, message.meta, workspaceId)} /><MessageAttachments {workspaceId} attachments={messageAttachments(message.meta)} /></article>{/each}
   </div>
   <div class="group-to px-4" role="group" aria-label={m['bots.group_to']()}>
     <span class="to-label">{m['bots.group_to']()}</span>
@@ -79,6 +91,17 @@
 </div>
 
 <style>
+  .author { display: flex; align-items: center; gap: 8px; }
+  .group-intro { display: grid; justify-items: center; gap: 14px; max-width: 560px; margin: 24px auto; padding: 24px; border: 1px solid var(--app-border); border-radius: 16px; background: var(--app-surface); text-align: center; }
+  .group-intro h3 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
+  .group-intro ol { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; counter-reset: step; text-align: left; }
+  .group-intro li { position: relative; padding-left: 32px; font-size: 13px; line-height: 1.5; color: var(--app-text-soft); text-wrap: pretty; counter-increment: step; }
+  .group-intro li::before { content: counter(step); position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 999px; background: var(--app-accent-soft); color: var(--app-text); font-size: 12px; font-weight: 600; }
+  .crew { display: flex; }
+  .crew span { margin-left: -8px; animation: crew-in 420ms cubic-bezier(.2, .9, .3, 1.25) both; animation-delay: calc(var(--i) * 70ms); }
+  .crew span:first-child { margin-left: 0; }
+  @keyframes crew-in { from { transform: translateY(10px) scale(.8); opacity: 0; } to { transform: none; opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .crew span { animation: none; } }
   .group-to { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 6px; }
   .to-label { font-size: 12px; color: var(--app-text-muted); }
   .to-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 1px solid var(--app-border); border-radius: 999px; background: var(--app-surface); color: var(--app-text-soft); font-size: 12px; cursor: pointer; }
