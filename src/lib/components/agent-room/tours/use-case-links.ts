@@ -20,6 +20,7 @@ export const USE_CASE_TOUR_IDS: Record<string, string> = {
   'bot-colleagues': 'bot-colleagues',
   'bot-external-consults': 'bot-external-consults',
   'bot-apps-skills': 'bot-apps-skills',
+  'bot-groups': 'bot-groups',
   'external-agent-messages': 'external-agent-messages',
   'attention-read-all': 'attention-read-all',
   'canvas-file-source': 'canvas-file-source',

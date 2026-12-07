@@ -45,12 +45,14 @@
   const workflowCount = $derived((bot.workflows ?? (bot.workflow ? [bot.workflow] : [])).length);
   const steps = $derived([
     { id: 'talk', label: m['bots.checklist_talk'](), hint: m['bots.checklist_talk_hint'](), done: talked, tab: 'chat' as Target },
-    { id: 'channel', label: m['bots.checklist_channel'](), hint: m['bots.checklist_channel_hint'](), done: bindingCount > 0, tab: 'channels' as Target },
+    // Optional: a bot works fully inside Orkestrai; a channel only takes it outside.
+    { id: 'channel', label: m['bots.checklist_channel'](), hint: m['bots.checklist_channel_hint'](), done: bindingCount > 0, tab: 'channels' as Target, optional: true },
     { id: 'replies', label: m['bots.checklist_replies'](), hint: m['bots.checklist_replies_hint'](), done: Boolean(bot.safety.publicInstructions?.trim()), tab: 'settings' as Target, anchor: 'bot-public-settings' },
     { id: 'automate', label: m['bots.checklist_automate'](), hint: m['bots.checklist_automate_hint'](), done: workflowCount > 0 || routineCount > 0, tab: 'flows' as Target },
   ]);
-  const doneCount = $derived(steps.filter(step => step.done).length);
-  const next = $derived(steps.find(step => !step.done) ?? null);
+  const required = $derived(steps.filter(step => !('optional' in step && step.optional)));
+  const doneCount = $derived(required.filter(step => step.done).length);
+  const next = $derived(required.find(step => !step.done) ?? null);
   function dismiss() {
     dismissed = true;
     try { localStorage.setItem(storageKey, 'dismissed'); } catch { /* Per-viewer convenience only. */ }
@@ -61,8 +63,8 @@
   <section class="checklist" aria-labelledby={`bot-checklist-${bot.id}`} data-testid="bot-checklist">
     <div class="bar">
       <button type="button" class="summary" aria-expanded={expanded} onclick={() => (expanded = !expanded)}>
-        <span class="ring" style={`--progress:${doneCount / steps.length}`} aria-hidden="true"></span>
-        <span class="text"><span id={`bot-checklist-${bot.id}`} class="title">{m['bots.checklist_title']()}</span><span class="count">{m['bots.checklist_progress']({ done: doneCount, total: steps.length })}</span></span>
+        <span class="ring" style={`--progress:${doneCount / required.length}`} aria-hidden="true"></span>
+        <span class="text"><span id={`bot-checklist-${bot.id}`} class="title">{m['bots.checklist_title']()}</span><span class="count">{m['bots.checklist_progress']({ done: doneCount, total: required.length })}</span></span>
         <ChevronDown size={14} class="chevron" aria-hidden="true" />
       </button>
       <Button size="sm" variant="outline" class="next" onclick={() => onOpen(next.tab, next.anchor)}>{next.label}</Button>
@@ -73,7 +75,7 @@
         {#each steps as step (step.id)}
           <li data-done={step.done || undefined}>
             <span class="mark" aria-hidden="true">{#if step.done}<Check size={12} strokeWidth={2.6} />{/if}</span>
-            <span class="step-text"><span class="step-label">{step.label}<span class="sr-only">{step.done ? ` — ${m['bots.checklist_done']()}` : ''}</span></span><span class="step-hint">{step.hint}</span></span>
+            <span class="step-text"><span class="step-label">{step.label}{#if 'optional' in step && step.optional}<span class="optional">{m['bots.checklist_optional']()}</span>{/if}<span class="sr-only">{step.done ? ` — ${m['bots.checklist_done']()}` : ''}</span></span><span class="step-hint">{step.hint}</span></span>
             {#if !step.done}<Button size="sm" variant="ghost" onclick={() => onOpen(step.tab, step.anchor)}>{m['bots.checklist_open']()}</Button>{/if}
           </li>
         {/each}

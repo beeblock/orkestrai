@@ -14,6 +14,8 @@ pt-BR, English, and Spanish translations.
 
 - Show each bot's apps (MCP servers) and skills in its Settings, with Add app and Add skill opening the catalog on the right tab, plus an Apps (MCP) and skills shortcut at the end of the bot list. The card states that customer chats never use apps or skills.
 - Offer three first tasks in an empty bot chat, chosen from the bot's preset or a general set in pt-BR, English and Spanish. Choosing one only fills the message box.
+- Make bot groups easier to address: @all (or @todos / @everyone) reaches every member, and To: shortcuts insert @all or @Name with the coordinator marked. The group explains that, without a mention, the coordinator receives the message.
+- Treat connecting a channel as an optional Getting started step: bots work fully inside Orkestrai, and progress counts only what they need for that.
 
 ### Fixed
 

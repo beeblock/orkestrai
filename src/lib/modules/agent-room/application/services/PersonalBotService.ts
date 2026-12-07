@@ -369,7 +369,9 @@ export class PersonalBotService {
         const members = await Promise.all(group.memberIds.map(id => this.requireBot(workspaceId, id)));
         await workspaceAttachmentService.assertPresent(workspace, input.attachments);
         const mentions = mentionedTitles(input.body, members.map(member => member.title ?? ''));
-        const recipients = mentions.length ? members.filter(member => mentions.includes(member.title ?? '')) : members.filter(member => member.id === group.coordinatorId);
+        // @todos / @all / @everyone reaches every member; named mentions reach those bots; otherwise the coordinator.
+        const everyone = /(?:^|[\s(])@(?:todos|all|everyone)(?![\p{L}\p{N}_-])/iu.test(input.body);
+        const recipients = everyone ? members : mentions.length ? members.filter(member => mentions.includes(member.title ?? '')) : members.filter(member => member.id === group.coordinatorId);
         const releases: Array<() => void> = [];
         const message = await workspaceAttachmentService.exclusive(workspaceId, () => Connection.transaction(async () => {
           const latest = await personalBotGroupRepository.find(workspaceId, group.id);
