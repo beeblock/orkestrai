@@ -853,6 +853,11 @@ export class CollaborationSessionManager {
       await this.rejectCommand(host, peer, commandId, 'SCOPE_DENIED');
       return;
     }
+    // Bot conversations and bot groups are read only by guests allowed to use the bots.
+    if (!device.scopes.includes('bots.use') && (channel.startsWith('botgroup:') || await sharedWorkspaceQuery.botChannel((await collaborationRepository.findShare(host.shareId))?.workspaceId ?? '', channel))) {
+      await this.rejectCommand(host, peer, commandId, 'SCOPE_DENIED');
+      return;
+    }
     const now = Date.now();
     if (now - peer.chatReadWindowStartedAt >= 60_000) {
       peer.chatReadWindowStartedAt = now;

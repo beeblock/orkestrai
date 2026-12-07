@@ -18,13 +18,37 @@ import { collaborationRepository } from '../../infrastructure/repositories/Colla
 import { sanitizeAuditMetadata } from '../projections/sanitize-shared-data.js';
 import { withCollaborationShareLock } from './CollaborationShareLock.js';
 import { directChannel } from '$lib/modules/agent-room/domain/channels.js';
+import { workspaceRepository } from '$lib/modules/agent-room/infrastructure/repositories/WorkspaceRepository.js';
+import { personalBotService } from '$lib/modules/agent-room/application/services/PersonalBotService.js';
+import { PersonalBotCommandDto } from '$lib/modules/agent-room/application/dto/PersonalBotCommandDto.js';
+import type { TerminalNodePayload } from '$lib/modules/agent-room/domain/types.js';
+import { sharedWorkspaceQuery } from '../queries/SharedWorkspaceQuery.js';
 
 // A message only adds to a conversation, and a decision is checked against the
 // request it decides, so a guest whose snapshot is a moment old may still send
 // them; everything else must match the share revision the guest last saw.
 const REVISION_FREE_COMMANDS = new Set<CollaborationCommand['type']>([
-  'chat.post', 'leader.message', 'agent.message', 'attention.answer', 'attention.decide',
+  'chat.post', 'leader.message', 'agent.message', 'attention.answer', 'attention.decide', 'bot.update',
 ]);
+
+/**
+ * Whether a command reaches a personal bot: its conversation, a bot group, the bot as an agent,
+ * or a decision a bot asked for. A bot acts with the owner's full access, so these need `bots.use`.
+ */
+async function reachesBot(workspaceId: string, command: CollaborationCommand): Promise<boolean> {
+  const isBot = async (nodeId: string) => {
+    const node = await workspaceRepository.getNode(nodeId).catch(() => null);
+    return node?.workspaceId === workspaceId && Boolean((node.payload as TerminalNodePayload | undefined)?.personalBot);
+  };
+  if (command.type === 'chat.post') return Boolean(await sharedWorkspaceQuery.botChannel(workspaceId, command.channel)) || command.channel.startsWith('botgroup:');
+  if (command.type === 'agent.message' || command.type === 'agent.invoke') return isBot(command.agentNodeId);
+  if (command.type === 'attention.answer' || command.type === 'attention.decide') {
+    const item = await attentionRepository.find(workspaceId, command.itemId).catch(() => null);
+    const channel = typeof item?.action?.channel === 'string' ? item.action.channel : '';
+    return channel.startsWith('dm:') && isBot(channel.slice(3));
+  }
+  return command.type === 'bot.update';
+}
 
 export class SharedWorkspaceCommandBus {
   async execute(shareId: string, deviceRecordId: string, dto: ExecuteCollaborationCommandDto): Promise<CollaborationCommandResult> {
@@ -77,6 +101,7 @@ export class SharedWorkspaceCommandBus {
     if (!device.approvedAt || device.revokedAt) return reject('DEVICE_NOT_APPROVED');
     const requiredScope = collaborationPolicy.commandScope(dto.command.type);
     if (!collaborationPolicy.can(device.scopes, requiredScope)) return reject('SCOPE_DENIED', { requiredScope });
+    if (!collaborationPolicy.can(device.scopes, 'bots.use') && await reachesBot(share.workspaceId, dto.command)) return reject('SCOPE_DENIED', { requiredScope: 'bots.use' });
     if (!REVISION_FREE_COMMANDS.has(dto.command.type) && dto.revision !== share.revision) {
       return reject('REVISION_CONFLICT', { currentRevision: share.revision });
     }
@@ -151,6 +176,27 @@ export class SharedWorkspaceCommandBus {
       if (!item || item.sourceType !== OWNER_QUESTION_SOURCE || !item.sourceId || typeof item.action?.channel !== 'string') throw new Error('Esta pergunta não está mais aberta.');
       const answer = await channelService.postOwner(workspaceId, item.action.channel, { body: command.text, replyToId: item.sourceId, via: 'remote' });
       return { itemId: command.itemId, delivered: answer.delivered.every((entry) => entry.ok) };
+    }
+    if (command.type === 'chat.post' && command.channel.startsWith('botgroup:')) {
+      const groupId = command.channel.slice('botgroup:'.length);
+      const sent = await personalBotService.execute(PersonalBotCommandDto.from(workspaceId, { command: 'group_send', groupId, body: command.body }, null)) as { id?: string } | null;
+      return { messageId: sent?.id ?? null, delivered: true };
+    }
+    if (command.type === 'bot.update') {
+      if (!command.avatar && command.ownerApprovals === undefined) throw new Error('BOT_UPDATE_EMPTY');
+      if (command.avatar) await personalBotService.execute(PersonalBotCommandDto.from(workspaceId, { command: 'update', nodeId: command.botId, settings: { avatar: command.avatar } }, null));
+      if (command.ownerApprovals !== undefined) {
+        const node = await workspaceRepository.getNode(command.botId);
+        const payload = node?.payload as TerminalNodePayload | undefined;
+        if (node?.workspaceId !== workspaceId || !payload?.personalBot) throw new Error('PERSONAL_BOT_NOT_FOUND');
+        const { botSafetyService } = await import('$lib/modules/agent-room/application/services/BotSafetyService.js');
+        const settings = botSafetyService.settings(payload.botSafety);
+        if (settings.ownerApprovals !== command.ownerApprovals) {
+          await personalBotService.execute(PersonalBotCommandDto.from(workspaceId, { command: 'safety_update', nodeId: command.botId,
+            revision: payload.botSafetyRevision ?? 0, settings: { ...settings, ownerApprovals: command.ownerApprovals } }, null));
+        }
+      }
+      return { botId: command.botId };
     }
     if (command.type === 'chat.post') {
       const posted = await channelService.postOwner(workspaceId, command.channel, { body: command.body, replyToId: command.replyToId ?? null, via: 'remote' });

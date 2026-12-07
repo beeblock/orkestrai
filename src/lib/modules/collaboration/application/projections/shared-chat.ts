@@ -2,7 +2,7 @@ import type { ChannelMessage } from '$lib/modules/agent-room/domain/channels.js'
 import type { SharedChatChannelDto, SharedChatDto, SharedChatMessageDto, SharedWorkspaceDto } from '../../domain/types.js';
 import { sanitizeSharedText } from './sanitize-shared-data.js';
 
-const VIA = new Set(['terminal', 'remote', 'telegram', 'slack']);
+const VIA = new Set(['terminal', 'remote', 'telegram', 'slack', 'whatsapp']);
 
 function jsonBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value));

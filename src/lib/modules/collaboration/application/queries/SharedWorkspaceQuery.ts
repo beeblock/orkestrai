@@ -12,7 +12,11 @@ import { huddleService } from '$lib/modules/agent-room/application/services/Hudd
 import { attentionService } from '$lib/modules/agent-room/application/services/AttentionService.js';
 import { channelService } from '$lib/modules/agent-room/application/services/ChannelService.js';
 import { channelRepository } from '$lib/modules/agent-room/infrastructure/repositories/ChannelRepository.js';
-import type { CollaborationScope, SharedCanvasNodeDto, SharedChatDto, SharedChatPageDto, SharedWorkspaceDto } from '../../domain/types.js';
+import { personalBotGroupRepository } from '$lib/modules/agent-room/infrastructure/repositories/PersonalBotGroupRepository.js';
+import { botSafetyService } from '$lib/modules/agent-room/application/services/BotSafetyService.js';
+import { botAvatarOf } from '$lib/modules/agent-room/domain/bot-avatar.js';
+import { modelFromArgs } from '$lib/modules/agent-room/domain/agent-model.js';
+import type { CollaborationScope, SharedBotsDto, SharedCanvasNodeDto, SharedChatDto, SharedChatPageDto, SharedWorkspaceDto } from '../../domain/types.js';
 import { MAX_PLAINTEXT_BYTES } from '@orkestrai/collaboration-protocol';
 import { collaborationRepository } from '../../infrastructure/repositories/CollaborationRepository.js';
 import { assertSharedProjectionSafe, sanitizeSharedText } from '../projections/sanitize-shared-data.js';
@@ -45,7 +49,9 @@ export function scopeSharedWorkspaceSnapshot(
     huddles: scopes.includes('huddles.view') ? snapshot.huddles : [],
     agents: canViewActivity ? snapshot.agents : snapshot.agents.map((agent) => ({ ...agent, workSummary: null })),
     activity: canViewActivity ? snapshot.activity : [],
-    attention: scopes.includes('approvals.view') ? snapshot.attention ?? [] : [],
+    // A bot's requests run with the owner's full access once approved: only guests allowed to use bots see them.
+    attention: scopes.includes('approvals.view') ? (snapshot.attention ?? []).filter((item) => !item.botId || scopes.includes('bots.use')) : [],
+    bots: scopes.includes('bots.use') && scopes.includes('agents.message') ? snapshot.bots : undefined,
     // The owner's conversations go only to guests that may talk to the agents themselves.
     conversations: canMessage ? snapshot.conversations : [],
     chat: scopes.includes('agents.message') ? snapshot.chat : undefined,
@@ -105,6 +111,7 @@ function fitWorkspaceWithin(snapshot: SharedWorkspaceDto, budget: number): Share
       usage: snapshot.usage.slice(0, 8),
       activity: snapshot.activity.slice(0, 40),
       attention: (snapshot.attention ?? []).slice(0, 30).map((item) => ({ ...item, body: item.body?.slice(0, descriptionLimit) ?? null })),
+      ...(snapshot.bots ? { bots: { bots: snapshot.bots.bots.slice(0, 50), groups: snapshot.bots.groups.slice(0, 30) } } : {}),
     };
   };
   for (const limits of [[150, 1_200, 300, 150], [100, 600, 220, 120], [60, 300, 150, 80], [30, 160, 100, 50]] as const) {
@@ -191,6 +198,8 @@ export class SharedWorkspaceQuery {
     ]);
     const attentionItems = await attentionService.list({ workspaceId: share.workspaceId, limit: 100 }).catch(() => []);
     const chat = await this.chat(share.workspaceId, rawNodes);
+    const botIds = new Set(rawNodes.filter((node) => node.type === 'terminal' && (node.payload as TerminalNodePayload).personalBot).map((node) => node.id));
+    const botOf = (channel: unknown) => typeof channel === 'string' && channel.startsWith('dm:') && botIds.has(channel.slice(3)) ? channel.slice(3) : null;
     const nodes = rawNodes.map(projectNode).filter((node): node is SharedCanvasNodeDto => Boolean(node));
     const designDocuments = await Promise.all(rawNodes.filter((node) => node.type === 'design').map(async (node) => {
       const document = await designDocumentService.get(share.workspaceId, node.id);
@@ -308,6 +317,7 @@ export class SharedWorkspaceQuery {
           updatedAt: thread.updatedAt,
         }))),
       chat,
+      bots: await this.bots(share.workspaceId, rawNodes, control.agents, attentionItems.filter((item) => item.status === 'open' || item.status === 'read').map((item) => botOf(item.action?.channel))),
       huddles: (await Promise.all(huddleSnapshot.huddles.map(async (summary) => {
         const item = await huddleService.snapshot(share.workspaceId, summary.id).then((value) => value.selected).catch(() => null);
         if (!item) return null;
@@ -442,6 +452,7 @@ export class SharedWorkspaceQuery {
             decision,
             options,
             question: item.sourceType === 'owner_question',
+            botId: botOf(item.action?.channel),
             createdAt: item.createdAt,
           };
         }),
@@ -478,6 +489,17 @@ export class SharedWorkspaceQuery {
     return fitted;
   }
 
+  /** Whether the channel is a personal bot's conversation or a bot group (read and written only with `bots.use`). */
+  async botChannel(workspaceId: string, channel: string): Promise<'bot' | 'botgroup' | null> {
+    if (channel.startsWith('botgroup:')) {
+      const group = await personalBotGroupRepository.find(workspaceId, channel.slice('botgroup:'.length)).catch(() => null);
+      return group && !group.archived ? 'botgroup' : null;
+    }
+    if (!channel.startsWith('dm:')) return null;
+    const node = await workspaceService.listNodes(workspaceId).then((nodes) => nodes.find((item) => item.id === channel.slice(3))).catch(() => null);
+    return node?.type === 'terminal' && (node.payload as TerminalNodePayload).personalBot ? 'bot' : null;
+  }
+
   /**
    * A page of whole messages of one channel for `chat.read`, newest first
    * from `before` and returned oldest first, within one encrypted frame.
@@ -491,13 +513,57 @@ export class SharedWorkspaceQuery {
     if (!share || share.status !== 'active' || new Date(share.expiresAt).getTime() <= Date.now()) {
       throw new Error('COLLABORATION_SHARE_UNAVAILABLE');
     }
-    const { channels } = await channelService.listChannels(share.workspaceId);
-    if (!channels.some((entry) => entry.id === channel)) throw new Error('CHAT_CHANNEL_NOT_FOUND');
-    const stored = await channelRepository.list(share.workspaceId, channel, { before, beforeId, includeInstant: true, limit: CHAT_PAGE_MESSAGES + 1 });
+    const botChannel = await this.botChannel(share.workspaceId, channel);
+    if (!botChannel) {
+      const { channels } = await channelService.listChannels(share.workspaceId);
+      if (!channels.some((entry) => entry.id === channel)) throw new Error('CHAT_CHANNEL_NOT_FOUND');
+    }
+    // A bot's in-app test chat stays on the host, as in the app's own conversation view.
+    const stored = await channelRepository.list(share.workspaceId, channel, { before, beforeId, includeInstant: true, limit: CHAT_PAGE_MESSAGES + 1, ...(botChannel ? { excludeSimulation: true } : {}) });
     const { messages, complete } = fitChatPage(stored.slice(0, CHAT_PAGE_MESSAGES).map(projectChatMessage), CHAT_PAGE_BYTES);
     const page = { kind: 'chat.page' as const, channel, before, messages, hasOlder: stored.length > CHAT_PAGE_MESSAGES || !complete };
     assertSharedProjectionSafe(page);
     return page;
+  }
+
+  /**
+   * Personal bots and their groups for the remote Bots area. Only display data: no instructions,
+   * knowledge, routes, credentials or picture paths; conversations are read with `chat.read`.
+   */
+  private async bots(workspaceId: string, nodes: CanvasNode[], agents: Array<{ nodeId: string; state: string; sessionAlive?: boolean }>, pendingFor: Array<string | null>): Promise<SharedBotsDto | undefined> {
+    const bots = nodes.filter((node) => node.type === 'terminal' && (node.payload as TerminalNodePayload).personalBot);
+    if (!bots.length) return undefined;
+    const [groups, latest] = await Promise.all([
+      personalBotGroupRepository.list(workspaceId).catch(() => []),
+      channelRepository.latestByChannel(workspaceId).catch(() => new Map()),
+    ]);
+    const states = new Map(agents.map((agent) => [agent.nodeId, agent]));
+    return {
+      bots: bots.map((node) => {
+        const payload = node.payload as TerminalNodePayload;
+        const avatar = botAvatarOf(node.id, payload);
+        const agent = states.get(node.id);
+        const sleeping = payload.agentRuntimeMode === 'on_demand' && (!agent || agent.state === 'disconnected' || agent.state === 'idle') && !agent?.sessionAlive;
+        return {
+          id: node.id,
+          title: sanitizeSharedText(node.title ?? 'Bot').slice(0, 80),
+          avatar: avatar.kind === 'mascot' ? { kind: 'mascot' as const, shape: avatar.shape, color: avatar.color, face: avatar.face } : { kind: 'image' as const, shape: avatar.shape },
+          state: sleeping ? 'sleeping' : agent?.state ?? 'idle',
+          provider: payload.provider ?? null,
+          model: (payload.model ?? modelFromArgs(payload.args)) ? sanitizeSharedText(String(payload.model ?? modelFromArgs(payload.args))).slice(0, 80) : null,
+          ownerApprovals: botSafetyService.settings(payload.botSafety).ownerApprovals,
+          pending: pendingFor.filter((id) => id === node.id).length,
+          lastAt: latest.get(`dm:${node.id}`)?.createdAt ?? null,
+        };
+      }),
+      groups: groups.filter((group) => !group.archived).map((group) => ({
+        id: group.id,
+        title: sanitizeSharedText(group.title).slice(0, 80),
+        memberIds: group.memberIds.filter((id) => bots.some((node) => node.id === id)),
+        coordinatorId: group.coordinatorId ?? null,
+        lastAt: latest.get(`botgroup:${group.id}`)?.createdAt ?? null,
+      })),
+    };
   }
 
   /**

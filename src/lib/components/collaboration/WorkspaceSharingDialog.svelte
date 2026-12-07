@@ -71,6 +71,8 @@
   let pendingRevoke = $state<CollaborationDeviceData | null>(null);
   let roleDrafts = $state<Record<string, CollaborationRole>>({});
   let terminalDrafts = $state<Record<string, boolean>>({});
+  // Bots act with the owner's full access, so they are opt-in for administrators, like the terminal.
+  let botDrafts = $state<Record<string, boolean>>({});
   type DesignAccess = "inherited" | "none" | "view" | "comment" | "propose" | "edit";
   let designDrafts = $state<Record<string, DesignAccess>>({});
 
@@ -186,6 +188,9 @@
       );
       designDrafts = Object.fromEntries(
         (status.devices ?? []).map((device) => [device.id, designDrafts[device.id] ?? savedDesignAccess(device)]),
+      );
+      botDrafts = Object.fromEntries(
+        (status.devices ?? []).map((device) => [device.id, botDrafts[device.id] ?? device.scopes.includes("bots.use")]),
       );
     } catch (error) {
       if (!silent)
@@ -303,6 +308,7 @@
               terminalDrafts[device.id] ??
               device.scopes.includes("terminal.control"),
             designAccess: designDrafts[device.id] ?? "inherited",
+            botAccess: botDrafts[device.id] ?? device.scopes.includes("bots.use"),
           }),
         },
       );
@@ -615,7 +621,7 @@
                   <div class="flex flex-wrap items-end gap-3">
                     <label class="grid min-w-36 gap-1 text-ui-sm text-[var(--app-text-muted)]">
                       <span>{m["collaboration.default_role"]()}</span>
-                      <Select.Root type="single" value={roleDrafts[device.id]} onValueChange={(value: string) => { roleDrafts = { ...roleDrafts, [device.id]: value as CollaborationRole }; if (value !== "administrator") { terminalDrafts = { ...terminalDrafts, [device.id]: false }; } }}>
+                      <Select.Root type="single" value={roleDrafts[device.id]} onValueChange={(value: string) => { roleDrafts = { ...roleDrafts, [device.id]: value as CollaborationRole }; if (value !== "administrator") { terminalDrafts = { ...terminalDrafts, [device.id]: false }; botDrafts = { ...botDrafts, [device.id]: false }; } }}>
                         <Select.Trigger size="sm" class="w-full"><span class="truncate">{roleLabel(roleDrafts[device.id] ?? device.role)}</span></Select.Trigger>
                         <Select.Content>{#each ["viewer", "collaborator", "operator", "administrator"] as role}<Select.Item value={role}>{roleLabel(role as CollaborationRole)}</Select.Item>{/each}</Select.Content>
                       </Select.Root>
@@ -635,6 +641,15 @@
                         aria-label={m["collaboration.terminal_access"]()}
                       />
                       <span>{m["collaboration.terminal_access"]()}</span>
+                    </label>
+                    <label class="flex h-7 items-center gap-2 text-ui-md text-[var(--app-text-soft)]" title={m["collaboration.bot_access_help"]()}>
+                      <Switch
+                        checked={botDrafts[device.id] ?? false}
+                        disabled={busy || roleDrafts[device.id] !== "administrator"}
+                        onCheckedChange={(checked: boolean) => (botDrafts = { ...botDrafts, [device.id]: checked })}
+                        aria-label={m["collaboration.bot_access"]()}
+                      />
+                      <span>{m["collaboration.bot_access"]()}</span>
                     </label>
                     <div class="ml-auto flex gap-2">
                       <Button size="sm" variant="ghost" disabled={busy} onclick={() => decide(device, false)}><UserX aria-hidden="true" />{m["collaboration.reject"]()}</Button>
@@ -656,7 +671,7 @@
                       <p class="truncate text-ui-lg font-medium">{device.displayName}</p>
                       <p class="mt-0.5 truncate font-mono text-[11px] text-[var(--app-text-muted)]" title={device.fingerprint}>{device.fingerprint}</p>
                     </div>
-                    <Select.Root type="single" value={roleDrafts[device.id]} onValueChange={(value: string) => { roleDrafts = { ...roleDrafts, [device.id]: value as CollaborationRole }; if (value !== "administrator") { terminalDrafts = { ...terminalDrafts, [device.id]: false }; } }}>
+                    <Select.Root type="single" value={roleDrafts[device.id]} onValueChange={(value: string) => { roleDrafts = { ...roleDrafts, [device.id]: value as CollaborationRole }; if (value !== "administrator") { terminalDrafts = { ...terminalDrafts, [device.id]: false }; botDrafts = { ...botDrafts, [device.id]: false }; } }}>
                       <Select.Trigger size="sm" aria-label={m["collaboration.default_role"]()}><span>{roleLabel(roleDrafts[device.id] ?? device.role)}</span></Select.Trigger>
                       <Select.Content>{#each ["viewer", "collaborator", "operator", "administrator"] as role}<Select.Item value={role}>{roleLabel(role as CollaborationRole)}</Select.Item>{/each}</Select.Content>
                     </Select.Root>
@@ -669,8 +684,17 @@
                       />
                       <span>{m["collaboration.terminal_access"]()}</span>
                     </label>
+                    <label class="flex items-center gap-2 text-ui-md text-[var(--app-text-soft)]" title={m["collaboration.bot_access_help"]()}>
+                      <Switch
+                        checked={botDrafts[device.id] ?? false}
+                        disabled={busy || roleDrafts[device.id] !== "administrator"}
+                        onCheckedChange={(checked: boolean) => (botDrafts = { ...botDrafts, [device.id]: checked })}
+                        aria-label={m["collaboration.bot_access"]()}
+                      />
+                      <span>{m["collaboration.bot_access"]()}</span>
+                    </label>
                     <div class="flex gap-1">
-                      {#if roleDrafts[device.id] !== device.role || (terminalDrafts[device.id] ?? false) !== device.scopes.includes("terminal.control")}
+                      {#if roleDrafts[device.id] !== device.role || (terminalDrafts[device.id] ?? false) !== device.scopes.includes("terminal.control") || (botDrafts[device.id] ?? false) !== device.scopes.includes("bots.use")}
                         <Button variant="outline" size="sm" disabled={busy} onclick={() => decide(device, true)}>{m["collaboration.update_access"]()}</Button>
                       {/if}
                       <Button variant="ghost" size="sm" class="text-[var(--app-danger)] hover:text-[var(--app-danger)]" onclick={() => (pendingRevoke = device)}>{m["collaboration.revoke"]()}</Button>

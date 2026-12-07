@@ -33,6 +33,7 @@ const COMMAND_SCOPE = {
   'attention.decide': 'approvals.decide',
   'attention.answer': 'approvals.decide',
   'chat.post': 'agents.message',
+  'bot.update': 'bots.use',
 } as const satisfies Record<string, CollaborationScope>;
 
 export class CollaborationPolicy {
@@ -52,6 +53,7 @@ export class CollaborationPolicy {
     role: CollaborationRole,
     terminalAccess: boolean,
     designAccess: 'inherited' | 'none' | 'view' | 'comment' | 'propose' | 'edit' = 'inherited',
+    botAccess = false,
   ): CollaborationScope[] {
     let scopes = this.scopesForRole(role);
     if (designAccess !== 'inherited') {
@@ -63,6 +65,8 @@ export class CollaborationPolicy {
       if (designAccess === 'edit') scopes.push('design.decide', 'design.edit');
     }
     if (terminalAccess && role === 'administrator') scopes.push('terminal.control');
+    // A bot acts with the owner's full access: only an administrator the owner opts in may use it.
+    if (botAccess && role === 'administrator') scopes.push('bots.use');
     return scopes;
   }
 }

@@ -628,6 +628,6 @@ describe('collaboration host core', () => {
         body: JSON.stringify({ approved: true, role: 'operator' }),
       }),
     } as never);
-    expect(approval).toEqual({ approved: true, role: 'operator', terminalAccess: false, designAccess: 'inherited' });
+    expect(approval).toEqual({ approved: true, role: 'operator', terminalAccess: false, designAccess: 'inherited', botAccess: false });
   });
 });

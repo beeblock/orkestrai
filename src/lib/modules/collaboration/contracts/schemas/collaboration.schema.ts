@@ -1,4 +1,5 @@
 import { z } from '@beeblock/svelar/validation';
+import { BOT_AVATAR_COLORS, BOT_AVATAR_FACES, BOT_AVATAR_SHAPES } from '$lib/modules/agent-room/domain/bot-avatar.js';
 import { MAX_CHANNEL_BODY } from '$lib/modules/agent-room/domain/channels.js';
 
 export const collaborationRoleSchema = z.enum(['viewer', 'collaborator', 'operator', 'administrator']);
@@ -24,6 +25,7 @@ export const approveCollaborationDeviceSchema = z.object({
   role: collaborationRoleSchema.default('viewer'),
   terminalAccess: z.boolean().default(false),
   designAccess: z.enum(['inherited', 'none', 'view', 'comment', 'propose', 'edit']).default('inherited'),
+  botAccess: z.boolean().default(false),
 }).strict();
 
 const taskCreateCommandSchema = z.object({
@@ -141,7 +143,8 @@ const designElementUpdateCommandSchema = z.object({
   changes: remoteDesignChangesSchema,
 }).strict();
 
-const chatChannelSchema = z.string().regex(/^(?:team|dm:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i);
+// `botgroup:<id>` is a group of personal bots; reading or posting there needs the `bots.use` scope.
+const chatChannelSchema = z.string().regex(/^(?:team|(?:dm|botgroup):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i);
 
 /** A message in the Conversa: to the team channel or an agent's direct channel, or an answer to a question there. */
 const chatPostCommandSchema = z.object({
@@ -163,8 +166,17 @@ const attentionAnswerCommandSchema = z.object({
   text: z.string().trim().min(1).max(4_000),
 }).strict();
 
+/** A bot's main settings from the remote: its mascot face and whether it asks the owner for approvals. */
+const botUpdateCommandSchema = z.object({
+  type: z.literal('bot.update'),
+  botId: z.string().uuid(),
+  avatar: z.object({ kind: z.literal('mascot'), shape: z.enum(BOT_AVATAR_SHAPES), color: z.enum(BOT_AVATAR_COLORS), face: z.enum(BOT_AVATAR_FACES) }).strict().optional(),
+  ownerApprovals: z.boolean().optional(),
+}).strict();
+
 export const collaborationCommandSchema = z.discriminatedUnion('type', [
   chatPostCommandSchema,
+  botUpdateCommandSchema,
   attentionDecisionCommandSchema,
   attentionAnswerCommandSchema,
   taskCreateCommandSchema,

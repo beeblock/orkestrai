@@ -7040,5 +7040,7 @@
   "bots.route_access": "Who may use the bot in this chat",
   "bots.route_access_hint": "With \"Only people I approve\", anyone you have not approved gets a notice, and you decide in the app or by replying 1 or 2 on your WhatsApp.",
   "bots.route_access_customers": "Everyone, as customers (customer service)",
-  "bots.route_access_approved": "Only people I approve (full access)"
+  "bots.route_access_approved": "Only people I approve (full access)",
+  "collaboration.bot_access": "Bots",
+  "collaboration.bot_access_help": "Lets this device see and command the personal bots and bot groups and approve their requests. Bots act with your full access, so only administrators can get it."
 }

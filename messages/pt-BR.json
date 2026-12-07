@@ -7040,5 +7040,7 @@
   "bots.route_access": "Quem pode usar o bot nesta conversa",
   "bots.route_access_hint": "Em \"Só quem eu aprovar\", quem você ainda não aprovou recebe um aviso, e você decide no app ou respondendo 1 ou 2 no seu WhatsApp.",
   "bots.route_access_customers": "Todos, como clientes (atendimento)",
-  "bots.route_access_approved": "Só quem eu aprovar (acesso completo)"
+  "bots.route_access_approved": "Só quem eu aprovar (acesso completo)",
+  "collaboration.bot_access": "Bots",
+  "collaboration.bot_access_help": "Permite ver e comandar os bots pessoais, os grupos de bots e aprovar os pedidos deles. Os bots agem com o seu acesso completo, por isso só administradores podem receber."
 }

@@ -20,6 +20,8 @@ export type CollaborationScope =
   | 'huddles.speak'
   | 'huddles.manage'
   | 'terminal.control'
+  /** Personal bots (list, conversations, groups, approvals, main settings): opt-in for administrators. */
+  | 'bots.use'
   | 'peers.manage';
 
 export type CollaborationShareStatus = 'active' | 'stopped' | 'expired';
@@ -191,6 +193,8 @@ export type SharedWorkspaceDto = {
     decision: 'gate' | 'flow' | 'tool' | 'learning' | 'review' | null;
     options: string[];
     question: boolean;
+    /** The personal bot this request belongs to; such requests need the `bots.use` scope. */
+    botId?: string | null;
     createdAt: string;
   }>;
   /**
@@ -199,6 +203,8 @@ export type SharedWorkspaceDto = {
    * and for guests that may not message agents.
    */
   chat?: SharedChatDto;
+  /** Personal bots and bot groups; only for guests with the `bots.use` scope, absent from older hosts. */
+  bots?: SharedBotsDto;
   activity: Array<{
     id: string;
     kind: 'agent' | 'task' | 'review';
@@ -209,6 +215,28 @@ export type SharedWorkspaceDto = {
   }>;
   generatedAt: string;
 };
+
+/** A personal bot as the remote Bots area shows it; its conversation is the `dm:<id>` channel. */
+export type SharedBotDto = {
+  id: string;
+  title: string;
+  /** The mascot, or a picture (shown as its shape only: pictures stay on the host). */
+  avatar: { kind: 'mascot'; shape: string; color: string; face: string } | { kind: 'image'; shape: string };
+  /** Agent activity state (`idle`, `working`, `waiting_input`…), or `sleeping` for an on-demand bot that is off. */
+  state: string;
+  provider: string | null;
+  model: string | null;
+  /** Whether the bot asks the owner for what customer service cannot do. */
+  ownerApprovals: boolean;
+  /** Owner decisions this bot is waiting for. */
+  pending: number;
+  lastAt: string | null;
+};
+
+/** A group of personal bots; its conversation is the `botgroup:<id>` channel. */
+export type SharedBotGroupDto = { id: string; title: string; memberIds: string[]; coordinatorId: string | null; lastAt: string | null };
+
+export type SharedBotsDto = { bots: SharedBotDto[]; groups: SharedBotGroupDto[] };
 
 export type SharedChatChannelDto = {
   /** `team` or `dm:<agent node id>`. */
@@ -239,7 +267,7 @@ export type SharedChatMessageDto = {
   /** Owner messages: still queued for a busy agent, or already in its terminal. */
   delivery: 'queued' | 'delivered' | null;
   /** Where it was written when that was not the Conversa itself. */
-  via: 'terminal' | 'remote' | 'telegram' | 'slack' | null;
+  via: 'terminal' | 'remote' | 'telegram' | 'slack' | 'whatsapp' | null;
   options: string[];
   /** Questions: the leader decides, or it waits for the owner (with the leader's reason). */
   awaiting: 'leader' | 'owner' | null;
@@ -290,7 +318,8 @@ export type CollaborationCommand =
   | { type: 'huddle.end'; huddleId: string }
   | { type: 'attention.decide'; itemId: string; decision: 'approve' | 'reject' }
   | { type: 'attention.answer'; itemId: string; text: string }
-  | { type: 'chat.post'; channel: string; body: string; replyToId?: string | null };
+  | { type: 'chat.post'; channel: string; body: string; replyToId?: string | null }
+  | { type: 'bot.update'; botId: string; avatar?: Extract<import('$lib/modules/agent-room/domain/bot-avatar.js').BotAvatar, { kind: 'mascot' }>; ownerApprovals?: boolean };
 
 /**
  * A read a guest sends in a `command` frame. The session answers it directly

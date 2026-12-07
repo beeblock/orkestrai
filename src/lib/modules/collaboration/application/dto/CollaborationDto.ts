@@ -23,9 +23,10 @@ export class ApproveCollaborationDeviceDto {
     readonly role: ApproveCollaborationDeviceInput['role'],
     readonly terminalAccess: boolean,
     readonly designAccess: ApproveCollaborationDeviceInput['designAccess'],
+    readonly botAccess = false,
   ) {}
   static from(input: ApproveCollaborationDeviceInput): ApproveCollaborationDeviceDto {
-    return new ApproveCollaborationDeviceDto(input.approved, input.role, input.terminalAccess, input.designAccess);
+    return new ApproveCollaborationDeviceDto(input.approved, input.role, input.terminalAccess, input.designAccess, input.botAccess);
   }
 }
 
