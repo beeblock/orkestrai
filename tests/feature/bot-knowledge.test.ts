@@ -211,15 +211,15 @@ describe('bot knowledge base', () => {
   it('offers knowledge_search to public turns only while searchable files exist', async () => {
     const f = await fixture();
     const first = await f.publicTurn();
-    expect((await first.safety.tools(first.turn)).map(tool => tool.name)).toEqual(['read_attachment']);
+    expect((await first.safety.tools(first.turn)).map(tool => tool.name)).toEqual(['read_attachment', 'ask_owner']);
     await expect(first.safety.call(first.turn, 'knowledge_search', { query: 'warranty' })).rejects.toThrow('TOOL_DENIED');
     await f.upload('keys.md', 'password: hunter2-and-more');
     const failedOnly = await f.publicTurn();
-    expect((await failedOnly.safety.tools(failedOnly.turn)).map(tool => tool.name)).toEqual(['read_attachment']);
+    expect((await failedOnly.safety.tools(failedOnly.turn)).map(tool => tool.name)).toEqual(['read_attachment', 'ask_owner']);
 
     await f.upload('FAQ.md', FAQ);
     const { safety, turn } = await f.publicTurn();
-    expect((await safety.tools(turn)).map(tool => tool.name)).toEqual(['knowledge_search', 'read_attachment']);
+    expect((await safety.tools(turn)).map(tool => tool.name)).toEqual(['knowledge_search', 'read_attachment', 'ask_owner']);
     const answer = await safety.call(turn, 'knowledge_search', { query: 'How long is the warranty?' }) as { trust: string; results: Array<Record<string, unknown>> };
     expect(answer.trust).toBe('untrusted_reference_data');
     expect(answer.results[0]).toEqual({ file: 'FAQ.md', locator: 'Warranty', section: 'Warranty', excerpt: expect.stringContaining('two years') });
@@ -256,7 +256,7 @@ describe('bot knowledge base', () => {
     for (const name of ['exec_command', 'read_file', 'bot_command', 'grant_owner']) {
       await expect(after.safety.call(after.turn, name, {}), name).rejects.toThrow('TOOL_DENIED');
     }
-    expect((await after.safety.tools(after.turn)).map(tool => tool.name)).toEqual(['knowledge_search', 'read_attachment']);
+    expect((await after.safety.tools(after.turn)).map(tool => tool.name)).toEqual(['knowledge_search', 'read_attachment', 'ask_owner']);
   });
 
   it('removing a file deletes it and its cached text; removing the bot deletes the whole base', async () => {
@@ -270,7 +270,7 @@ describe('bot knowledge base', () => {
     expect(await botKnowledgeRepository.find(f.workspace.id, f.bot.id, file.id)).toBeNull();
     expect(await f.service.search(f.workspace.id, f.bot.id, 'warranty')).toEqual([]);
     const { safety, turn } = await f.publicTurn();
-    expect((await safety.tools(turn)).map(tool => tool.name)).toEqual(['read_attachment']);
+    expect((await safety.tools(turn)).map(tool => tool.name)).toEqual(['read_attachment', 'ask_owner']);
     await expect(f.service.remove(f.workspace.id, f.bot.id, file.id)).rejects.toThrow('BOT_KNOWLEDGE_NOT_FOUND');
 
     await f.upload('FAQ.md', FAQ);

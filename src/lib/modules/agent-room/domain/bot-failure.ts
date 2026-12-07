@@ -1,6 +1,7 @@
 import { z } from 'zod/v3';
 import * as m from '$lib/paraglide/messages.js';
-export const botFailureKindSchema = z.enum(['quota', 'account', 'attachment', 'artifact', 'connection', 'safety', 'failed']);
+export const botFailureKindSchema = z.enum(['quota', 'account', 'attachment', 'artifact', 'connection', 'safety', 'failed',
+  'owner_denied', 'access_pending', 'access_denied']);
 export type BotFailureKind = z.infer<typeof botFailureKindSchema>;
 /** Diagnostic details are classified locally and never become public text. */
 export function botFailureKind(code = ''): BotFailureKind {
@@ -21,6 +22,10 @@ export function botFailureText(kind: BotFailureKind, locale?: 'pt-BR' | 'en' | '
     case 'artifact': return m['bots.failure_artifact']({}, options);
     case 'connection': return m['bots.failure_connection']({}, options);
     case 'safety': return m['bots.failure_safety']({}, options);
+    // Owner decisions, not failures: fixed text, so they reach the customer without a model turn.
+    case 'owner_denied': return m['bots.notice_owner_denied']({}, options);
+    case 'access_pending': return m['bots.notice_access_pending']({}, options);
+    case 'access_denied': return m['bots.notice_access_denied']({}, options);
     default: return m['bots.failure_generic']({}, options);
   }
 }

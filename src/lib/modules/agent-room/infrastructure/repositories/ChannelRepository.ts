@@ -240,6 +240,22 @@ export class ChannelRepository {
    * Marks a question answered once; returns false when it already was. The
    * conditional update decides: of two answers at the same moment, one wins.
    */
+  /** Owner decisions (approval requests) of one bot, newest first, answered or not. */
+  async ownerRequests(workspaceId: string, nodeId: string, limit = 200): Promise<ChannelMessage[]> {
+    const rows = await AgentChannelMessage.query().where('workspace_id', workspaceId).where('channel', `dm:${nodeId}`).where('kind', 'question')
+      .where('meta_json', 'like', '%"ownerRequest"%').orderBy('created_at', 'desc').orderBy('id', 'desc').limit(Math.min(500, Math.max(1, limit))).get();
+    return rows.map(mapChannelMessage);
+  }
+
+  /** Unanswered owner decisions announced on one linked WhatsApp account, in any workspace that reuses it. */
+  async openOwnerRequests(connectionId: string): Promise<ChannelMessage[]> {
+    if (!/^[0-9a-f-]{36}$/i.test(connectionId)) return [];
+    const rows = await AgentChannelMessage.query().where('kind', 'question').whereNull('answered_at')
+      .where('meta_json', 'like', '%"ownerRequest"%').where('meta_json', 'like', `%"connectionId":"${connectionId}"%`)
+      .orderBy('created_at', 'desc').orderBy('id', 'desc').limit(50).get();
+    return rows.map(mapChannelMessage);
+  }
+
   async markAnswered(workspaceId: string, id: string): Promise<boolean> {
     const now = new Date().toISOString();
     const changed = await AgentChannelMessage.query()

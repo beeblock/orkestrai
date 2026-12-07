@@ -29,6 +29,7 @@ import type { ZapoSecureStore } from '../../infrastructure/integrations/ZapoSecu
 import type { ZapoWhatsAppTransport } from '../../infrastructure/integrations/ZapoWhatsAppTransport.js';
 import type { WhatsAppTransport } from '../../infrastructure/integrations/WhatsAppTransport.js';
 import { BOT_EXTERNAL, externalReplyText, sameWhatsAppAccount } from '../../domain/bot-external.js';
+import { ownerDecision } from '../../domain/bot-owner-requests.js';
 import type { BotExternalRoute } from '../../contracts/schemas/bot-safety.schema.js';
 
 const logger = { level: 'silent', child() { return this; }, trace() {}, debug() {}, info() {}, warn() {}, error() {} };
@@ -345,6 +346,8 @@ export class WhatsAppBotService {
     if (!sender || !message.message) return;
     const { normalizeMessageContent } = await import('@whiskeysockets/baileys');
     const content = normalizeMessageContent(message.message);
+    // The owner answering an approval request with 1/2 in their own chat ("Message yourself").
+    if (message.key.fromMe && this.selfChats(link).includes(chat) && await this.ownerReply(link, chat, content as Record<string, unknown> | undefined).catch(() => false)) return;
     if (!message.key.fromMe) this.rememberSender(link, chat, sender, message.pushName);
     // A third-party bot answering an open question is consumed here, never routed as a customer message.
     if (!message.key.fromMe && this.externalReply(link, chat, sender, content as Record<string, unknown> | undefined)) return;
@@ -659,6 +662,52 @@ export class WhatsAppBotService {
     this.externalQueues.set(key, run);
     void run.finally(() => { if (this.externalQueues.get(key) === run) this.externalQueues.delete(key); }).catch(() => undefined);
     return run;
+  }
+
+  /** The linked account's own chat, by phone JID and by private identity (LID) when known. */
+  private selfChats(link: Link): string[] {
+    const user = link.socket?.user as { id?: string; lid?: string } | undefined;
+    const phone = user?.id?.split(/[:@]/)[0] ?? '', lid = user?.lid?.split(/[:@]/)[0] ?? '';
+    return [...(/^\d{5,22}$/.test(phone) ? [`${phone}@s.whatsapp.net`] : []), ...(/^\d{5,22}$/.test(lid) ? [`${lid}@lid`] : [])];
+  }
+
+  /** Puts an owner decision prompt in the linked account's own chat; returns its message ID for quoted 1/2 replies. */
+  async notifyOwner(connectionId: string, text: string, key: string): Promise<string | null> {
+    const connection = await botConnectionRepository.findById(connectionId);
+    if (!connection?.enabled) return null;
+    await this.require(connection.workspaceId, connection.id);
+    const link = await this.open(connection);
+    const self = this.selfChats(link)[0];
+    if (link.state !== 'connected' || !link.socket || !self) return null;
+    const sent = await link.socket.sendMessage(self, { text: formatWhatsAppText(text).slice(0, 4_000) }, { messageId: whatsAppOutputId(key, 'owner-notice', 'text') });
+    return sent?.key.id ?? null;
+  }
+
+  /**
+   * 1/2 (or yes/no) from the owner in their own chat decides the quoted request, or the only one
+   * pending on this account. Anything else in that chat is left alone.
+   */
+  private async ownerReply(link: Link, chat: string, content: Record<string, unknown> | undefined): Promise<boolean> {
+    const text = String(content?.conversation ?? (content?.extendedTextMessage as { text?: string } | undefined)?.text ?? '').trim();
+    const decision = text.length <= 24 ? ownerDecision(text) : null;
+    if (!decision) return false;
+    const { botOwnerRequestService, ownerRequestOf } = await import('./BotOwnerRequestService.js');
+    const pending = await botOwnerRequestService.pendingForConnection(link.connection.id);
+    if (!pending.length) return false;
+    const quoted = Object.values(content ?? {}).map(value => (value && typeof value === 'object' ? (value as { contextInfo?: { stanzaId?: string | null } }).contextInfo?.stanzaId : null)).find(Boolean);
+    const locale = await settingsService.locale();
+    const reply = (body: string) => link.socket?.sendMessage(chat, { text: body }, { messageId: whatsAppOutputId(`owner-reply:${link.connection.id}`, `${Date.now()}`, body.slice(0, 40)) }).catch(() => undefined);
+    let target = null;
+    if (quoted) {
+      target = pending.find(question => ownerRequestOf(question)?.noticeId === quoted) ?? null;
+      if (!target) return false;
+    } else if (pending.length === 1) target = pending[0];
+    else { await reply(m['bots.owner_request_whatsapp_pick']({ count: pending.length }, { locale })); return true; }
+    try {
+      await botOwnerRequestService.decide(target.workspaceId, target.id, decision, 'whatsapp');
+      await reply(decision === 'approve' ? m['bots.owner_request_whatsapp_approved']({}, { locale }) : m['bots.owner_request_whatsapp_denied']({}, { locale }));
+    } catch { await reply(m['bots.owner_request_whatsapp_decided']({}, { locale })); }
+    return true;
   }
 
   private async askExternalOnce(workspaceId: string, nodeId: string, route: BotExternalRoute, question: string, questionId: string, signal?: AbortSignal): Promise<string | null> {

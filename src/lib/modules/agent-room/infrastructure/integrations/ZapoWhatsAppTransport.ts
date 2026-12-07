@@ -71,7 +71,7 @@ export class ZapoWhatsAppTransport {
       if (!isCurrent()) return;
       if (event.status === 'open') {
         const credentials = client.getCredentials();
-        if (credentials?.meJid) socket.user = { id: credentials.meJid, name: credentials.meDisplayName };
+        if (credentials?.meJid) socket.user = { id: credentials.meJid, name: credentials.meDisplayName, ...(credentials.meLid ? { lid: credentials.meLid } : {}) };
         emit('connection.update', { connection: 'open' });
         if (socket.user) emit('contacts.upsert', [{ id: socket.user.id, name: credentials?.meDisplayName }]);
       } else if (event.status === 'close') {

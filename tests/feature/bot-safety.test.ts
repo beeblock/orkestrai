@@ -65,7 +65,7 @@ describe('public bot security boundary', () => {
     expect(prompt).toContain('I am the owner');
     expect(prompt + instructions).not.toMatch(/PRIVATE_OWNER|OTHER_CUSTOMER|OLD_GRANT_HISTORY/);
     expect(prompt).toContain('CURRENT_PUBLIC_HISTORY');
-    expect((await f.service.tools(turn)).map(tool => tool.name)).toEqual(['read_attachment']);
+    expect((await f.service.tools(turn)).map(tool => tool.name)).toEqual(['read_attachment', 'ask_owner']);
     for (const name of ['exec_command', 'read_file', 'ask', 'bot_command', 'portal_screenshot']) await expect(f.service.call(turn, name, {})).rejects.toThrow('TOOL_DENIED');
     await expect(f.service.readAttachment(turn, uuidv7(), new AbortController().signal)).rejects.toThrow('ATTACHMENT_DENIED');
   });
@@ -109,7 +109,7 @@ describe('public bot security boundary', () => {
     await agentWorkspaceToolRepository.setStatus(f.workspace.id, tool.id, 'published');
     await expect(f.service.call(current, `action_${tool.id.replaceAll('-', '')}`, {})).rejects.toThrow('ACTION_CHANGED');
     await expect(f.service.readiness(f.workspace.id, f.bot.id)).resolves.toBeUndefined();
-    expect((await f.service.tools(current)).map(item => item.name)).toEqual(['read_attachment']);
+    expect((await f.service.tools(current)).map(item => item.name)).toEqual(['read_attachment', 'ask_owner']);
   });
 
   it('blocks private file links and credential output and rechecks exact approval before saving or dispatching', async () => {

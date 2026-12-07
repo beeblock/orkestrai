@@ -177,6 +177,10 @@
         <div><label for="bot-public-web" class="text-sm font-medium">{m['bots.public_web_search']()}</label><p>{m['bots.public_web_search_hint']()}</p></div>
         <Switch id="bot-public-web" checked={$data.webSearch} onCheckedChange={(value: boolean) => ($data.webSearch = value)} aria-label={m['bots.public_web_search']()} />
       </div>
+      <div class="bot-toggle-row" data-testid="bot-owner-approvals">
+        <div><label for="bot-owner-approvals" class="text-sm font-medium">{m['bots.owner_approvals']()}</label><p>{m['bots.owner_approvals_hint']()}</p></div>
+        <Switch id="bot-owner-approvals" checked={$data.ownerApprovals} onCheckedChange={(value: boolean) => ($data.ownerApprovals = value)} aria-label={m['bots.owner_approvals']()} />
+      </div>
       <p class="text-xs leading-relaxed text-[var(--app-text-muted)]">{m['bots.safety_simple_cost']()}</p>
     </section>
     <section class="bot-card" aria-labelledby="bot-owner-heading">

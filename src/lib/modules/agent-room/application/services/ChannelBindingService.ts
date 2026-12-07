@@ -46,7 +46,7 @@ export class ChannelBindingService {
         if (existing.some(binding => binding.nodeId === input.nodeId)) throw new Error('BOT_CHAT_ALREADY_CONNECTED');
         if (existing.some(binding => binding.enabled && whatsAppRoutesOverlap(binding, route))) throw new Error('BOT_ROUTE_CONFLICT');
         return channelBindingRepository.create({ workspaceId, nodeId: input.nodeId, integrationId: linked.id,
-          kind: 'whatsapp', externalChatId: input.externalChatId, allowedSenders: route.allowedSenders, replyPrefixes: input.replyPrefixes });
+          kind: 'whatsapp', externalChatId: input.externalChatId, allowedSenders: route.allowedSenders, replyPrefixes: input.replyPrefixes, accessMode: input.accessMode });
       });
     }
     const integration = await integrationExecutionService.get(workspaceId, input.integrationId);
@@ -68,12 +68,13 @@ export class ChannelBindingService {
       externalChatId: input.externalChatId,
       allowedSenders: [...new Set(input.allowedSenders.map((sender) => sender.trim()).filter(Boolean))],
       replyPrefixes: input.replyPrefixes,
+      accessMode: input.accessMode,
     });
     await channelBridgeService.refresh();
     return binding;
   }
 
-  async setEnabled(workspaceId: string, id: string, enabled: boolean | undefined, rules: Pick<UpdateChannelBindingInput, 'allowedSenders' | 'replyPrefixes' | 'canvasNotifications'> = {}): Promise<ChannelBinding> {
+  async setEnabled(workspaceId: string, id: string, enabled: boolean | undefined, rules: Pick<UpdateChannelBindingInput, 'allowedSenders' | 'replyPrefixes' | 'canvasNotifications' | 'accessMode'> = {}): Promise<ChannelBinding> {
     await Connection.transaction(async () => {
       const binding = await channelBindingRepository.find(workspaceId, id);
       if (!binding || binding.kind === 'simulator') throw new Error('Conexão não encontrada.');
@@ -83,6 +84,7 @@ export class ChannelBindingService {
         ...(rules.allowedSenders !== undefined ? { allowedSenders: binding.kind === 'whatsapp'
           ? validatedWhatsAppRouteSenders(rules.allowedSenders) : [...new Set(rules.allowedSenders.map(value => value.trim()))] } : {}),
         ...(rules.replyPrefixes !== undefined ? { replyPrefixes: rules.replyPrefixes } : {}),
+        ...(rules.accessMode !== undefined ? { accessMode: rules.accessMode } : {}),
       };
       const route = { ...binding, ...changes };
       const nextEnabled = enabled ?? binding.enabled;

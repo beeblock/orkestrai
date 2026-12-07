@@ -105,6 +105,9 @@ export function postedImagePaths(body: string): Array<{ alt: string; path: strin
 export type ChannelBindingKind = 'telegram' | 'slack' | 'whatsapp' | 'simulator';
 
 /** An agent listening to and answering in one external chat. */
+export const CHANNEL_ACCESS_MODES = ['customers', 'approved'] as const;
+export type ChannelAccessMode = (typeof CHANNEL_ACCESS_MODES)[number];
+
 export type ChannelBinding = {
   id: string;
   workspaceId: string;
@@ -114,6 +117,11 @@ export type ChannelBinding = {
   externalChatId: string;
   allowedSenders: string[];
   replyPrefixes?: string[];
+  /**
+   * `customers`: anyone in the chat talks to the public lane. `approved`: only the owner and
+   * people the owner approved may use the bot (with full access); others wait for approval.
+   */
+  accessMode?: ChannelAccessMode;
   /** Explicit outbound destination for messages relayed from the Canvas. */
   canvasNotifications?: boolean;
   canvasNotificationRevision?: number;

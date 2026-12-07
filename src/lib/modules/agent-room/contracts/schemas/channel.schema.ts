@@ -65,6 +65,7 @@ export const createChannelBindingSchema = z.object({
   externalChatId: z.string().trim().min(1, 'Informe o chat ou canal.').max(120).regex(/^[A-Za-z0-9_@:.-]+$/, 'Use o id do chat ou canal.'),
   allowedSenders: allowedChannelSendersSchema.default([]),
   replyPrefixes: channelReplyPrefixesSchema.default([]),
+  accessMode: z.enum(['customers', 'approved']).default('customers'),
 });
 
 export const updateChannelBindingSchema = z.object({
@@ -72,7 +73,8 @@ export const updateChannelBindingSchema = z.object({
   canvasNotifications: z.boolean().optional(),
   allowedSenders: allowedChannelSendersSchema.optional(),
   replyPrefixes: channelReplyPrefixesSchema.optional(),
+  accessMode: z.enum(['customers', 'approved']).optional(),
 });
 
-export type CreateChannelBindingInput = Omit<z.infer<typeof createChannelBindingSchema>, 'replyPrefixes'> & { replyPrefixes?: string[] };
+export type CreateChannelBindingInput = Omit<z.infer<typeof createChannelBindingSchema>, 'replyPrefixes' | 'accessMode'> & { replyPrefixes?: string[]; accessMode?: 'customers' | 'approved' };
 export type UpdateChannelBindingInput = z.infer<typeof updateChannelBindingSchema>;

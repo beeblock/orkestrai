@@ -56,12 +56,14 @@
         {/each}
       </div>
     {/if}
+    {#if !question.meta.ownerRequest}
     <form class="reply" onsubmit={(event) => { event.preventDefault(); void send(draft); }}>
       <Input class="h-8 min-w-0 flex-1" bind:value={draft} placeholder={m['chat.answer_placeholder']()} aria-label={m['chat.answer_placeholder']()} disabled={sending} />
       <button type="submit" class="send" disabled={sending || !draft.trim()} aria-label={m['chat.answer_send']()}>
         {#if sending}<LoaderCircle size={14} class="animate-spin" />{:else}<SendHorizontal size={14} />{/if}
       </button>
     </form>
+    {/if}
     {#if failed}<p class="error" role="alert">{m['chat.answer_failed']()}</p>{/if}
   {/if}
 </div>

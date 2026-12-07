@@ -113,6 +113,7 @@ export class BotWorkflowService {
   }
 
   async failedTurn(workspaceId: string, nodeId: string, sourceId: string, turnId: string) {
+    await (await import('./BotOwnerRequestService.js')).botOwnerRequestService.failedTurn(workspaceId, nodeId, sourceId).catch(() => undefined);
     const run = await botWorkflowRepository.find(sourceId);
     if (!run?.intake || run.workspaceId !== workspaceId || run.nodeId !== nodeId || run.acknowledged) return;
     if (run.acknowledgmentId === turnId) { run.state = 'failed'; await botWorkflowRepository.save(run); await this.publish(run); }
@@ -269,7 +270,12 @@ export class BotWorkflowService {
     // Only unaccepted work and later stages are withdrawn; no Ctrl+C or undo.
   }
   private async authorized(run: WorkflowRun, source: ChannelMessage) {
-    if (run.intake) {
+    if (run.ownerRequestId) {
+      // Not a saved plan: the owner approved this exact request, and it stays valid only while it is approved.
+      const { ownerRequestOf } = await import('./BotOwnerRequestService.js');
+      const request = ownerRequestOf(await channelRepository.find(run.workspaceId, run.ownerRequestId));
+      if (request?.kind !== 'task' || !['approved', 'completed'].includes(request.state) || request.sourceId !== run.id || request.nodeId !== run.nodeId) return false;
+    } else if (run.intake) {
       const node = await workspaceRepository.getNode(run.nodeId);
       const current = node?.workspaceId === run.workspaceId ? botWorkflows(node.payload as TerminalNodePayload, run.nodeId).find(plan => plan.id === run.plan.id) : null;
       if (!current || JSON.stringify(current) !== JSON.stringify(run.plan)) return false;
@@ -301,6 +307,8 @@ export class BotWorkflowService {
       // acknowledgment survives output review and is saved for this chat.
       if (!run.acknowledged) return;
     }
+    // An owner-approved request's only stage is the bot's own owner turn; its result arrives through recordResult.
+    if (run.ownerRequestId && run.index < run.plan.steps.length) return;
     if (run.simulation === 'dry_run' && source) {
       // Test chat dry run: the acknowledgment was reviewed and shown; the stages
       // that would run are listed in the simulator instead of being executed.
@@ -330,7 +338,7 @@ export class BotWorkflowService {
     try {
       const quote = whatsAppQuoteSchema.safeParse(source.meta.quote);
       if (quote.success && quote.data.unavailable) throw new Error('BOT_WORKFLOW_ATTACHMENT_MISSING');
-      await this.validate(run.workspaceId, run.nodeId, run.plan);
+      if (!run.ownerRequestId) await this.validate(run.workspaceId, run.nodeId, run.plan);
       const stage = run.steps[run.index];
       if (stage?.taskId) {
         const envelope = await controlCenterRepository.findEnvelope(stage.messageId);

@@ -11,6 +11,8 @@ export type WorkflowRun = {
   publicScope?: { bindingId: string; bindingDigest: string; policyDigest: string };
   /** In-app test chat: `dry_run` stops after the acknowledgment and creates no Canvas/Kanban work. */
   simulation?: 'dry_run' | 'full'; simulatedStop?: boolean;
+  /** Owner-approved customer request: its single stage is the bot's own owner turn, not a Canvas card. */
+  ownerRequestId?: string;
   steps: Array<{ messageId: string; taskId?: string; output?: string }>;
 };
 function map(row: AgentBotWorkflowRun): WorkflowRun {

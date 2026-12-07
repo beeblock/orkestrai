@@ -283,6 +283,9 @@ export class ChannelService {
       }
     }
     await (await import('./BotWorkflowService.js')).botWorkflowService.recordResult(workspaceId, nodeId, sourceId, turnId);
+    if (original.authorKind === 'owner' && typeof original.meta.ownerRequestId === 'string') {
+      await (await import('./BotOwnerRequestService.js')).botOwnerRequestService.recordResult(workspaceId, nodeId, sourceId, body);
+    }
     return saved;
   }
   private bridgeRepairWarnings = new Map<string, number>();
@@ -473,6 +476,8 @@ export class ChannelService {
     const question = await channelRepository.find(workspaceId, questionId);
     if (!question || question.kind !== 'question' || question.channel !== channel) throw new Error('Pergunta não encontrada neste canal.');
     if (question.answeredAt) throw new QuestionAlreadyAnsweredError();
+    // A bot's approval request is the owner's decision: Approve/Deny drive it, not a free-text reply to the bot.
+    if (question.meta.ownerRequest) return (await import('./BotOwnerRequestService.js')).botOwnerRequestService.answer(workspaceId, question, body, origin);
     const asker = question.authorNodeId;
     const message = await this.commitAnswer(
       workspaceId,
@@ -634,6 +639,7 @@ export class ChannelService {
     }
     let release = () => {};
     let created = false;
+    let accessHeld = false;
     let closedNotice: ChannelMessage | null = null;
     let message: ChannelMessage;
     try {
@@ -665,6 +671,11 @@ export class ChannelService {
         if (publicBlocked) return saved;
         if (takenOver) return stored ? (await channelRepository.mergeMeta(workspaceId, saved.id, { humanTakeover: binding!.humanTakeoverId ?? true }))! : saved;
         if (saved.meta.botWorkflow) return saved;
+        // Approved-only chat: someone the owner has not approved waits; the owner decides once per person.
+        if (personalBot && !simulated && binding?.accessMode === 'approved' && !ownerCandidate) {
+          accessHeld = true;
+          return (await channelRepository.mergeMeta(workspaceId, saved.id, { accessHeld: true }))!;
+        }
         if (personalBot && ((node.payload as TerminalNodePayload).botWorkflow || (node.payload as TerminalNodePayload).botWorkflows?.length) && ownerCandidate) {
           const { botWorkflowService } = await import('./BotWorkflowService.js');
           if (await botWorkflowService.enqueue(saved, node.payload as TerminalNodePayload, true)) return (await channelRepository.find(workspaceId, saved.id))!;
@@ -686,6 +697,7 @@ export class ChannelService {
     release();
     if (publicBlocked) await botSafetyService.notice(workspaceId, nodeId, input.bindingId, new Error('BOT_PUBLIC_ORIGIN_INVALID'));
     if (created) broadcast(message);
+    if (accessHeld && created) await (await import('./BotOwnerRequestService.js')).botOwnerRequestService.requestAccess(workspaceId, nodeId, input.bindingId, message).catch(() => undefined);
     if (closedNotice) {
       broadcast(closedNotice);
       const { botExternalDeliveryService } = await import('./BotExternalDeliveryService.js');
@@ -720,6 +732,38 @@ export class ChannelService {
         return null;
       }
       const released = await channelRepository.mergeMeta(workspaceId, sourceId, { businessHoursHeld: false, businessHoursReleasedAt: new Date().toISOString() });
+      ({ release } = await agentInboxService.enqueueDeferred(externalInboxRequest(workspaceId, nodeId, current, { sender: String(current.meta.sender ?? ''),
+        via: String(current.meta.via ?? ''), body: current.body, notes: noteFor(nodeId), quote: quote.success ? quote.data : null,
+        structured: (node.payload as TerminalNodePayload).agentTransport === 'structured' })));
+      return released;
+    });
+    release();
+    if (updated) broadcast(updated);
+    return Boolean(updated);
+  }
+
+  /** A message held by an approved-only chat, handed to the bot once the owner approved its sender. */
+  async releaseApprovedSender(workspaceId: string, sourceId: string): Promise<boolean> {
+    const source = await channelRepository.find(workspaceId, sourceId);
+    const nodeId = source ? directChannelNode(source.channel) : null;
+    if (!source || !nodeId || source.authorKind !== 'external' || source.meta.accessHeld !== true || typeof source.meta.bindingId !== 'string') return false;
+    const node = await workspaceRepository.getNode(nodeId);
+    if (!node || node.workspaceId !== workspaceId || node.type !== 'terminal' || !(node.payload as TerminalNodePayload).personalBot) return false;
+    const attachments = (Array.isArray(source.meta.attachments) ? source.meta.attachments : [])
+      .flatMap(raw => { const parsed = workspaceAttachmentSchema.safeParse(raw); return parsed.success ? [parsed.data] : []; });
+    const noteFor = attachments.length ? await attachmentNotes(workspaceId, attachments).catch(() => () => '') : () => '';
+    const quote = whatsAppQuoteSchema.safeParse(source.meta.quote);
+    let release = () => {};
+    const updated = await Connection.transaction(async () => {
+      const current = await channelRepository.find(workspaceId, sourceId);
+      if (!current || current.meta.accessHeld !== true) return null;
+      const binding = await channelBindingRepository.find(workspaceId, String(current.meta.bindingId));
+      const { botSafetyService } = await import('./BotSafetyService.js');
+      if (current.hiddenAt || !binding?.enabled || binding.nodeId !== nodeId || binding.humanTakeoverAt || botSafetyService.bindingScope(binding) !== current.meta.bindingScope) {
+        await channelRepository.mergeMeta(workspaceId, sourceId, { accessHeld: false, accessDropped: true });
+        return null;
+      }
+      const released = await channelRepository.mergeMeta(workspaceId, sourceId, { accessHeld: false, accessReleasedAt: new Date().toISOString() });
       ({ release } = await agentInboxService.enqueueDeferred(externalInboxRequest(workspaceId, nodeId, current, { sender: String(current.meta.sender ?? ''),
         via: String(current.meta.via ?? ''), body: current.body, notes: noteFor(nodeId), quote: quote.success ? quote.data : null,
         structured: (node.payload as TerminalNodePayload).agentTransport === 'structured' })));
@@ -797,6 +841,7 @@ export class ChannelService {
     const note = boundedBody(input.note).slice(0, 400);
     const question = await channelRepository.find(workspaceId, questionId);
     if (!question || question.kind !== 'question') throw new Error('Pergunta não encontrada neste workspace.');
+    if (question.meta.ownerRequest) throw new Error('BOT_OWNER_REQUEST_OWNER_ONLY');
     if (question.answeredAt) throw new Error('Esta pergunta já foi respondida.');
     if (!(await this.agents(workspaceId)).some((agent) => agent.id === leader.nodeId && agent.maestro)) throw new Error('Só o líder leva uma pergunta ao dono.');
     if (question.meta.awaiting !== 'leader') throw new Error('Esta pergunta já está com o dono.');
@@ -827,6 +872,8 @@ export class ChannelService {
     const body = boundedBody(input.body);
     const question = await channelRepository.find(workspaceId, questionId);
     if (!question || question.kind !== 'question') throw new Error('Pergunta não encontrada neste workspace.');
+    // A bot's approval request is decided only by the owner (app, remote or the owner's own WhatsApp chat).
+    if (question.meta.ownerRequest) throw new Error('BOT_OWNER_REQUEST_OWNER_ONLY');
     const asker = question.authorNodeId;
     const byAsker = closer.nodeId === asker;
     if (!byAsker && !(await this.agents(workspaceId)).some((agent) => agent.id === closer.nodeId && agent.maestro)) {

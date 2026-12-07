@@ -28,6 +28,7 @@ export function mapBinding(model: AgentChannelBinding): ChannelBinding {
     externalChatId: model.getAttribute('external_chat_id'),
     allowedSenders: parseSenders(model.getAttribute('allowed_senders_json')),
     replyPrefixes: parseSenders(model.getAttribute('reply_prefixes_json')),
+    accessMode: model.getAttribute('access_mode') === 'approved' ? 'approved' : 'customers',
     enabled: Boolean(model.getAttribute('enabled')),
     canvasNotifications: Boolean(model.getAttribute('canvas_notifications')),
     canvasNotificationRevision: Number(model.getAttribute('canvas_notification_revision') ?? 0),
@@ -43,7 +44,7 @@ export function mapBinding(model: AgentChannelBinding): ChannelBinding {
 export type BindingHoursState = { closedNoticePeriod: string | null; heldSince: string | null };
 
 export class ChannelBindingRepository {
-  async create(input: { workspaceId: string; nodeId: string; integrationId: string; kind: ChannelBindingKind; externalChatId: string; allowedSenders: string[]; replyPrefixes?: string[] }): Promise<ChannelBinding> {
+  async create(input: { workspaceId: string; nodeId: string; integrationId: string; kind: ChannelBindingKind; externalChatId: string; allowedSenders: string[]; replyPrefixes?: string[]; accessMode?: 'customers' | 'approved' }): Promise<ChannelBinding> {
     const now = new Date().toISOString();
     const model = await AgentChannelBinding.create({
       id: uuidv7(),
@@ -54,6 +55,7 @@ export class ChannelBindingRepository {
       external_chat_id: input.externalChatId,
       allowed_senders_json: JSON.stringify(input.allowedSenders),
       reply_prefixes_json: JSON.stringify(input.replyPrefixes ?? []),
+      access_mode: input.accessMode ?? 'customers',
       cursor: null,
       enabled: true,
       last_error: null,
@@ -87,7 +89,7 @@ export class ChannelBindingRepository {
     return model && model.getAttribute('workspace_id') === workspaceId ? mapBinding(model) : null;
   }
 
-  async update(id: string, values: { enabled?: boolean; canvasNotifications?: boolean; canvasNotificationRevision?: number; allowedSenders?: string[]; replyPrefixes?: string[]; cursor?: string | null; lastError?: string | null; lastInboundAt?: string;
+  async update(id: string, values: { enabled?: boolean; canvasNotifications?: boolean; canvasNotificationRevision?: number; allowedSenders?: string[]; replyPrefixes?: string[]; accessMode?: 'customers' | 'approved'; cursor?: string | null; lastError?: string | null; lastInboundAt?: string;
     humanTakeoverAt?: string | null; humanTakeoverId?: string | null; closedNoticePeriod?: string | null; heldSince?: string | null }): Promise<void> {
     await AgentChannelBinding.query().where('id', id).update({
       ...(values.humanTakeoverAt !== undefined ? { human_takeover_at: values.humanTakeoverAt } : {}),
@@ -99,6 +101,7 @@ export class ChannelBindingRepository {
       ...(values.canvasNotificationRevision !== undefined ? { canvas_notification_revision: values.canvasNotificationRevision } : {}),
       ...(values.allowedSenders !== undefined ? { allowed_senders_json: JSON.stringify(values.allowedSenders) } : {}),
       ...(values.replyPrefixes !== undefined ? { reply_prefixes_json: JSON.stringify(values.replyPrefixes) } : {}),
+      ...(values.accessMode !== undefined ? { access_mode: values.accessMode } : {}),
       ...(values.cursor !== undefined ? { cursor: values.cursor } : {}),
       ...(values.lastError !== undefined ? { last_error: values.lastError } : {}),
       ...(values.lastInboundAt !== undefined ? { last_inbound_at: values.lastInboundAt } : {}),

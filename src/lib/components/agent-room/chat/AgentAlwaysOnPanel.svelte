@@ -89,6 +89,17 @@
     finally { saving = false; }
   }
 
+  /** Who may use the bot in this chat; saved at once, like the Canvas notifications switch. */
+  async function setAccess(binding: ChannelBinding, accessMode: string) {
+    if (saving || (accessMode !== 'customers' && accessMode !== 'approved') || accessMode === (binding.accessMode ?? 'customers')) return;
+    saving = true;
+    try {
+      const updated = await api<ChannelBinding>(`${base}/channel-bindings/${binding.id}`, { method: 'PATCH', body: JSON.stringify({ accessMode }) });
+      bindings = bindings.map(item => item.id === updated.id ? updated : item);
+    } catch (error) { toast.error(connectionError(error)); }
+    finally { saving = false; }
+  }
+
   async function discover() {
     if (!integrationId || finding) return;
     const id = integrationId, node = nodeId, workspace = workspaceId;
@@ -325,6 +336,18 @@
             <div class="min-w-0"><label for={`canvas-notifications-${binding.id}`}>{m['bots.route_canvas']()}</label></div>
             <Switch id={`canvas-notifications-${binding.id}`} checked={binding.canvasNotifications ?? false} disabled={saving} onCheckedChange={(value: boolean) => void toggleCanvasNotifications(binding, value)} aria-label={m['bots.canvas_notifications']()} />
           </div>
+          {#if botEvents}
+            <div class="route-access" data-testid="bot-route-access">
+              <div class="min-w-0"><span class="access-label" id={`route-access-${binding.id}`}>{m['bots.route_access']()}</span><p class="hint">{m['bots.route_access_hint']()}</p></div>
+              <Select.Root type="single" value={binding.accessMode ?? 'customers'} onValueChange={(value: string) => void setAccess(binding, value)} disabled={saving}>
+                <Select.Trigger class="w-full sm:w-[360px]" aria-labelledby={`route-access-${binding.id}`}><span class="truncate">{(binding.accessMode ?? 'customers') === 'approved' ? m['bots.route_access_approved']() : m['bots.route_access_customers']()}</span></Select.Trigger>
+                <Select.Content>
+                  <Select.Item value="customers">{m['bots.route_access_customers']()}</Select.Item>
+                  <Select.Item value="approved">{m['bots.route_access_approved']()}</Select.Item>
+                </Select.Content>
+              </Select.Root>
+            </div>
+          {/if}
           <BotConversationTakeover {workspaceId} {binding} name={routeName(binding)} {botTitle} />
           {#if editingBindingId === binding.id}
             <form class="route-edit" aria-label={m['bots.edit_route']()} onsubmit={event => { event.preventDefault(); void saveBinding(binding); }}>
@@ -400,6 +423,9 @@
   .route-actions :global([data-slot='switch']) { margin-right: 6px; }
   .route-notify { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; border-top: 1px solid var(--app-border); background: color-mix(in srgb, var(--app-text) 2%, transparent); }
   .route-notify label { font-size: 12px; font-weight: 600; }
+  .route-access { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 14px; border-top: 1px solid var(--app-border); }
+  .route-access .access-label { font-size: 12px; font-weight: 600; }
+  .route-access .hint { margin-top: 2px; }
   .route-notify .hint { margin-top: 2px; }
   .route-edit { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 14px; border-top: 1px solid var(--app-border); }
   .routes-empty { margin: 0; padding: 18px; border: 1px dashed var(--app-border); border-radius: 12px; font-size: 13px; line-height: 1.55; color: var(--app-text-muted); text-wrap: pretty; }

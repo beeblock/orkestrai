@@ -39,6 +39,11 @@ export const botSafetySchema = z.object({
   requestsPerMinute: z.number().int().min(1).max(30).default(6),
   maxActionsPerTurn: z.number().int().min(0).max(20).default(5),
   maxReplyCharacters: z.number().int().min(200).max(8_000).default(4_000),
+  /**
+   * When a customer asks for something the customer lane cannot do (a file, an app, a skill), the bot
+   * may ask the owner. Only the exact request the owner approves runs with full access.
+   */
+  ownerApprovals: z.boolean().default(true),
   /** Other bots of this workspace that may answer this bot's factual questions during a customer chat. */
   colleagues: z.array(z.string().uuid()).max(BOT_COLLEAGUES.maxColleagues).default([])
     .refine(ids => new Set(ids).size === ids.length),
