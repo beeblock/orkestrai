@@ -30,7 +30,7 @@ function summary(node: { id: string; title: string | null; payload: unknown }): 
   return { id: node.id, title: node.title ?? 'Bot', provider: payload.provider ?? '', model: payload.model ?? null,
     effort: payload.effort ?? null, profileId: payload.profileId ?? null, instructions: payload.botInstructions ?? '',
     transport: payload.agentTransport ?? 'terminal', sessionId: payload.sessionId ?? null, runtimeMode: payload.agentRuntimeMode ?? 'interactive',
-    usageBlock: agentRuntimeService.usageBlock(payload),
+    usageBlock: agentRuntimeService.usageBlock(payload), presetId: payload.botPresetId ?? null,
     workflow: payload.botWorkflow ?? payload.botWorkflows?.[0] ?? null, workflows: botWorkflows(payload, node.id),
     safety: botSafetyService.settings(payload.botSafety), safetyRevision: payload.botSafetyRevision ?? 0,
     businessHours: botBusinessHoursService.settings(payload.botBusinessHours), businessHoursRevision: payload.botBusinessHoursRevision ?? 0 };

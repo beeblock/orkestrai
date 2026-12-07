@@ -1,12 +1,14 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { replaceState } from '$app/navigation';
-  import { CircleAlert, Bot, UsersRound, Plus, RadioTower, LoaderCircle, Trash2, MessagesSquare, Link2, Workflow, CalendarClock, Activity, SlidersHorizontal, Inbox } from '@lucide/svelte';
+  import { CircleAlert, Bot, UsersRound, Plus, RadioTower, Blocks, LoaderCircle, Trash2, MessagesSquare, Link2, Workflow, CalendarClock, Activity, SlidersHorizontal, Inbox } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Tabs from '$lib/components/ui/tabs';
   import BotEditor from '$lib/components/agent-room/bots/BotEditor.svelte';
   import BotSafetyEditor from '$lib/components/agent-room/bots/BotSafetyEditor.svelte';
   import BotKnowledge from '$lib/components/agent-room/bots/BotKnowledge.svelte';
+  import BotAppsSkills from '$lib/components/agent-room/bots/BotAppsSkills.svelte';
+  import { botStarters } from '$lib/components/agent-room/bots/bot-starters.js';
   import BotGroupEditor from '$lib/components/agent-room/bots/BotGroupEditor.svelte';
   import BotRoutines from '$lib/components/agent-room/bots/BotRoutines.svelte';
   import BotMemory from '$lib/components/agent-room/bots/BotMemory.svelte';
@@ -229,6 +231,7 @@
       {#each groups as item (item.id)}<button class="bot-row" title={item.title} aria-label={item.title} aria-current={groupId === item.id ? 'page' : undefined} onclick={() => { groupId = item.id; selectedId = ''; }}><span class="group-avatar" aria-hidden="true"><UsersRound size={16} /></span><span class="bot-info"><strong>{item.title}</strong><small>{item.memberIds.length} · {m['bots.members']()}</small></span></button>{/each}
       {#if !groups.length && bots.length}<p class="group-empty">{m['bots.no_groups']()}</p>{/if}
     </nav>
+    <a class="apps-link" href={workspaceId ? `/skills?workspace=${encodeURIComponent(workspaceId)}&tab=mcps` : '/skills'} title={m['bots.apps_title']()}><Blocks size={14} aria-hidden="true" /><span class="apps-link-label">{m['bots.apps_title']()}</span></a>
     <div class="connection-state" class:online={connected} role="status"><RadioTower size={13} aria-hidden="true" /><span class="connection-label">{connected ? m['bots.connected']() : m['bots.reconnecting']()}</span></div>
   </aside>
 
@@ -266,7 +269,7 @@
           {#snippet children({ runtime, activity, accounts, routes, bindingCount })}
             <Tabs.Content value="chat" class="tab-panel chat-panel">
               <BotChecklist {workspaceId} bot={selected!} {bindingCount} onOpen={(target, anchor) => void openSection(target, anchor)} />
-              <div class="bot-conversation"><AgentChatFace {workspaceId} nodeId={selected!.id} title={selected!.title} voice personalBot /></div>
+              <div class="bot-conversation"><AgentChatFace {workspaceId} nodeId={selected!.id} title={selected!.title} voice personalBot starters={botStarters(selected!.presetId ?? null)} /></div>
             </Tabs.Content>
             <Tabs.Content value="channels" class="tab-panel">
               {#if visited.includes('channels')}
@@ -318,6 +321,7 @@
                   <BotEditor layout="section" part="profile" bot={selected} {workspaceId} {providers} onSaved={bot => void profileSaved(bot)} />
                   <BotSafetyEditor layout="section" bot={selected!} {workspaceId} onSaved={() => void refresh()} />
                   <BotKnowledge bot={selected!} {workspaceId} />
+                  <BotAppsSkills {workspaceId} />
                   <BotBusinessHoursEditor bot={selected!} {workspaceId} onSaved={() => void refresh()} />
                   <section class="card" aria-labelledby="bot-runtime-heading">
                     <header class="card-head"><h3 id="bot-runtime-heading">{m['bots.runtime_controls']()}</h3><p>{m['bots.settings_runtime_hint']()}</p></header>
@@ -369,6 +373,9 @@
 
 <style>
   .bots-mode { display: flex; height: 100%; min-height: 0; color: var(--app-text); background: var(--app-canvas); }
+  .apps-link { display: flex; align-items: center; gap: 8px; margin-top: auto; padding: 7px 10px; border-radius: 8px; color: var(--app-text-soft); font-size: 12.5px; text-decoration: none; }
+  .apps-link:hover { color: var(--app-text); background: var(--app-hover); }
+  .apps-link:focus-visible { outline: 2px solid var(--app-accent); outline-offset: -2px; }
   .bot-sidebar { display: flex; width: 248px; min-width: 200px; flex-direction: column; gap: 12px; border-right: 1px solid var(--app-border); padding: 16px 10px 12px; background: var(--app-sidebar); }
   .sidebar-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 6px; }
   h1, h2, h3, p { margin: 0; }
@@ -437,7 +444,7 @@
   @media (max-width: 640px) {
     .bot-sidebar { width: 60px; min-width: 60px; padding: 12px 6px; align-items: center; }
     .sidebar-heading { padding: 0; } .sidebar-heading h1, .bot-info, .group-heading span, .group-empty, :global(.new-bot-label) { display: none; }
-    .connection-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .connection-label, .apps-link-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .group-heading { justify-content: center; margin: 12px 0 4px; }
     .bot-row { justify-content: center; padding: 6px; }
     .connection-state { justify-content: center; padding: 0; }

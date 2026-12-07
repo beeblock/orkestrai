@@ -27,7 +27,10 @@
    * messages as in Chat, without reading the terminal screen. With `voice`,
    * the microphone stays available alongside Send to continue a dictated draft.
    */
-  let { workspaceId, nodeId, title, voice = false, personalBot = false }: { workspaceId: string; nodeId: string; title: string; voice?: boolean; personalBot?: boolean } = $props();
+  let { workspaceId, nodeId, title, voice = false, personalBot = false, starters = [] }: { workspaceId: string; nodeId: string; title: string; voice?: boolean; personalBot?: boolean;
+    /** First tasks for an empty chat; choosing one only fills the composer, it never sends. */
+    starters?: string[] } = $props();
+  function useStarter(text: string) { draft = text; void tick().then(() => field?.focus()); }
 
   let messages = $state<ChannelMessage[]>([]);
   let draft = $state('');
@@ -184,7 +187,15 @@
         </div>
       {/if}
     {:else}
-      <p class="empty">{m['chat.empty_direct_hint']()}</p>
+      {#if starters.length}
+        <div class="starters" data-testid="chat-starters">
+          <p>{m['chat.starters_title']({ name: title })}</p>
+          <div class="starter-list">{#each starters as starter (starter)}<button type="button" onclick={() => useStarter(starter)}>{starter}</button>{/each}</div>
+          <small>{m['chat.starters_hint']()}</small>
+        </div>
+      {:else}
+        <p class="empty">{m['chat.empty_direct_hint']()}</p>
+      {/if}
     {/each}
   </div>
   {#if repairFailed}<p class="error" role="alert">{m['bots.repair_files_failed']()}</p>{/if}
@@ -264,6 +275,13 @@
   .takeover-tag { display: inline-block; margin-bottom: 4px; padding: 1px 7px; border-radius: 999px; background: var(--app-accent-soft); color: var(--app-text); font-size: 11px; font-weight: 500; }
   .bubble.history-actions { position: relative; padding-right: 42px; min-height: 40px; }
 
+  .starters { display: grid; gap: 10px; margin: auto; width: min(100%, 460px); text-align: center; }
+  .starters p { margin: 0; font-size: 13px; font-weight: 500; color: var(--app-text); }
+  .starters small { font-size: 11.5px; color: var(--app-text-muted); }
+  .starter-list { display: grid; gap: 6px; }
+  .starter-list button { padding: 9px 12px; border: 1px solid var(--app-border); border-radius: 10px; background: var(--app-surface); color: var(--app-text-soft); font-size: 12.5px; line-height: 1.4; text-align: left; cursor: pointer; transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease; }
+  .starter-list button:hover { border-color: var(--app-text-muted); color: var(--app-text); background: var(--app-hover); }
+  .starter-list button:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 2px; }
   .empty {
     margin: auto;
     max-width: 280px;

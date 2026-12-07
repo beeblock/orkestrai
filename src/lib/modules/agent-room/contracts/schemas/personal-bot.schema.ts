@@ -107,6 +107,8 @@ export type PersonalBotSummary = {
   profileId: string | null; instructions: string; transport: 'terminal' | 'structured'; sessionId: string | null;
   runtimeMode: 'interactive' | 'on_demand' | 'persistent';
   usageBlock?: AgentUsageBlock | null;
+  /** Built-in preset the bot was created from, if any (drives first-task suggestions). */
+  presetId?: import('../../domain/bot-preset-types.js').BotPresetId | null;
   safety: BotSafetySettings; safetyRevision: number; businessHours: BotBusinessHours; businessHoursRevision: number; workflows?: import('./bot-workflow.schema.js').BotWorkflow[]; workflow?: import('./bot-workflow.schema.js').BotWorkflow | null;
 };
 export type PersonalBotGroup = BotGroupSettings & { id: string; workspaceId: string; revision: number; archived: boolean };

@@ -198,7 +198,10 @@
 
   onMount(async () => {
     workspaces = await api<Workspace[]>('/api/agent-room/workspaces').catch(() => []);
-    const fromUrl = new URLSearchParams(location.search).get('workspace');
+    const params = new URLSearchParams(location.search);
+    const fromUrl = params.get('workspace');
+    // Bots link straight to the apps (MCP) or skills tab.
+    if (params.get('tab') === 'mcps') tab = 'mcps';
     workspaceId = fromUrl && workspaces.some((workspace) => workspace.id === fromUrl) ? fromUrl : (workspaces[0]?.id ?? '');
     await Promise.all([loadInstalled(), loadInstalledMcps()]);
     // Skills e MCPs ja mostram opcoes no primeiro acesso.

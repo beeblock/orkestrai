@@ -69,9 +69,11 @@
 {/if}
 
 <style>
-  .settings-nav { position: sticky; top: 0; align-self: start; }
-  ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-  button { display: block; width: 100%; overflow: hidden; border: 0; border-radius: 8px; padding: 7px 10px; background: transparent; color: var(--app-text-muted); font-size: 12.5px; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; transition: color 120ms ease, background-color 120ms ease; }
+  /* The index never grows past its column: long section names wrap instead of covering the settings. */
+  .settings-nav { position: sticky; top: 0; align-self: start; min-width: 0; }
+  ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 0; list-style: none; }
+  li { min-width: 0; }
+  button { display: block; width: 100%; border: 0; border-radius: 8px; padding: 6px 10px; background: transparent; color: var(--app-text-muted); font-size: 12.5px; line-height: 1.35; text-align: left; white-space: normal; overflow-wrap: anywhere; text-wrap: pretty; cursor: pointer; transition: color 120ms ease, background-color 120ms ease; }
   button:hover { color: var(--app-text); background: var(--app-hover); }
   button[aria-current='location'] { color: var(--app-text); font-weight: 600; background: color-mix(in srgb, var(--app-text) 6%, transparent); }
   button:focus-visible { outline: 2px solid var(--app-accent); outline-offset: -2px; }

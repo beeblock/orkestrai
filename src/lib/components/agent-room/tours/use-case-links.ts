@@ -19,6 +19,7 @@ export const USE_CASE_TOUR_IDS: Record<string, string> = {
   'whatsapp-shared-account': 'whatsapp-shared-account',
   'bot-colleagues': 'bot-colleagues',
   'bot-external-consults': 'bot-external-consults',
+  'bot-apps-skills': 'bot-apps-skills',
   'external-agent-messages': 'external-agent-messages',
   'attention-read-all': 'attention-read-all',
   'canvas-file-source': 'canvas-file-source',

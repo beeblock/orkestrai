@@ -186,6 +186,8 @@
 
   .end {
     justify-content: flex-end;
+    /* The pills measure the space this side really has, so they never cover the centered tabs. */
+    container: topbar-end / inline-size;
   }
 
   .center {
@@ -259,6 +261,10 @@
     width: 138px;
     height: 100%;
     flex: none;
+  }
+
+  @container topbar-end (max-width: 430px) {
+    .search-label { display: none; }
   }
 
   @media (max-width: 760px) {

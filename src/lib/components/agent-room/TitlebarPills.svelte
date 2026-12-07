@@ -147,8 +147,15 @@
     border-radius: 3px;
   }
 
-  @media (max-width: 1180px) {
+  /* Drop the reset time first, then the live label, before the side overflows into the tabs. */
+  @container topbar-end (max-width: 600px) {
     .soft {
+      display: none;
+    }
+  }
+
+  @container topbar-end (max-width: 380px) {
+    [data-testid='topbar-live'] .mono {
       display: none;
     }
   }
