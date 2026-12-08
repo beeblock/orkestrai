@@ -280,6 +280,8 @@ export class WhatsAppBotService {
     socket.ev.on('messaging-history.set', history => contacts(history.contacts));
     socket.ev.on('chats.upsert', chats => { for (const chat of chats.slice(0, 1000)) remember(chat.id, chat.name); this.changed(link.connection.workspaceId); });
     socket.ev.on('groups.upsert', groups => { for (const group of groups.slice(0, 1000)) remember(group.id, group.subject); this.changed(link.connection.workspaceId); });
+    // A renamed group keeps its routes; only the name shown in the app follows the new subject.
+    socket.ev.on('groups.update', groups => { for (const group of groups.slice(0, 1000)) if (group.subject) remember(group.id, group.subject); this.changed(link.connection.workspaceId); });
     socket.ev.on('connection.update', update => {
       if (link.stopped || link.socket !== socket) return;
       if ('pairingError' in update && ['WHATSAPP_PASSKEY_REQUIRED', 'WHATSAPP_CREDENTIAL_WRITE_FAILED'].includes(String(update.pairingError))) {
@@ -340,6 +342,15 @@ export class WhatsAppBotService {
     link.saveTail = run;
     return run;
   }
+  private async nameGroup(link: Link, chat: string): Promise<void> {
+    const socket = link.socket, epoch = link.epoch;
+    const metadata = await (socket as { groupMetadata?: (jid: string) => Promise<{ subject?: string }> } | null)?.groupMetadata?.(chat).catch(() => null);
+    const subject = typeof metadata?.subject === 'string' ? metadata.subject.trim() : '';
+    if (!subject || link.socket !== socket || link.epoch !== epoch || !link.chats.has(chat)) return;
+    link.chats.set(chat, subject.slice(0, 120));
+    this.changed(link.connection.workspaceId);
+  }
+
   private async receive(link: Link, message: WAMessage) {
     const chat = message.key.remoteJid ?? '';
     const sender = whatsAppInboundSender(message.key, link.socket?.user?.id);
@@ -353,7 +364,12 @@ export class WhatsAppBotService {
     if (!message.key.fromMe && this.externalReply(link, chat, sender, content as Record<string, unknown> | undefined)) return;
     if (!content?.conversation && !content?.extendedTextMessage && !content?.imageMessage && !content?.documentMessage && !content?.audioMessage) return;
     const discovered = link.chats.size < 1000 && !link.chats.has(chat);
-    if (discovered) link.chats.set(chat, (message.pushName || chat).slice(0, 120));
+    if (discovered) {
+      // A group first seen through a message is named after its subject, never after whoever wrote in it.
+      const group = chat.endsWith('@g.us');
+      link.chats.set(chat, (group ? chat : message.pushName || chat).slice(0, 120));
+      if (group) void this.nameGroup(link, chat);
+    }
     const bindings = (await this.routes(link.connection.id)).filter(binding => binding.enabled && binding.externalChatId === chat);
     const body = String(content?.conversation ?? content?.extendedTextMessage?.text ?? content?.imageMessage?.caption ?? content?.documentMessage?.caption ?? '');
     const quotedRoute = await this.quotedRoute(content as Record<string, unknown> | undefined, bindings);

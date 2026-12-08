@@ -7,6 +7,7 @@ vi.mock('@whiskeysockets/baileys', () => ({
   default: (options: unknown) => { holder.options = options; return holder.socket; },
   DisconnectReason: { loggedOut: 401, connectionReplaced: 440 },
   proto: { HistorySync: { HistorySyncType: { PUSH_NAME: 4 } } },
+  normalizeMessageContent: (content: unknown) => content,
 }));
 
 describe('WhatsApp contact discovery', () => {
@@ -30,5 +31,25 @@ describe('WhatsApp contact discovery', () => {
     link.epoch++;
     ev.emit('contacts.update', [{ id: '5511999999999@s.whatsapp.net', name: 'Stale name' }]);
     expect(link.chats.get('5511999999999@s.whatsapp.net')).toBe('Ana');
+  });
+
+  it('names a group first seen through a message after its subject, not the sender, and follows renames', async () => {
+    const service = new WhatsAppBotService();
+    vi.spyOn(service as any, 'require').mockResolvedValue({});
+    vi.spyOn(service as any, 'drain').mockResolvedValue(undefined);
+    vi.spyOn(service as any, 'routes').mockResolvedValue([]);
+    const ev = new EventEmitter();
+    const groupMetadata = vi.fn().mockResolvedValue({ subject: 'Beebots' });
+    holder.socket = { ev, groupFetchAllParticipating: vi.fn().mockResolvedValue({}), groupMetadata, authState: { creds: {} }, user: { id: '5511900000408:1@s.whatsapp.net' } };
+    const link: any = { connection: { workspaceId: 'workspace', id: 'connection' }, auth: { forSession: () => ({}) }, epoch: 0, stopped: false, chats: new Map() };
+    await (service as any).connect(link);
+    const group = '120363000000000001@g.us';
+    await (service as any).receive(link, { key: { remoteJid: group, fromMe: false, participant: '5511988887777@s.whatsapp.net', id: 'A1' }, pushName: 'Raoni', message: { conversation: 'oi' } });
+    await vi.waitFor(() => expect(link.chats.get(group)).toBe('Beebots'));
+    expect(groupMetadata).toHaveBeenCalledWith(group);
+    await (service as any).receive(link, { key: { remoteJid: '5511977776666@s.whatsapp.net', fromMe: false, id: 'A2' }, pushName: 'Ana', message: { conversation: 'oi' } });
+    expect(link.chats.get('5511977776666@s.whatsapp.net')).toBe('Ana');
+    ev.emit('groups.update', [{ id: group, subject: 'Beebots Suporte' }]);
+    expect(link.chats.get(group)).toBe('Beebots Suporte');
   });
 });

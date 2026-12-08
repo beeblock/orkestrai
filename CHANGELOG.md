@@ -5,6 +5,12 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
+## Unreleased
+
+### Fixed
+
+- Name a WhatsApp group that the app first learns about through a message after the group itself, not after the person who wrote it, by asking WhatsApp for the group's subject; keep group names current when a group is renamed. Routes, the Memory tab and bot settings showed a new group under the sender's name until the next reconnection.
+
 ## 0.59.0 - 2026-12-08
 
 ### Added
