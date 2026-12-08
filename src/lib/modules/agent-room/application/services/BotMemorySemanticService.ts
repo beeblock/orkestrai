@@ -88,6 +88,8 @@ export class BotMemorySemanticService {
   private spawn(): ChildProcess {
     if (this.worker?.connected) return this.worker;
     const child = fork(embeddingWorkerPath(), [], {
+      // The server's own runtime flags (loaders, eval modes, heap limits) are not the worker's.
+      execArgv: [],
       env: { ...process.env, EMBEDDING_MODEL_DIR: embeddingModelDir() },
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'], serialization: 'advanced',
     });
