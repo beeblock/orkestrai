@@ -7,6 +7,7 @@ const config = {
   kit: {
     adapter: adapter(),
     experimental: { remoteFunctions: false },
+    prerender: { entries: [] },
     alias: {
       '$lib': 'src/lib',
       '$lib/*': 'src/lib/*',

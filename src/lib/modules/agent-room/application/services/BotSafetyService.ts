@@ -90,7 +90,7 @@ export class BotSafetyService {
 
   bindingScope(binding: ChannelBinding): string {
     return digest([binding.id, binding.nodeId, binding.integrationId, binding.kind, binding.externalChatId,
-      binding.enabled, binding.allowedSenders, binding.replyPrefixes]);
+      binding.enabled, binding.allowedSenders, binding.replyPrefixes, ...(binding.accessMode === 'approved' ? ['approved'] : [])]);
   }
 
   settings(value: unknown): BotSafetySettings {

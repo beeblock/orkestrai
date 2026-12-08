@@ -196,7 +196,11 @@ export class BotOwnerRequestService {
       const { whatsappBotService } = await import('./WhatsAppBotService.js');
       const text = m['bots.owner_request_whatsapp']({ bot: (node?.title ?? 'Bot').slice(0, 80), body: question.body }, { locale });
       const noticeId = await whatsappBotService.notifyOwner(value.connectionId, text, `owner-request:${question.id}`);
-      if (noticeId) await channelRepository.mergeMeta(question.workspaceId, question.id, { ownerRequest: { ...value, noticeId } });
+      if (noticeId) await Connection.transaction(async () => {
+        // Sending can outlive the owner's decision. Attach only the delivery identity to the current request.
+        const current = ownerRequestOf(await channelRepository.find(question.workspaceId, question.id));
+        if (current) await channelRepository.mergeMeta(question.workspaceId, question.id, { ownerRequest: { ...current, noticeId } });
+      });
     } catch { /* The decision still waits in Needs you. */ }
   }
 
@@ -204,6 +208,9 @@ export class BotOwnerRequestService {
   private async startTask(workspaceId: string, questionId: string, value: BotOwnerRequest, answer: ChannelMessage) {
     const source = await channelRepository.find(workspaceId, value.sourceId);
     if (!source || source.hiddenAt || source.channel !== directChannel(value.nodeId) || !value.policyDigest || !value.bindingDigest || !value.request) throw new Error('BOT_OWNER_REQUEST_SOURCE_MISSING');
+    const { botSafetyService } = await import('./BotSafetyService.js');
+    const scope = await botSafetyService.begin(workspaceId, value.nodeId, value.bindingId, source.id, undefined, false);
+    if (scope.policyDigest !== value.policyDigest || scope.bindingDigest !== value.bindingDigest) throw new Error('BOT_PUBLIC_GRANT_REVOKED');
     if (await botWorkflowRepository.find(source.id)) throw new Error('BOT_PUBLIC_WORKFLOW_DENIED');
     const locale = await settingsService.locale();
     const messageId = uuidv7();
@@ -222,7 +229,7 @@ export class BotOwnerRequestService {
         `Save every file meant for the customer inside \`${directory}/\` (create it) and link each one in your reply with that relative path.`,
         'Your reply is forwarded to the customer after a safety review: write it as a short customer-facing message, without private notes, credentials, internal paths other than those files, or other people\'s data.',
       ].join('\n'),
-      metadata: { channel: answer.channel, channelMessageId: answer.id, botOwnerRequestId: questionId } });
+      metadata: { channel: answer.channel, channelMessageId: answer.id, botOwnerRequestId: questionId, botWorkflowRunId: source.id } });
   }
 
   /** Approved person: trusted for this bot (full access, like the owner); their waiting messages are answered next. */
@@ -236,13 +243,19 @@ export class BotOwnerRequestService {
     if (!known && settings.ownerSenders.length >= 20) throw new Error('BOT_OWNER_SENDERS_FULL');
     const next = { ...settings, ownerMessages: true, ownerSenders: known ? settings.ownerSenders : [...settings.ownerSenders, { kind: value.bindingKind as 'whatsapp' | 'telegram' | 'slack', senderId: value.senderId }] };
     await workspaceRepository.updateNode(node.id, { payload: { ...payload, botSafety: next, botSafetyRevision: (payload.botSafetyRevision ?? 0) + 1 } as never });
-    return (await this.held(workspaceId, value)).slice(0, 5).map(message => message.id);
+    return (await this.held(workspaceId, value)).map(message => message.id);
   }
 
   /** Messages from this person kept by the approved-only rule, oldest first. */
   private async held(workspaceId: string, value: BotOwnerRequest) {
-    return (await channelRepository.listForBinding(workspaceId, directChannel(value.nodeId), value.bindingId, 60))
-      .filter(message => message.authorKind === 'external' && message.meta.accessHeld === true && message.meta.senderId === value.senderId).reverse();
+    const held: ChannelMessage[] = [];
+    let after: string | undefined;
+    for (;;) {
+      const page = await channelRepository.heldForBinding(workspaceId, directChannel(value.nodeId), value.bindingId, after);
+      held.push(...page.filter(message => message.meta.bindingId === value.bindingId && message.meta.senderId === value.senderId));
+      if (page.length < 100) return held;
+      after = page.at(-1)!.id;
+    }
   }
 }
 

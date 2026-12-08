@@ -116,16 +116,28 @@
       "after": "1fea7372e34fb34f0e0c7c9c2196d0109be74f532e807576ab016104d9c7d2c5"
     },
     {
-      "patch": "minimatch+11.0.1.patch",
-      "file": "node_modules/minimatch/dist/commonjs/index.js",
-      "before": "d89e8ca7dda77bd9dc9efed6920b0ed09deb2f478ada54110980daa3080d3f9b",
-      "after": "c87196ee69e5b8baa11e91c710ae6b1a2d7a552901c43e8006f3f49e22a3159f"
-    },
-    {
       "patch": "@xterm+xterm+6.0.0.patch",
       "file": "node_modules/@xterm/xterm/lib/xterm.mjs",
       "before": "b336ec65a086c056d4804b3d4c2347da5663d3f23c3f25be866467bd8857ad59",
       "after": "b08a69e8835f70f7328474a4e289515dafefb20e64c055d97be8bd476449a0cd"
+    },
+    {
+      "patch": "minimatch+11.0.11.patch",
+      "file": "node_modules/minimatch/dist/commonjs/index.js",
+      "before": "b01e607249f68b4b47d6fbd8776194246021cc59261a0435e683ae1e91b633c2",
+      "after": "5d46b1e770ab0e542581e8ba39ff13e07833dfd3d6a9a4e511d24ccaefafd07c"
+    },
+    {
+      "patch": "glob+14.0.8.patch",
+      "file": "node_modules/glob/dist/commonjs/index.js",
+      "before": "be0581401dff74824abe8ecd4f177d96535fdc1fe1b6698a9b4a4a9c4448bb61",
+      "after": "5fc8c3daf21ec7a3e1640fda92977ec33e3101b5a27e3aa3598886472ed53a19"
+    },
+    {
+      "patch": "glob+14.0.8.patch",
+      "file": "node_modules/glob/dist/commonjs/index.min.js",
+      "before": "5f0bc486d48b8f09707ccf91fb396ee83efd8aa72179acfc661c013e15e357f0",
+      "after": "4ed85d17c40123d99a9b5f66929664da65fe669267f6b81b92f6b7777b08392e"
     }
   ]
 }

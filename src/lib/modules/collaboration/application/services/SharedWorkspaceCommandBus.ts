@@ -42,6 +42,14 @@ async function reachesBot(workspaceId: string, command: CollaborationCommand): P
   };
   if (command.type === 'chat.post') return Boolean(await sharedWorkspaceQuery.botChannel(workspaceId, command.channel)) || command.channel.startsWith('botgroup:');
   if (command.type === 'agent.message' || command.type === 'agent.invoke') return isBot(command.agentNodeId);
+  if (command.type === 'huddle.create') return (await Promise.all([...command.agentNodeIds, ...(command.facilitatorNodeId ? [command.facilitatorNodeId] : [])].map(isBot))).some(Boolean);
+  if (command.type === 'huddle.turn') return (await Promise.all(command.targetNodeIds.map(isBot))).some(Boolean);
+  if (command.type === 'task.create') return command.assigneeNodeId ? isBot(command.assigneeNodeId) : false;
+  if (command.type === 'task.update') {
+    if (command.assigneeNodeId && await isBot(command.assigneeNodeId)) return true;
+    const task = await taskBoardService.readOptional(workspaceId, command.taskId);
+    return task?.assigneeNodeId ? isBot(task.assigneeNodeId) : false;
+  }
   if (command.type === 'attention.answer' || command.type === 'attention.decide') {
     const item = await attentionRepository.find(workspaceId, command.itemId).catch(() => null);
     const channel = typeof item?.action?.channel === 'string' ? item.action.channel : '';

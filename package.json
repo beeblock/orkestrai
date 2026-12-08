@@ -1,6 +1,6 @@
 {
   "name": "orkestrai",
-  "version": "0.57.1",
+  "version": "0.58.0",
   "description": "A visual canvas for orchestrating multidisciplinary teams of AI agents.",
   "private": true,
   "license": "Apache-2.0",
@@ -19,7 +19,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev",
-    "build": "node --expose-gc --max-old-space-size=12288 node_modules/vite/bin/vite.js build",
+    "build": "node scripts/build-desktop.mjs",
     "postbuild": "node scripts/build-computer-host.mjs",
     "preview": "vite preview",
     "postinstall": "node scripts/apply-dependency-patches.mjs && node scripts/ensure-node-pty-helper.mjs",
@@ -70,7 +70,7 @@
     "svelte": "^5.57.2",
     "svelte-check": "^4.7.7",
     "tailwindcss": "^4.2.2",
-    "tar": "7.5.22",
+    "tar": "8.1.5",
     "typescript": "^5.7.0",
     "vite": "^6.0.0",
     "vitest": "^4.1.12",
@@ -137,7 +137,7 @@
     "clsx": "^2.1.0",
     "cm6-graphql": "^0.2.2",
     "codemirror": "^6.0.2",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "drizzle-orm": "^0.45.4",
     "electron-updater": "^6.8.11",
     "embla-carousel-svelte": "^8.6.0",
@@ -191,7 +191,7 @@
     "valibot": "^1.5.0",
     "vaul-svelte": "^1.0.0-next.7",
     "web-tree-sitter": "^0.27.1",
-    "ws": "^8.22.0",
+    "ws": "^8.23.1",
     "zapo-js": "1.12.0",
     "zod": "4.6.7",
     "zod-v3-to-json-schema": "^4.0.0"
@@ -223,9 +223,13 @@
     "yaml": "$yaml",
     "zod": "$zod",
     "follow-redirects": "1.16.2",
-    "glob@^10.0.0": "14.0.2",
-    "minimatch": "11.0.1",
-    "picomatch": "https://codeload.github.com/micromatch/picomatch/tar.gz/3222059ac27492d9c0147fee5c65f751bbd851ab"
+    "minimatch": "11.0.11",
+    "picomatch": "https://codeload.github.com/micromatch/picomatch/tar.gz/3222059ac27492d9c0147fee5c65f751bbd851ab",
+    "cross-spawn": "7.1.2",
+    "unzipper": "0.12.5",
+    "ws": "$ws",
+    "tar": "$tar",
+    "glob": "14.0.8"
   },
   "main": "electron/main.cjs",
   "workspaces": [

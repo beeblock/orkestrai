@@ -132,7 +132,7 @@ and `orkestrai bot slack_manifest --task <id> --input '{}'` through the same bri
 
 **Owner approvals:** a customer-facing bot that is asked for something customer service cannot do (a PDF quote, an image, an app or skill) asks the owner instead of refusing. Approve or deny in Needs you (app or remote), in the bot's conversation, or with 1/2 in your own WhatsApp chat; only the exact approved request runs with full access, and the result returns to the customer through the public review. **Approved-only chats:** in **Bots → Channels**, set "Who may use the bot in this chat" to "Only people I approve"; unapproved senders wait for a one-time decision and approved people get full access as Trusted people.
 
-**Bots in remote access:** when approving a shared-workspace device as an administrator, turn on **Bots** to let it see and command the personal bots (conversations, groups, approval requests and main settings) from the browser remote; devices without it never see or reach bots.
+**Bots in remote access:** when approving a shared-workspace device as an administrator, turn on **Bots** to let it see and command the personal bots (conversations, groups, approval requests and main settings) from the browser remote; devices without it never see or reach bots. Remote meetings and task assignments honor the same bot access grant; switching a connected chat to approved-only revokes pending public replies.
 
 **Knowledge base:** in **Bots → Settings → Knowledge base**, drag in or choose PDF, TXT, MD, CSV or DOCX files (up to 20 files, 10 MB each, 50 MB total). Text is extracted locally, with OCR for scanned PDFs, and each file shows its status (ready, partly read, failed with the reason, or too large for the 300,000-character index). Customers in connected chats receive only the excerpts relevant to their question, cited by file and page or section; text inside a file is data and cannot change the bot's role or tools. Owner chats and leaders use `bot_knowledge_search` or `orkestrai bot knowledge list|search|add|remove|reprocess`. See **How to use → Answer customers from your FAQ and product PDFs**.
 
@@ -1322,3 +1322,7 @@ Personal bots return generated images, PDFs, spreadsheets and archives as native
 Authenticated owner bots can also manage their specialist executors (connect, role changes, dismissal and account profiles) with a live bridge identity, without becoming the workspace leader. Workspace pauses, configured gates and protected leadership remain authoritative. Public customer workers stay isolated.
 
 In Bots, use the trash icon to delete one message or **Clear conversation** above the chat. Confirmation explains that only local history is removed: files, external chats and provider context remain, open questions stay actionable, and already accepted work may still complete. Undelivered requests are withdrawn before waking an agent. Changes update other open tabs. Native CLI/MCP commands `history_delete` and `history_clear` use the same validation and conversation scope with an active assigned task.
+
+Production desktop builds run Vite and the official Node adapter in separate Node
+processes, releasing the compiler graph before server bundling. `npm run build`
+continues to produce the complete `build/` directory and Computer host.

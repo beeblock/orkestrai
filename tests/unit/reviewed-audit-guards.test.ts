@@ -25,6 +25,25 @@ const advisory = (ghsa = id, severity = 'high') => ({ name: '@sveltejs/kit', sev
 const report = (via: any[] = [advisory()]) => ({ auditReportVersion: 2, metadata: { vulnerabilities: {} }, vulnerabilities: { kit: { severity: 'high', via } } });
 
 describe('release-specific reviewed audit guards', () => {
+  it('requires the new 0.58 form-path and prerender guards without extending earlier reviews', async () => {
+    const root = fixture();
+    const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ ...manifest, version: '0.58.0' }));
+    mkdirSync(join(root, 'src/lib/http'), { recursive: true }); mkdirSync(join(root, 'src/routes'), { recursive: true });
+    writeFileSync(join(root, 'src/lib/http/request-path.ts'), readFileSync('src/lib/http/request-path.ts'));
+    writeFileSync(join(root, 'src/hooks.server.ts'), readFileSync('src/hooks.server.ts'));
+    writeFileSync(join(root, 'svelte.config.js'), 'export default { kit: { experimental: { remoteFunctions: false }, prerender: { entries: [] } } };');
+    const date = new Date('2026-12-07T12:00:00Z');
+    expect(await verifyReviewedGuards(root, date)).toEqual(new Set([id, 'GHSA-6cf5-gc4q-fm3x', 'GHSA-fc5q-39xc-vjpf', 'GHSA-pfhg-q3qv-9q6r', 'GHSA-27mw-82g8-phjj']));
+    await expect(verifyReviewedGuards(root, new Date('2026-12-11'))).rejects.toThrow();
+    writeFileSync(join(root, 'src/routes/+page.ts'), 'export const prerender = true;');
+    await expect(verifyReviewedGuards(root, date)).rejects.toThrow('Prerender route overrides');
+    rmSync(join(root, 'src/routes/+page.ts'));
+    writeFileSync(join(root, 'src/lib/http/request-path.ts'), 'export const unsafe = true;');
+    await expect(verifyReviewedGuards(root, date)).rejects.toThrow('Unverified form-path');
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ ...manifest, version: '0.57.1' }));
+    await expect(verifyReviewedGuards(root, date)).rejects.toThrow('expired');
+  });
   it('blocks every moderate-or-higher advisory by default and only accepts exact reviewed ids', () => {
     expect(auditFindings(report()).blocking).toHaveLength(1);
     const result = auditFindings(report([advisory(), advisory('GHSA-neww-aaaa-bbbb', 'moderate')]), new Set([id]));

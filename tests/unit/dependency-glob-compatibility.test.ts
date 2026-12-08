@@ -48,8 +48,9 @@ describe('patched glob dependency contracts', () => {
   it('keeps preprocessing bounded with the reviewed upstream attack input', () => {
     const child = spawnSync(process.execPath, ['--max-old-space-size=256', '-e', `
       const {Minimatch}=require(${JSON.stringify(require.resolve('minimatch'))});
-      const matcher=new Minimatch(Array(30).fill('**/../a/b').join('/'),{optimizationLevel:2,braceExpandMax:64});
-      if(matcher.set.length!==64)process.exit(2);
+      const assert=require('node:assert/strict');
+      assert.throws(()=>new Minimatch(Array(30).fill('**/../a/b').join('/'),{optimizationLevel:2,braceExpandMax:64}),
+        {name:'RangeError',message:"optimizationLevel 2: too many patterns from '**/..'"});
     `], { encoding: 'utf8', timeout: 5_000 });
     expect(child.error).toBeUndefined(); expect(child.status, child.stderr).toBe(0);
   });

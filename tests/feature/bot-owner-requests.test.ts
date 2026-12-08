@@ -17,7 +17,7 @@ import { channelService } from '$lib/modules/agent-room/application/services/Cha
 import { agentInboxService } from '$lib/modules/agent-room/application/services/AgentInboxService.js';
 import { botWorkflowService } from '$lib/modules/agent-room/application/services/BotWorkflowService.js';
 import { botOwnerRequestService, ownerRequestOf } from '$lib/modules/agent-room/application/services/BotOwnerRequestService.js';
-import { WhatsAppBotService } from '$lib/modules/agent-room/application/services/WhatsAppBotService.js';
+import { WhatsAppBotService, whatsappBotService } from '$lib/modules/agent-room/application/services/WhatsAppBotService.js';
 import { settingsService } from '$lib/modules/agent-room/application/services/SettingsService.js';
 import { botFailureText } from '$lib/modules/agent-room/domain/bot-failure.js';
 import { BOT_OWNER_REQUESTS } from '$lib/modules/agent-room/domain/bot-owner-requests.js';
@@ -29,20 +29,83 @@ describe('bots that ask their owner', () => {
   beforeEach(() => { vi.spyOn(workspaceService, 'get').mockImplementation(async id => (await workspaceRepository.getWorkspace(id))!); });
   afterEach(async () => { agentInboxService.reset(); vi.restoreAllMocks(); for (const path of roots.splice(0)) await rm(path, { recursive: true, force: true }); });
 
-  async function fixture(safety: object = {}, accessMode: 'customers' | 'approved' = 'customers') {
+  async function fixture(safety: object = {}, accessMode: 'customers' | 'approved' = 'customers', kind: 'telegram' | 'whatsapp' = 'telegram') {
     const root = await mkdtemp(join(tmpdir(), 'orkestrai-owner-requests-')); roots.push(root);
     await settingsService.set('uiLanguage', 'en');
     const workspace = await workspaceRepository.createWorkspace({ name: 'Garage', workingDir: root });
     const bot = await workspaceRepository.createNode({ workspaceId: workspace.id, type: 'terminal', title: 'Jarvis',
       payload: { provider: 'claude', personalBot: true, agentTransport: 'structured', botInstructions: 'PRIVATE_RULES',
         botSafety: botSafetySchema.parse({ publicInstructions: 'Customer service for the garage: prices and rules.', publicKnowledge: 'Alignment R$ 89,90.', ...safety }) } as never });
-    const binding = await channelBindingRepository.create({ workspaceId: workspace.id, nodeId: bot.id, integrationId: uuidv7(), kind: 'telegram', externalChatId: 'customers', allowedSenders: [], accessMode });
+    const binding = await channelBindingRepository.create({ workspaceId: workspace.id, nodeId: bot.id, integrationId: uuidv7(), kind, externalChatId: 'customers', allowedSenders: [], accessMode });
     const customer = async (body: string, senderId = 'customer-1', sender = 'Ana') => channelRepository.save({ workspaceId: workspace.id, channel: `dm:${bot.id}`, authorKind: 'external', body,
-      meta: { bindingId: binding.id, bindingScope: botSafetyService.bindingScope(binding), senderId, sender, via: 'telegram', externalId: uuidv7() } });
+      meta: { bindingId: binding.id, bindingScope: botSafetyService.bindingScope(binding), senderId, sender, via: kind, externalId: uuidv7() } });
     const service = new BotSafetyService();
     return { root, workspace, bot, binding, customer, service, begin: (sourceId: string) => service.begin(workspace.id, bot.id, binding.id, sourceId) };
   }
   const questions = async (workspaceId: string, nodeId: string) => channelRepository.ownerRequests(workspaceId, nodeId);
+
+  it('revokes a queued or active customer turn when its chat becomes approved-only', async () => {
+    const f = await fixture();
+    const source = await f.customer('What are your opening hours?');
+    const turn = await f.begin(source.id);
+    await channelBindingRepository.update(f.binding.id, { accessMode: 'approved' });
+    await expect(f.service.assertCurrent(turn)).rejects.toThrow('BOT_PUBLIC_GRANT_REVOKED');
+    await expect(f.begin(source.id)).rejects.toThrow('BOT_PUBLIC_GRANT_REVOKED');
+  });
+
+  it('keeps an owner decision when its WhatsApp notification finishes later', async () => {
+    const f = await fixture({}, 'approved', 'whatsapp');
+    const source = await f.customer('May I use this bot?', '5521999991234@s.whatsapp.net');
+    vi.spyOn(whatsappBotService, 'notifyOwner').mockImplementation(async () => {
+      const [question] = await questions(f.workspace.id, f.bot.id);
+      await botOwnerRequestService.decide(f.workspace.id, question.id, 'deny', 'app');
+      return 'LATE-NOTIFICATION';
+    });
+    await botOwnerRequestService.requestAccess(f.workspace.id, f.bot.id, f.binding.id, source);
+    const [question] = await questions(f.workspace.id, f.bot.id);
+    expect(question.answeredAt).toBeTruthy();
+    expect(ownerRequestOf(question)).toMatchObject({ state: 'denied', noticeId: 'LATE-NOTIFICATION', decidedVia: 'app' });
+  });
+
+  it('releases every waiting message from an approved sender across history pages', async () => {
+    const f = await fixture({}, 'approved');
+    const held = [];
+    for (let i = 0; i < 105; i++) {
+      const source = await f.customer(`Part ${i}`, 'stranger');
+      held.push(source);
+      await channelRepository.mergeMeta(f.workspace.id, source.id, { accessHeld: true });
+    }
+    await botOwnerRequestService.requestAccess(f.workspace.id, f.bot.id, f.binding.id, held[0]);
+    const [question] = await questions(f.workspace.id, f.bot.id);
+    await botOwnerRequestService.decide(f.workspace.id, question.id, 'approve', 'app');
+    for (const source of held) expect((await channelRepository.find(f.workspace.id, source.id))?.meta.accessHeld).toBe(false);
+    expect(await controlCenterRepository.inboxEnvelopes(f.bot.id, ['queued'], 105)).toHaveLength(105);
+  });
+
+  it('keeps an approval open if its original route was revoked before the owner answered', async () => {
+    const f = await fixture();
+    const source = await f.customer('Send me a PDF');
+    await f.service.call(await f.begin(source.id), 'ask_owner', { request: 'Create a PDF quote.' });
+    const [question] = await questions(f.workspace.id, f.bot.id);
+    await channelBindingRepository.update(f.binding.id, { enabled: false });
+    await expect(botOwnerRequestService.decide(f.workspace.id, question.id, 'approve', 'app')).rejects.toThrow('BOT_PUBLIC_GRANT_REVOKED');
+    expect((await channelRepository.find(f.workspace.id, question.id))?.answeredAt).toBeNull();
+    expect(ownerRequestOf(await channelRepository.find(f.workspace.id, question.id))?.state).toBe('pending');
+    expect(await botWorkflowRepository.find(source.id)).toBeNull();
+    expect(await controlCenterRepository.inboxEnvelopes(f.bot.id, ['queued'])).toHaveLength(0);
+  });
+
+  it('revokes an approved owner turn still in the inbox when its route is disabled', async () => {
+    const f = await fixture();
+    const source = await f.customer('Send me a PDF');
+    await f.service.call(await f.begin(source.id), 'ask_owner', { request: 'Create a PDF quote.' });
+    const [question] = await questions(f.workspace.id, f.bot.id);
+    await botOwnerRequestService.decide(f.workspace.id, question.id, 'approve', 'app');
+    const [envelope] = await controlCenterRepository.inboxByDedupKey(f.bot.id, `bot-owner-request:${question.id}`);
+    expect(envelope.metadata.botWorkflowRunId).toBe(source.id);
+    await channelBindingRepository.update(f.binding.id, { enabled: false });
+    await expect((agentInboxService as unknown as { isRelevant: (envelope: unknown) => Promise<boolean> }).isRelevant(envelope)).resolves.toBe(false);
+  });
 
   it('offers ask_owner by default and keeps the policy identity of existing bots', async () => {
     const f = await fixture();

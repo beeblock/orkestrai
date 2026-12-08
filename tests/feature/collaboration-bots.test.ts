@@ -75,6 +75,8 @@ describe('bots in remote access', () => {
     const without = scopeSharedWorkspaceSnapshot(snapshot, collaborationPolicy.scopesForApproval('administrator', false, 'inherited', false));
     expect(without.bots).toBeUndefined();
     expect(without.attention?.some((item) => item.botId)).toBe(false);
+    expect(without.nodes.some(node => node.id === f.jarvis.id || node.id === f.mario.id)).toBe(false);
+    expect(without.agents.some(agent => agent.id === f.jarvis.id || agent.id === f.mario.id)).toBe(false);
   });
 
   it('reads a bot conversation and a bot group page, without the in-app test chat', async () => {
@@ -96,6 +98,10 @@ describe('bots in remote access', () => {
       { type: 'chat.post', channel: `dm:${f.jarvis.id}`, body: 'Hi' },
       { type: 'chat.post', channel: `botgroup:${f.group.id}`, body: 'Hi team' },
       { type: 'agent.message', agentNodeId: f.jarvis.id, message: 'Hi' },
+      { type: 'huddle.create', title: 'Ask bot', agentNodeIds: [f.jarvis.id] },
+      { type: 'huddle.turn', huddleId: uuidv7(), text: 'Run this', targetNodeIds: [f.jarvis.id] },
+      { type: 'task.create', title: 'Run this', assigneeNodeId: f.jarvis.id },
+      { type: 'task.update', taskId: uuidv7(), assigneeNodeId: f.jarvis.id },
       { type: 'attention.answer', itemId: item.id, text: 'Approve' },
       { type: 'bot.update', botId: f.jarvis.id, ownerApprovals: false },
     ];

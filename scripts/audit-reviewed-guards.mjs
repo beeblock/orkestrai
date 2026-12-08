@@ -8,6 +8,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const picoArchive = 'https://codeload.github.com/micromatch/picomatch/tar.gz/3222059ac27492d9c0147fee5c65f751bbd851ab';
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
 const remoteAdvisories = ['GHSA-3r8g-jcqq-3p5j', 'GHSA-6cf5-gc4q-fm3x'];
+const pathAdvisories = ['GHSA-pfhg-q3qv-9q6r', 'GHSA-27mw-82g8-phjj'];
 // Each review has its own window; a later review never revives an expired release.
 // See docs/reports/release-0570-readiness-2026-11-30.md.
 const reviewedReleases = new Map([
@@ -17,6 +18,7 @@ const reviewedReleases = new Map([
   ['0.56.0', ['2026-11-28T00:00:00Z', '2026-12-01T23:59:59Z']],
   ['0.57.0', ['2026-11-30T00:00:00Z', '2026-12-03T23:59:59Z']],
   ['0.57.1', ['2026-11-30T00:00:00Z', '2026-12-03T23:59:59Z']],
+  ['0.58.0', ['2026-12-07T00:00:00Z', '2026-12-10T23:59:59Z']],
 ]);
 
 /** This opt-in is a release-specific exception, not an audit bypass by severity. */
@@ -36,12 +38,29 @@ export async function verifyReviewedGuards(directory = root, now = new Date()) {
     }
   };
   scan(join(directory, 'src'));
+  if (manifest.version === '0.58.0') {
+    const guard = readFileSync(join(directory, 'src/lib/http/request-path.ts'), 'utf8').replaceAll('\r\n', '\n');
+    const hook = readFileSync(join(directory, 'src/hooks.server.ts'), 'utf8').replaceAll('\r\n', '\n');
+    if (createHash('sha256').update(guard).digest('hex') !== '00591f63743f757a14f3a07ec8f043287749b68c6727db2348a66c5f0c086738'
+      || !hook.includes("import { rejectAmbiguousRequestPath } from '$lib/http/request-path.js';")
+      || !hook.includes('const normalizeLoopbackOrigin: Handle = async ({ event, resolve }) => {\n  const invalidPath = rejectAmbiguousRequestPath(event.url.pathname);\n  if (invalidPath) return invalidPath;')
+      || !hook.includes('export const handle: Handle = normalizeLoopbackOrigin;')
+      || !Array.isArray(config.kit?.prerender?.entries) || config.kit.prerender.entries.length !== 0) throw new Error('Unverified form-path or prerender exclusion.');
+    const noPrerenderOverrides = dir => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const target = join(dir, entry.name);
+        if (entry.isDirectory()) noPrerenderOverrides(target);
+        else if (/\.[cm]?[jt]s$/.test(entry.name) && /export\s+(?:const|let|var)\s+prerender\b/.test(readFileSync(target, 'utf8'))) throw new Error('Prerender route overrides need a fresh review.');
+      }
+    };
+    noPrerenderOverrides(join(directory, 'src/routes'));
+  }
   const pico = lock.packages['node_modules/picomatch'];
   const source = readFileSync(join(directory, 'node_modules/picomatch/lib/parse.js'), 'utf8').replaceAll('\r\n', '\n');
   if (manifest.overrides.picomatch !== picoArchive || pico?.resolved !== picoArchive
     || pico.integrity !== 'sha512-5ocIfZMrFMxypoIPxauw0IAOSeLGu01vmUY5tP4oEpWy+P9hcIvOQZstx41UN4x04P8nzFpvnYi3i0FEjsaaQw=='
     || createHash('sha256').update(source).digest('hex') !== 'a63253ab6a3bd38a40d5b9970d26bf6332669048bb45ba7e0b97fb35371a05c3') throw new Error('Unverified Picomatch security source.');
-  return new Set([...remoteAdvisories, 'GHSA-fc5q-39xc-vjpf']);
+  return new Set([...remoteAdvisories, 'GHSA-fc5q-39xc-vjpf', ...(manifest.version === '0.58.0' ? pathAdvisories : [])]);
 }
 
 export function auditFindings(report, accepted = new Set()) {
@@ -65,7 +84,7 @@ export function auditFindings(report, accepted = new Set()) {
       found = true;
       if (['info', 'low'].includes(via.severity)) continue;
       const id = via.url.match(/^https:\/\/github\.com\/advisories\/(GHSA-[a-z0-9-]+)$/)?.[1];
-      const expectedPackage = remoteAdvisories.includes(id) ? '@sveltejs/kit' : id === 'GHSA-fc5q-39xc-vjpf' ? 'picomatch' : null;
+      const expectedPackage = [...remoteAdvisories, ...pathAdvisories].includes(id) ? '@sveltejs/kit' : id === 'GHSA-fc5q-39xc-vjpf' ? 'picomatch' : null;
       if (id && accepted.has(id) && via.name === expectedPackage) guarded.add(id);
       else blocking.set(via.url, via.title);
     }

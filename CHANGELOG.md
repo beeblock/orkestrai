@@ -5,9 +5,11 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
-## Unreleased
+## 0.58.0 - 2026-12-07
 
 ### Added
+
+- Use the remote companion’s new Bots area to talk to personal bots and bot groups, answer requests, and adjust mascot and approval settings from an explicitly authorized administrator device.
 - Bring personal bots to remote access behind a new `bots.use` permission, granted only to administrator devices the owner turns Bots on for. Such guests receive bots (mascot, state, provider, pending decisions) and bot groups in the snapshot, read bot conversations and groups with `chat.read`, post to them with `chat.post`, decide bot requests, and change a bot's mascot and owner-approval switch with `bot.update`. Without the permission, the snapshot omits bots and their requests and every command that reaches a bot is refused, closing the earlier path that let any guest with agent messaging write to a bot.
 - Let customer-facing bots ask the owner for what customer service cannot do (a PDF, an image, an app or skill) instead of refusing. The request waits in Needs you (app and remote), in the bot's conversation and, for WhatsApp chats, in the owner's own WhatsApp chat, where 1 approves and 2 denies (quoting the message when several wait). Only the exact approved request runs as the bot's owner turn with full access; its result and files return to the customer through the normal public review, and a denial sends a fixed polite notice. On by default; off in Settings > Customer service.
 - Add "Who may use the bot in this chat" to every connected chat: everyone as customers, or only people the owner approves. Unapproved senders get a fixed notice and their messages wait; the owner decides once per person (app, remote or 1/2 on WhatsApp), approved people join Trusted people with full access and their waiting messages are answered, and refused people are not asked about again for a week.
@@ -26,6 +28,10 @@ pt-BR, English, and Spanish translations.
 
 ### Fixed
 
+- Run Vite compilation and the unchanged official Node adapter in separate processes. Release the compiler graph before server rebundling, preserve official Builder copy/instrumentation behavior, and reject stale build handoffs without raising the heap limit.
+- Revoke queued customer turns when a chat becomes approved-only, preserve owner decisions during delayed WhatsApp notifications, and release all waiting sender messages through paged history after approval.
+- Enforce remote bot access for meetings and task assignments, and revalidate approved work against route and policy changes before dispatch.
+- Update Windows process spawning, HTML sanitization, WebSocket, ZIP/TAR and pattern dependencies; keep legacy build callbacks through exact source-verified compatibility adapters. Reject protocol-relative action paths before routing and disable prerendering. Keep release-specific framework guards through December 10 without extending earlier review windows.
 - Stop customer-facing bots from failing on a complete but over-long answer. Public instructions now state the chat's reply limit, and a draft over it gets one tool-free shortening pass, which is validated and reviewed again, instead of the generic failure notice. Workflow results with long lists no longer leave the customer with an error.
 - Keep the title bar's activity and usage pills from covering the centered Bots tab: they now drop their secondary text based on the space they actually have.
 - Keep long section names in the bot Settings index inside their column; they wrap instead of covering the settings.

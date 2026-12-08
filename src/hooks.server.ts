@@ -32,6 +32,7 @@ import { bridgeService } from '$lib/modules/agent-room/application/services/Brid
 import { workspaceFileForTerminal } from '$lib/modules/agent-room/infrastructure/WslRuntime.js';
 import type { TerminalNodePayload } from '$lib/modules/agent-room/domain/types.js';
 import { ptySessionManager } from '$lib/modules/agent-room/infrastructure/pty/PtySessionManager.js';
+import { rejectAmbiguousRequestPath } from '$lib/http/request-path.js';
 
 // Scheduler de rotinas do Agent Room (tick a cada 15s em processo).
 const globalRef = globalThis as unknown as {
@@ -147,6 +148,8 @@ async function annotateInbox(event: Parameters<Handle>[0]['event'], response: Re
  * de origem do Svelar (que exige igualdade exata com event.url.origin).
  */
 const normalizeLoopbackOrigin: Handle = async ({ event, resolve }) => {
+  const invalidPath = rejectAmbiguousRequestPath(event.url.pathname);
+  if (invalidPath) return invalidPath;
   const origin = event.request.headers.get('origin');
   const figmaPluginRoute = /^\/api\/agent-room\/bridge\/designs\/[^/]+\/figma\//.test(event.url.pathname);
   const figmaPluginOrigin = figmaPluginRoute && Boolean(origin) && (origin === 'null' || (() => {

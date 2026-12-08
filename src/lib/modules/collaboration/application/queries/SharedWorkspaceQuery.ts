@@ -39,21 +39,26 @@ export function scopeSharedWorkspaceSnapshot(
   const canViewDesign = scopes.includes('design.view');
   const canViewActivity = scopes.includes('activity.view');
   const canMessage = scopes.includes('agents.message') || scopes.includes('leader.message');
-  const nodes = canViewDesign ? snapshot.nodes : snapshot.nodes.filter((node) => node.type !== 'design');
+  const canUseBots = scopes.includes('bots.use');
+  const botIds = new Set([
+    ...snapshot.nodes.filter(node => node.visual.personalBot === true).map(node => node.id),
+    ...(snapshot.bots?.bots.map(bot => bot.id) ?? []),
+  ]);
+  const nodes = snapshot.nodes.filter(node => (canViewDesign || node.type !== 'design') && (canUseBots || !botIds.has(node.id)));
   const nodeIds = new Set(nodes.map((node) => node.id));
   return {
     ...snapshot,
     nodes,
     edges: snapshot.edges.filter((edge) => nodeIds.has(edge.sourceNodeId) && nodeIds.has(edge.targetNodeId)),
     designs: canViewDesign ? snapshot.designs : [],
-    huddles: scopes.includes('huddles.view') ? snapshot.huddles : [],
-    agents: canViewActivity ? snapshot.agents : snapshot.agents.map((agent) => ({ ...agent, workSummary: null })),
-    activity: canViewActivity ? snapshot.activity : [],
+    huddles: scopes.includes('huddles.view') ? snapshot.huddles.filter(huddle => canUseBots || !huddle.participants.some(person => person.kind === 'agent' && botIds.has(person.participantId))) : [],
+    agents: snapshot.agents.filter(agent => canUseBots || !botIds.has(agent.id)).map(agent => canViewActivity ? agent : { ...agent, workSummary: null }),
+    activity: canViewActivity ? snapshot.activity.filter(item => canUseBots || item.kind !== 'agent' || !botIds.has(item.id.slice(6, 42))) : [],
     // A bot's requests run with the owner's full access once approved: only guests allowed to use bots see them.
     attention: scopes.includes('approvals.view') ? (snapshot.attention ?? []).filter((item) => !item.botId || scopes.includes('bots.use')) : [],
     bots: scopes.includes('bots.use') && scopes.includes('agents.message') ? snapshot.bots : undefined,
     // The owner's conversations go only to guests that may talk to the agents themselves.
-    conversations: canMessage ? snapshot.conversations : [],
+    conversations: canMessage ? snapshot.conversations.filter(conversation => canUseBots || !conversation.agentNodeId || !botIds.has(conversation.agentNodeId)) : [],
     chat: scopes.includes('agents.message') ? snapshot.chat : undefined,
   };
 }
@@ -156,6 +161,7 @@ function projectNode(node: CanvasNode): SharedCanvasNodeDto | null {
   const payload = node.payload as Record<string, unknown>;
   const visual: Record<string, string | number | boolean | null> = {};
   if (node.type === 'terminal') {
+    if (payload.personalBot === true) visual.personalBot = true;
     visual.provider = typeof payload.provider === 'string' ? sanitizeSharedText(payload.provider) : null;
     visual.role = typeof payload.role === 'string' ? sanitizeSharedText(payload.role) : null;
     visual.maestro = payload.maestro === true;

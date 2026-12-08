@@ -1270,7 +1270,16 @@ export class AgentInboxService {
       const { botWorkflowRepository } = await import('../../infrastructure/repositories/BotWorkflowRepository.js');
       const run = await botWorkflowRepository.find(envelope.metadata.botWorkflowRunId);
       if (!run || run.workspaceId !== envelope.workspaceId || !['queued', 'running', 'waiting'].includes(run.state)) return false;
-      if (run.intake && !await (await import('./BotWorkflowService.js')).botWorkflowService.relevant(envelope.workspaceId, run.id)) return false;
+      if (run.intake) {
+        try {
+          if (!await (await import('./BotWorkflowService.js')).botWorkflowService.relevant(envelope.workspaceId, run.id)) return false;
+        } catch (error) {
+          // Revoked approved work is obsolete, not a transient read failure that should hold later owner messages.
+          if (typeof envelope.metadata.botOwnerRequestId === 'string' && error instanceof Error
+            && ['BOT_PUBLIC_GRANT_REVOKED', 'BOT_PUBLIC_HUMAN_TAKEOVER'].includes(error.message)) return false;
+          throw error;
+        }
+      }
     }
     if (['owner', 'bot_group'].includes(envelope.kind) && typeof envelope.metadata.channelMessageId === 'string') {
       const { channelRepository } = await import('../../infrastructure/repositories/ChannelRepository.js');

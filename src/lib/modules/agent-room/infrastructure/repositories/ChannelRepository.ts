@@ -256,6 +256,15 @@ export class ChannelRepository {
     return rows.map(mapChannelMessage);
   }
 
+  /** Bounded keyset pages of messages waiting for sender approval, independent of recent chat activity. */
+  async heldForBinding(workspaceId: string, channel: string, bindingId: string, afterId?: string): Promise<ChannelMessage[]> {
+    const query = AgentChannelMessage.query().where('workspace_id', workspaceId).where('channel', channel)
+      .where('author_kind', 'external').whereNull('hidden_at').where('meta_json', 'like', '%"accessHeld":true%')
+      .where('meta_json', 'like', `%${JSON.stringify({ bindingId }).slice(1, -1)}%`);
+    if (afterId) query.where('id', '>', afterId);
+    return (await query.orderBy('id', 'asc').limit(100).get()).map(mapChannelMessage);
+  }
+
   async markAnswered(workspaceId: string, id: string): Promise<boolean> {
     const now = new Date().toISOString();
     const changed = await AgentChannelMessage.query()
