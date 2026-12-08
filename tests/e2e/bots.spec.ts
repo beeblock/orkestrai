@@ -94,6 +94,10 @@ test('create a native bot, collaborate in a group and keep the development conve
     await expect(page.locator('.bot-header')).toContainText('Personal helper');
     await expect(page.locator('.bot-row').filter({ hasText: 'Personal helper' })).toContainText(labels['agent_runtime.sleeping']);
     // A new bot is usable inside Orkestrai immediately; connecting a channel is optional.
+    const welcome = page.getByTestId('bot-welcome');
+    await expect(welcome).toContainText(labels['bots.welcome_body']);
+    await welcome.getByRole('button', { name: labels['bots.welcome_chat'], exact: true }).click();
+    await expect(welcome).toHaveCount(0);
     await expect(page.getByRole('tab', { name: labels['bots.tab_chat'], exact: true })).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('tab', { name: labels['bots.tab_channels'], exact: true }).click();
     await expect(page.getByTestId('bot-whatsapp')).toBeVisible();
