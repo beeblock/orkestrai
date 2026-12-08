@@ -19,8 +19,11 @@ it.each(['success', 'ci', 'patch'])('installs inert dependencies before patching
   await writeFile(join(root, 'scripts/apply-dependency-patches.mjs'), `import fs from 'node:fs';
     fs.appendFileSync('events','patch\\n'); if(process.env.FAIL_STAGE==='patch')process.exit(8);
     fs.writeFileSync('patched','verified');`);
+  // Windows collapses environment names case-insensitively; remove inherited
+  // NPM_EXECPATH before setting the fixture instead of passing duplicate keys.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !['npm_execpath', 'fail_stage'].includes(key.toLowerCase())));
   const run = promisify(execFile)(process.execPath, [resolve('scripts/install-dependencies.mjs')], {
-    cwd: root, env: { ...process.env, npm_execpath: npm, FAIL_STAGE: failure }, timeout: 10000,
+    cwd: root, env: { ...env, npm_execpath: npm, FAIL_STAGE: failure }, timeout: 10000,
   });
   if (failure === 'success') await run; else await expect(run).rejects.toThrow('Dependency installation stage failed');
   expect(await readFile(join(root, 'events'), 'utf8')).toBe(failure === 'ci' ? 'ci\n' : failure === 'patch' ? 'ci\npatch\n' : 'ci\npatch\nrebuild\n');
