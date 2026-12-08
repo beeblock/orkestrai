@@ -13,6 +13,7 @@ import { knowledgeTokens } from '../../domain/bot-knowledge.js';
 import type { TerminalNodePayload } from '../../domain/types.js';
 import { redactAutonomyValue } from './AutonomyPolicyService.js';
 import { botMemorySemanticService } from './BotMemorySemanticService.js';
+import { signalBotMemory } from './BotMemorySignals.js';
 
 /** A tool-free model call made with the bot's own provider and account; null when the bot is not running. */
 export type BotMemorySideCall = (workspaceId: string, nodeId: string, input: { instructions: string; prompt: string; signal: AbortSignal }) => Promise<string | null>;
@@ -109,6 +110,7 @@ export class BotMemoryService {
     const identity = await this.identityOf(workspaceId, nodeId, original);
     if (!identity || (identity.kind === 'contact' && !bot.settings.customers)) return;
     await botMemoryRepository.notePending(workspaceId, nodeId, identity, [original.id, reply.id], new Date().toISOString());
+    signalBotMemory(workspaceId, nodeId);
   }
 
   start(): void {
@@ -171,11 +173,23 @@ export class BotMemoryService {
         await botMemoryRepository.defer(fresh, new Date(Date.now() + BOT_MEMORY.retryMs[Math.min(fresh.attempts, BOT_MEMORY.retryMs.length - 1)]).toISOString(), true);
         return 'failed';
       }
-      await Connection.transaction(async () => {
-        await this.apply(fresh, parsed, refs, messages);
-        await botMemoryRepository.consume(fresh, ids, new Date().toISOString());
+      const applied = await Connection.transaction(async () => {
+        // The model runs outside the transaction. Forgetting a person, opting
+        // out or disabling learning while it runs must win over its old output.
+        const current = await botMemoryRepository.subject(fresh.workspaceId, fresh.nodeId, fresh.id);
+        const currentBot = await this.bot(fresh.workspaceId, fresh.nodeId);
+        if (!current || current.status !== 'active' || !current.pendingIds.some(id => ids.includes(id))) return false;
+        if (!currentBot?.settings.enabled || (current.kind === 'contact' && !currentBot.settings.customers)) {
+          await botMemoryRepository.consume(current, ids);
+          return false;
+        }
+        await this.apply(current, parsed, refs, messages);
+        await botMemoryRepository.consume(current, ids, new Date().toISOString());
+        return true;
       });
+      if (!applied) return 'skipped';
       botMemorySemanticService.markDirty();
+      signalBotMemory(subject.workspaceId, subject.nodeId);
       return 'done';
     } finally { this.running.delete(subject.id); }
   }
@@ -295,6 +309,7 @@ export class BotMemoryService {
     if (!identity) return { forgotten: false };
     const subject = await botMemoryRepository.ensureSubject(workspaceId, nodeId, identity, new Date().toISOString());
     await botMemoryRepository.forgetSubject(workspaceId, nodeId, subject.id, true);
+    signalBotMemory(workspaceId, nodeId);
     return { forgotten: true };
   }
 
@@ -306,14 +321,15 @@ export class BotMemoryService {
     const bot = await this.bot(workspaceId, nodeId);
     if (!bot?.settings.enabled) return '';
     const owner = await botMemoryRepository.subjectByKey(workspaceId, nodeId, botMemorySubjectKey({ kind: 'owner' }));
-    const all = await botMemoryRepository.active(workspaceId, nodeId);
-    if (!all.length) return '';
+    const [mine, taught] = await Promise.all([
+      owner ? botMemoryRepository.memoriesOf(workspaceId, nodeId, owner.id) : Promise.resolve([]),
+      botMemoryRepository.active(workspaceId, nodeId, 'procedure'),
+    ]);
     const text = query.slice(-2_000);
-    const mine = all.filter(item => item.subjectId === owner?.id);
     const relevantFacts = (await this.rank(workspaceId, nodeId, mine.filter(item => item.kind === 'fact'), text, 12)).map(hit => hit.document);
     const facts = withinBudget([...new Set([...mine.filter(item => item.kind === 'fact' && item.pinned), ...relevantFacts,
       ...mine.filter(item => item.kind === 'fact').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))])], BOT_MEMORY.context.facts, item => item.title.length + item.content.length + 20);
-    const procedures = withinBudget(all.filter(item => item.kind === 'procedure').sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt)),
+    const procedures = withinBudget(taught.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt)),
       BOT_MEMORY.context.procedures, item => item.title.length + item.content.length + 8);
     const episodes = await this.episodes(workspaceId, nodeId, mine.filter(item => item.kind === 'episode'), text, 3, 3);
     const subjects = new Map((await botMemoryRepository.listSubjects(workspaceId, nodeId)).map(subject => [subject.id, subject]));
@@ -322,7 +338,8 @@ export class BotMemoryService {
     const words = new Set(knowledgeTokens(text));
     const named = new Set([...subjects.values()].filter(subject => subject.kind === 'contact' && subject.status === 'active'
       && knowledgeTokens(subject.label).some(token => token.length >= 3 && words.has(token))).map(subject => subject.id));
-    const customers = named.size ? withinBudget((await this.rank(workspaceId, nodeId, all.filter(item => named.has(item.subjectId) && item.kind !== 'procedure'), text, 6)).map(hit => hit.document),
+    const related = named.size ? (await botMemoryRepository.active(workspaceId, nodeId, undefined, [...named])).filter(item => item.kind !== 'procedure') : [];
+    const customers = related.length ? withinBudget((await this.rank(workspaceId, nodeId, related, text, 6)).map(hit => hit.document),
       BOT_MEMORY.context.contacts, item => item.title.length + item.content.length + 60) : [];
     if (!facts.length && !procedures.length && !episodes.length && !customers.length) return '';
     void botMemoryRepository.markRecalled(workspaceId, nodeId, [...facts, ...episodes, ...customers].map(item => item.id)).catch(() => undefined);
@@ -339,7 +356,7 @@ export class BotMemoryService {
   async search(workspaceId: string, nodeId: string, input: { query: string; subjectId?: string; kind?: BotMemoryKind; limit: number }): Promise<BotMemorySearchHit[]> {
     await this.requireBot(workspaceId, nodeId);
     const subjects = new Map((await botMemoryRepository.listSubjects(workspaceId, nodeId)).map(subject => [subject.id, subject]));
-    const items = (await botMemoryRepository.active(workspaceId, nodeId, input.kind)).filter(item => !input.subjectId || item.subjectId === input.subjectId);
+    const items = await botMemoryRepository.active(workspaceId, nodeId, input.kind, input.subjectId ? [input.subjectId] : undefined);
     const ranked = input.query.trim() ? await this.rank(workspaceId, nodeId, items, input.query, input.limit)
       : items.slice(0, input.limit).map(document => ({ document, score: 0 }));
     return ranked.map(({ document, score }) => {
@@ -351,21 +368,24 @@ export class BotMemoryService {
   /** The bot (bridge) or the owner saves something explicitly; it applies at once. */
   async save(workspaceId: string, nodeId: string, input: { kind: BotMemoryKind; title: string; content: string; keywords?: string[]; subjectId?: string; pinned?: boolean; withCustomers?: boolean },
     origin: 'bot' | 'owner'): Promise<BotMemoryItem> {
-    const bot = await this.requireBot(workspaceId, nodeId);
-    if (!bot.settings.enabled) throw new Error('BOT_MEMORY_DISABLED');
-    if (!botMemoryTextAllowed(`${input.title}\n${input.content}\n${(input.keywords ?? []).join(' ')}`)) throw new Error('BOT_MEMORY_SECRET');
-    const now = new Date().toISOString();
-    let subject: BotMemorySubjectRecord | null;
-    if (input.subjectId) {
-      subject = await botMemoryRepository.subject(workspaceId, nodeId, input.subjectId);
-      if (!subject || subject.status !== 'active') throw new Error('BOT_MEMORY_SUBJECT_NOT_FOUND');
-    } else subject = await botMemoryRepository.ensureSubject(workspaceId, nodeId, ownerIdentity('app'), now);
-    // A way of working comes from the owner, never from what a customer said.
-    if (input.kind === 'procedure' && subject.kind !== 'owner') throw new Error('BOT_MEMORY_PROCEDURE_OWNER_ONLY');
-    const keywords = [...new Set((input.keywords ?? []).map(value => value.trim().toLocaleLowerCase()).filter(Boolean))].slice(0, BOT_MEMORY.maxKeywords);
-    const saved = await botMemoryRepository.create(workspaceId, nodeId, subject.id, { kind: input.kind, title: clean(input.title), content: clean(input.content), keywords,
-      origin, pinned: origin === 'owner' && Boolean(input.pinned), withCustomers: origin === 'owner' && input.kind === 'procedure' && Boolean(input.withCustomers), occurredAt: now }, now);
+    const saved = await Connection.transaction(async () => {
+      const bot = await this.requireBot(workspaceId, nodeId);
+      if (!bot.settings.enabled) throw new Error('BOT_MEMORY_DISABLED');
+      if (!botMemoryTextAllowed(`${input.title}\n${input.content}\n${(input.keywords ?? []).join(' ')}`)) throw new Error('BOT_MEMORY_SECRET');
+      const now = new Date().toISOString();
+      let subject: BotMemorySubjectRecord | null;
+      if (input.subjectId) {
+        subject = await botMemoryRepository.subject(workspaceId, nodeId, input.subjectId);
+        if (!subject || subject.status !== 'active') throw new Error('BOT_MEMORY_SUBJECT_NOT_FOUND');
+      } else subject = await botMemoryRepository.ensureSubject(workspaceId, nodeId, ownerIdentity('app'), now);
+      // A way of working comes from the owner, never from what a customer said.
+      if (input.kind === 'procedure' && subject.kind !== 'owner') throw new Error('BOT_MEMORY_PROCEDURE_OWNER_ONLY');
+      const keywords = [...new Set((input.keywords ?? []).map(value => value.trim().toLocaleLowerCase()).filter(Boolean))].slice(0, BOT_MEMORY.maxKeywords);
+      return botMemoryRepository.create(workspaceId, nodeId, subject.id, { kind: input.kind, title: clean(input.title), content: clean(input.content), keywords,
+        origin, pinned: origin === 'owner' && Boolean(input.pinned), withCustomers: origin === 'owner' && input.kind === 'procedure' && Boolean(input.withCustomers), occurredAt: now }, now);
+    });
     botMemorySemanticService.markDirty();
+    signalBotMemory(workspaceId, nodeId);
     return saved;
   }
 
@@ -374,15 +394,22 @@ export class BotMemoryService {
     await this.requireBot(workspaceId, nodeId);
     const item = await botMemoryRepository.find(workspaceId, nodeId, id);
     if (!item) throw new Error('BOT_MEMORY_NOT_FOUND');
-    if (by === 'owner') return { forgotten: await botMemoryRepository.remove(workspaceId, nodeId, id) };
+    if (by === 'owner') {
+      const forgotten = await botMemoryRepository.remove(workspaceId, nodeId, id);
+      signalBotMemory(workspaceId, nodeId);
+      return { forgotten };
+    }
     if (item.kind === 'procedure' && item.withCustomers) throw new Error('BOT_MEMORY_OWNER_ONLY');
-    return { forgotten: Boolean(await botMemoryRepository.update(workspaceId, nodeId, id, item.revision, { status: 'archived' })) };
+    const forgotten = Boolean(await botMemoryRepository.update(workspaceId, nodeId, id, item.revision, { status: 'archived' }));
+    signalBotMemory(workspaceId, nodeId);
+    return { forgotten };
   }
 
   async overview(workspaceId: string, nodeId: string): Promise<BotMemoryOverview> {
     const bot = await this.requireBot(workspaceId, nodeId);
-    const [subjects, counts, procedures] = await Promise.all([botMemoryRepository.listSubjects(workspaceId, nodeId), botMemoryRepository.counts(workspaceId, nodeId),
-      botMemoryRepository.active(workspaceId, nodeId, 'procedure')]);
+    const [subjects, counts, procedures, ownerRecord] = await Promise.all([botMemoryRepository.listSubjects(workspaceId, nodeId), botMemoryRepository.counts(workspaceId, nodeId),
+      botMemoryRepository.active(workspaceId, nodeId, 'procedure'), botMemoryRepository.subjectByKey(workspaceId, nodeId, botMemorySubjectKey({ kind: 'owner' }))]);
+    if (ownerRecord && !subjects.some(subject => subject.id === ownerRecord.id)) subjects.unshift(ownerRecord);
     const summaries = subjects.map(subject => this.summary(subject, counts.get(subject.id)));
     const owner = summaries.find(subject => subject.kind === 'owner') ?? null;
     const contacts = summaries.filter(subject => subject.kind === 'contact');
@@ -405,13 +432,16 @@ export class BotMemoryService {
     return { subject: this.summary(subject, { facts: memories.filter(item => item.kind === 'fact').length, episodes: memories.filter(item => item.kind === 'episode').length }), memories };
   }
 
-  async updateSettings(workspaceId: string, nodeId: string, settings: BotMemorySettings): Promise<BotMemorySettings> {
-    const value = botMemorySettingsSchema.parse(settings);
-    await Connection.transaction(async () => {
+  async updateSettings(workspaceId: string, nodeId: string, settings: Partial<BotMemorySettings>): Promise<BotMemorySettings> {
+    const patch = Object.fromEntries(Object.entries(botMemorySettingsSchema.partial().parse(settings)).filter(([, value]) => value !== undefined));
+    const result = await Connection.transaction(async () => {
       const bot = await this.requireBot(workspaceId, nodeId);
+      const value = botMemorySettingsSchema.parse({ ...bot.settings, ...patch });
       await workspaceRepository.updateNode(nodeId, { payload: { ...bot.payload, botMemory: value } as never });
+      return value;
     });
-    return value;
+    signalBotMemory(workspaceId, nodeId);
+    return result;
   }
 
   async update(workspaceId: string, nodeId: string, input: { id: string; revision: number; title?: string; content?: string; pinned?: boolean; withCustomers?: boolean }): Promise<BotMemoryItem> {
@@ -427,6 +457,7 @@ export class BotMemoryService {
       ...(edited ? { origin: 'owner' as const } : {}) });
     if (!saved) throw new Error('BOT_MEMORY_CONFLICT');
     if (edited) botMemorySemanticService.markDirty();
+    signalBotMemory(workspaceId, nodeId);
     return saved;
   }
 
@@ -435,6 +466,7 @@ export class BotMemoryService {
     const subject = await botMemoryRepository.subject(workspaceId, nodeId, subjectId);
     if (!subject) throw new Error('BOT_MEMORY_SUBJECT_NOT_FOUND');
     await botMemoryRepository.forgetSubject(workspaceId, nodeId, subjectId, false);
+    signalBotMemory(workspaceId, nodeId);
     return { forgotten: true };
   }
 }

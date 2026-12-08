@@ -268,6 +268,7 @@ jobs:
         run: |
           node scripts/run-packaged-startup-smoke.mjs release/mac/Orkestrai.app/Contents/MacOS/Orkestrai \
             release/mac/Orkestrai.app/Contents/Resources/app
+          node scripts/smoke-bot-memory-embedding.mjs release/mac/Orkestrai.app/Contents/MacOS/Orkestrai release/mac/Orkestrai.app/Contents/Resources/app
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v7
@@ -323,6 +324,9 @@ jobs:
           node scripts/run-packaged-startup-smoke.mjs "$VOICE_QA_DIR/Orkestrai.app/Contents/MacOS/Orkestrai" \
             "$VOICE_QA_DIR/Orkestrai.app/Contents/Resources/app"
           node tests/fixtures/zod-size-validation.mjs "$VOICE_QA_DIR/Orkestrai.app/Contents/Resources/app"
+          if [[ -f src/lib/modules/agent-room/infrastructure/embeddings/embedding-worker.mjs ]]; then
+            node scripts/smoke-bot-memory-embedding.mjs "$VOICE_QA_DIR/Orkestrai.app/Contents/MacOS/Orkestrai" "$VOICE_QA_DIR/Orkestrai.app/Contents/Resources/app"
+          fi
 
   build-windows:
     name: Build Windows (x64)
@@ -403,7 +407,9 @@ jobs:
           node tests/fixtures/zod-size-validation.mjs release/win-unpacked/resources/app
 
       - name: Verify packaged Windows startup and code graph
-        run: node scripts/run-packaged-startup-smoke.mjs release/win-unpacked/Orkestrai.exe release/win-unpacked/resources/app
+        run: |
+          node scripts/run-packaged-startup-smoke.mjs release/win-unpacked/Orkestrai.exe release/win-unpacked/resources/app
+          node scripts/smoke-bot-memory-embedding.mjs release/win-unpacked/Orkestrai.exe release/win-unpacked/resources/app
 
       - name: Verify real NSIS upgrade and repeated installed startup
         env:
@@ -497,7 +503,9 @@ jobs:
           node tests/fixtures/zod-size-validation.mjs release/linux-unpacked/resources/app
 
       - name: Verify packaged Linux startup and code graph
-        run: node scripts/run-packaged-startup-smoke.mjs release/linux-unpacked/orkestrai release/linux-unpacked/resources/app
+        run: |
+          node scripts/run-packaged-startup-smoke.mjs release/linux-unpacked/orkestrai release/linux-unpacked/resources/app
+          node scripts/smoke-bot-memory-embedding.mjs release/linux-unpacked/orkestrai release/linux-unpacked/resources/app
 
       - name: Verify RPM does not claim shared build-id paths
         shell: bash

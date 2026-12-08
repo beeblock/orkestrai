@@ -5,7 +5,7 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
-## Unreleased
+## 0.59.0 - 2026-12-08
 
 ### Added
 
@@ -14,7 +14,15 @@ pt-BR, English, and Spanish translations.
 - Add a Memory tab to every bot. The owner sees what the bot knows about them, about each customer, and the ways of working; searches, edits, pins and deletes memories; forgets a whole person; chooses how long customers are kept without contact (1 year by default; 3 months to never); and turns memory, or only customer memory, off. Ways of working apply in customer chats only when the owner turns on "Also use with customers". Test as a customer is always the same pretend customer, so its memory survives Restart conversation and the owner can see recall in a later test conversation.
 - Search memory locally with BM25 over titles, contents and synonyms the model writes when it saves each memory, with accent folding, word stems and a small boost for recent conversations and pinned items.
 - Add meaning-based memory search, turned on once in Memory for every bot on the computer. It downloads the multilingual-e5-small model (int8 ONNX, about 135 MB, pinned revision, size and SHA-256 verified) and runs it locally in a separate worker on ONNX Runtime's WebAssembly build, with no native module. A dependency-free XLM-R Unigram tokenizer matches the reference library token for token. Each memory gets a vector stored next to it in SQLite and recomputed when its text changes; searches, recall before each reply and the customer's `memory_search` fuse keyword and meaning ranks (reciprocal rank fusion), so "when do I turn a year older" finds the birthday, across Portuguese, English and Spanish. Without the model, or when it is slow, search stays keyword-based. Turning it off deletes the model.
-- Bring bot memory to remote access for administrator devices with Bots on: `bot.memory.read` returns a bot's settings, meaning-search status, the owner's memories, ways of working, customers, one person's memories and search hits, without phone numbers, chat identities, keywords or source messages, bounded to one frame; `bot.memory.settings`, `bot.memory.create`, `bot.memory.update`, `bot.memory.delete`, `bot.memory.forget` and `bot.memory.semantic` edit it as the owner does in the app. Refusals keep their memory codes (a secret, a stale edit), and devices without Bots are refused every read and command. Passwords, tokens, keys and payment card numbers are never stored, automatic updates never overwrite what the owner wrote or pinned, and organizing memory is metered as the bot's "other" usage. The former Activity → Memory card is now Learnings.
+- Bring bot memory to remote access for administrator devices with Bots on: `bot.memory.read` returns a bot's settings, meaning-search status, the owner's memories, ways of working, customers, one person's memories and search hits, without phone numbers, chat identities, keywords or source messages, bounded to one frame; `bot.memory.settings`, `bot.memory.create`, `bot.memory.update`, `bot.memory.delete`, `bot.memory.forget` and `bot.memory.semantic` edit it as the owner does in the app. Refusals keep their memory codes (a secret, a stale edit), and devices without Bots are refused every read and command. Known credential and payment-card patterns are rejected, automatic updates never overwrite what the owner wrote or pinned, and organizing memory is metered as the bot's "other" usage. The former Activity → Memory card is now Learnings.
+
+### Fixed
+
+- An in-flight learning call cannot restore memories after a customer asks to be forgotten or after learning is disabled. Customer opt-outs survive retention cleanup.
+- Memory settings save only the changed fields against the latest values. Owner recall stays available when many customer memories exist, and customer queries read only that person’s vectors.
+- Background meaning indexing uses bounded keyset pages, retries temporary model failures and preserves changes arriving during a pass. A single worker owns at most one inference; busy or slow searches fall back to keywords, with a bounded query cache and a hard worker deadline.
+- Model downloads handle disk-full, permission and cancellation errors without an unhandled Core error. Disabling, removal and a subsequent download are serialized.
+- Local and remote memory views refresh after changes without reopening the tab. Remote reads recheck access before sending, redact sensitive display text and accurately flag shortened lists. Windows, Linux and both macOS architectures run real embedding inference from the packaged runtime before publication.
 
 ## 0.58.0 - 2026-12-07
 

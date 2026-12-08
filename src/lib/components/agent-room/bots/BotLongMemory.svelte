@@ -18,9 +18,10 @@
   import type { PersonalBotSummary } from '$lib/modules/agent-room/contracts/schemas/personal-bot.schema.js';
   import { localeState } from '$lib/i18n/locale.svelte.js';
   import { botApi } from './bot-api.js';
+  import { subscribeKnowledge } from '../knowledge-live.js';
   import * as m from '$lib/paraglide/messages.js';
 
-  let { workspaceId, bot }: { workspaceId: string; bot: PersonalBotSummary } = $props();
+  let { workspaceId, bot, active = true }: { workspaceId: string; bot: PersonalBotSummary; active?: boolean } = $props();
   type View = 'owner' | 'contacts' | 'procedures';
   type Draft = { id?: string; revision?: number; kind: 'fact' | 'procedure'; subjectId?: string; title: string; content: string; pinned: boolean; withCustomers: boolean };
 
@@ -30,7 +31,7 @@
   let draft = $state<Draft | null>(null), saving = $state(false), error = $state(''), dialogError = $state('');
   let pendingDelete = $state<BotMemoryItem | null>(null), pendingForget = $state<BotMemorySubjectSummary | null>(null);
   let confirmSemanticOff = $state(false), semanticBusy = $state(false);
-  let generation = 0, cardWidth = $state(0);
+  let generation = 0, selection = 0, cardWidth = $state(0);
   const commands = $derived(`/api/agent-room/workspaces/${encodeURIComponent(workspaceId)}/bots`);
   const settings = $derived(overview?.settings ?? { enabled: true, customers: true, retentionDays: 365 as const });
   const date = (iso: string) => new Intl.DateTimeFormat(localeState.current, { dateStyle: 'medium' }).format(new Date(iso));
@@ -56,9 +57,10 @@
     try {
       const next = await botApi<BotMemoryOverview>(commands, { command: 'memory_overview', nodeId: id });
       const mine = next.owner ? await botApi<BotMemorySubjectDetail>(commands, { command: 'memory_subject', nodeId: id, subjectId: next.owner.id }) : null;
-      const open = contact ? await botApi<BotMemorySubjectDetail>(commands, { command: 'memory_subject', nodeId: id, subjectId: contact.subject.id }).catch(() => null) : null;
+      const selected = contact?.subject.id, selectedAt = selection;
+      const open = selected ? await botApi<BotMemorySubjectDetail>(commands, { command: 'memory_subject', nodeId: id, subjectId: selected }).catch(() => null) : null;
       if (ticket !== generation) return;
-      overview = next; owner = mine; contact = open; failed = false;
+      overview = next; owner = mine; if (selectedAt === selection) contact = open; failed = false;
     } catch { if (ticket === generation) failed = true; }
     finally { if (ticket === generation) loading = false; }
   }
@@ -69,11 +71,20 @@
     untrack(() => { overview = null; owner = null; contact = null; hits = null; query = ''; view = 'owner'; loading = true; failed = false; void load(id); });
   });
 
+  $effect(() => {
+    if (!active) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = subscribeKnowledge(workspaceId, () => {
+      clearTimeout(timer); timer = setTimeout(() => void load(), 100);
+    }, () => undefined, ['botMemoryChanged', 'botMemorySemanticChanged']);
+    return () => { unsubscribe(); clearTimeout(timer); };
+  });
+
   // Conversations are organized a little after they pause, and the meaning model downloads in the background:
   // refresh while either is in progress.
   $effect(() => {
     const downloading = overview?.semantic.state === 'downloading';
-    if (!overview?.totals.pending && !downloading) return;
+    if (!active || (!overview?.totals.pending && !downloading)) return;
     const timer = setTimeout(() => void load(), downloading ? 1_500 : 8_000);
     return () => clearTimeout(timer);
   });
@@ -103,14 +114,15 @@
     error = '';
     const value = { ...settings, ...next } as BotMemorySettings;
     if (overview) overview = { ...overview, settings: value };
-    try { await command({ command: 'memory_settings', settings: value }); }
+    try { await command({ command: 'memory_settings', settings: next }); }
     catch { error = m['bots.memory_error_save'](); await load(); }
   }
 
   async function openContact(subject: BotMemorySubjectSummary) {
     error = '';
-    try { contact = await command<BotMemorySubjectDetail>({ command: 'memory_subject', subjectId: subject.id }); }
-    catch { error = m['bots.memory_error_load'](); }
+    const ticket = ++selection;
+    try { const next = await command<BotMemorySubjectDetail>({ command: 'memory_subject', subjectId: subject.id }); if (ticket === selection) contact = next; }
+    catch { if (ticket === selection) error = m['bots.memory_error_load'](); }
   }
 
   function failure(code: unknown) {

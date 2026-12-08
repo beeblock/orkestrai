@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 /**
  * The multilingual sentence-embedding model behind meaning-based memory search: multilingual-e5-small
@@ -39,6 +41,7 @@ export function embeddingModelReady(): boolean {
  * file behind. `onProgress` receives 0-100 over the whole download.
  */
 export async function downloadEmbeddingModel(onProgress: (percent: number) => void, signal: AbortSignal): Promise<void> {
+  const boundedSignal = AbortSignal.any([signal, AbortSignal.timeout(5 * 60_000)]);
   const dir = embeddingModelDir();
   mkdirSync(dir, { recursive: true });
   rmSync(join(dir, '.complete'), { force: true });
@@ -46,32 +49,37 @@ export async function downloadEmbeddingModel(onProgress: (percent: number) => vo
   for (const file of BOT_MEMORY_EMBEDDING_MODEL.files) {
     const target = join(dir, file.name), partial = `${target}.part`;
     rmSync(partial, { force: true });
-    const response = await fetch(file.url, { redirect: 'follow', signal });
+    boundedSignal.throwIfAborted();
+    const response = await fetch(file.url, { redirect: 'follow', signal: boundedSignal });
     if (!response.ok || !response.body) throw new Error('EMBEDDING_DOWNLOAD_FAILED');
     const hash = createHash('sha256');
-    const out = createWriteStream(partial);
     let received = 0;
     try {
-      const reader = response.body.getReader();
-      for (;;) {
-        const { done: finished, value } = await reader.read();
-        if (finished) break;
-        received += value.byteLength;
-        if (received > file.bytes) throw new Error('EMBEDDING_DOWNLOAD_INVALID');
-        hash.update(value);
-        onProgress(Math.min(99, Math.floor(((done + received) / BOT_MEMORY_EMBEDDING_BYTES) * 100)));
-        if (!out.write(value)) await new Promise<void>(resolve => out.once('drain', resolve));
-      }
-    } catch (error) {
-      out.destroy(); rmSync(partial, { force: true });
-      throw error;
+      // pipeline owns every stream error, including ENOSPC/EACCES and errors
+      // while waiting for backpressure; none becomes an unhandled Core error.
+      await pipeline(Readable.fromWeb(response.body as never), new Transform({
+        transform(chunk, _encoding, callback) {
+          try {
+            received += chunk.byteLength;
+            if (received > file.bytes) throw new Error('EMBEDDING_DOWNLOAD_INVALID');
+            hash.update(chunk);
+            onProgress(Math.min(99, Math.floor(((done + received) / BOT_MEMORY_EMBEDDING_BYTES) * 100)));
+            callback(null, chunk);
+          } catch (error) { callback(error as Error); }
+        },
+      }), createWriteStream(partial, { flags: 'wx', mode: 0o600 }), { signal: boundedSignal });
+      if (received !== file.bytes || hash.digest('hex') !== file.sha256) throw new Error('EMBEDDING_DOWNLOAD_INVALID');
+      renameSync(partial, target);
+    } finally {
+      rmSync(partial, { force: true });
     }
-    await new Promise<void>(resolve => out.end(resolve));
-    if (received !== file.bytes || hash.digest('hex') !== file.sha256) { rmSync(partial, { force: true }); throw new Error('EMBEDDING_DOWNLOAD_INVALID'); }
-    renameSync(partial, target);
     done += file.bytes;
   }
-  writeFileSync(join(dir, '.complete'), `${BOT_MEMORY_EMBEDDING_MODEL.id}\n`);
+  boundedSignal.throwIfAborted();
+  const marker = join(dir, '.complete.part');
+  rmSync(marker, { force: true });
+  writeFileSync(marker, `${BOT_MEMORY_EMBEDDING_MODEL.id}\n`, { flag: 'wx', mode: 0o600 });
+  renameSync(marker, join(dir, '.complete'));
   onProgress(100);
 }
 

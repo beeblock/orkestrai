@@ -218,6 +218,8 @@ export type SharedWorkspaceDto = {
 
 /** A personal bot as the remote Bots area shows it; its conversation is the `dm:<id>` channel. */
 export type SharedBotDto = {
+  /** Data-free invalidation for the separate encrypted memory view. */
+  memoryVersion?: string;
   id: string;
   title: string;
   /** The mascot, or a picture (shown as its shape only: pictures stay on the host). */
@@ -381,7 +383,7 @@ export type CollaborationCommand =
   | { type: 'attention.answer'; itemId: string; text: string }
   | { type: 'chat.post'; channel: string; body: string; replyToId?: string | null }
   | { type: 'bot.update'; botId: string; avatar?: Extract<import('$lib/modules/agent-room/domain/bot-avatar.js').BotAvatar, { kind: 'mascot' }>; ownerApprovals?: boolean }
-  | { type: 'bot.memory.settings'; botId: string; enabled: boolean; customers: boolean; retentionDays: 90 | 180 | 365 | 730 | 0 }
+  | { type: 'bot.memory.settings'; botId: string; enabled?: boolean; customers?: boolean; retentionDays?: 90 | 180 | 365 | 730 | 0 }
   | { type: 'bot.memory.create'; botId: string; subjectId?: string | null; kind: 'fact' | 'procedure'; title: string; content: string; pinned?: boolean; withCustomers?: boolean }
   | { type: 'bot.memory.update'; botId: string; memoryId: string; memoryRevision: number; title?: string; content?: string; pinned?: boolean; withCustomers?: boolean }
   | { type: 'bot.memory.delete'; botId: string; memoryId: string }

@@ -41,6 +41,7 @@ describe('meaning-based bot memory search', () => {
   beforeEach(() => {
     vi.spyOn(workspaceService, 'get').mockImplementation(async id => (await workspaceRepository.getWorkspace(id))!);
     embedded = [];
+    (botMemorySemanticService as unknown as { queryCache: Map<string, unknown> }).queryCache.clear();
     botMemorySemanticService.ready = () => true;
     botMemorySemanticService.embedder = async texts => { embedded.push(...texts); return texts.map(fakeVector); };
   });
@@ -68,12 +69,30 @@ describe('meaning-based bot memory search', () => {
     await f.add('Loja', 'A loja fecha às 18h aos sábados.');
     // Not indexed yet: only words count, and these share none with the question.
     expect((await f.search('quando faço anos?')).map(hit => hit.id)).toEqual([]);
+    expect(embedded.at(-1)).toBe('query: quando faço anos?');
     embedded = [];
     expect(await botMemorySemanticService.indexPending()).toBe(2);
     expect(embedded.every(text => text.startsWith('passage: '))).toBe(true);
     expect((await f.search('quando faço anos?'))[0]?.id).toBe(birthday.id);
-    expect(embedded.at(-1)).toBe('query: quando faço anos?');
+    expect(embedded.every(text => text.startsWith('passage: '))).toBe(true); // reuses the query, without another inference
     expect(await botMemorySemanticService.indexPending()).toBe(0);
+  });
+
+  it('pages through older memories with bounded reads and eventually stops indexing', async () => {
+    const f = await fixture();
+    for (let index = 0; index < 130; index += 1) await f.add(`Date ${index}`, 'March 3.');
+    const service = new BotMemorySemanticService(); service.ready = () => true;
+    service.embedder = async texts => texts.map(fakeVector);
+    const page = vi.spyOn(botMemoryRepository, 'activePage');
+    const broad = vi.spyOn(botMemoryRepository, 'active');
+    let total = 0;
+    for (let sweep = 0; sweep < 8; sweep += 1) total += await service.indexIfNeeded(32);
+    expect(total).toBe(130);
+    expect(broad).not.toHaveBeenCalled();
+    expect(page.mock.calls.every(args => args[2] === null || typeof args[2] === 'string')).toBe(true);
+    page.mockClear();
+    expect(await service.indexIfNeeded()).toBe(0);
+    expect(page).not.toHaveBeenCalled();
   });
 
   it('puts a memory found by both words and meaning first, and keeps keyword-only matches', async () => {
@@ -147,5 +166,33 @@ describe('meaning-based bot memory search', () => {
   it('reports meaning search in the Memory overview', async () => {
     const f = await fixture();
     expect((await botMemoryService.overview(f.workspace.id, f.bot.id)).semantic).toMatchObject({ state: 'ready', sizeBytes: 135_390_915 });
+  });
+
+  it('retries background indexing after a transient model failure', async () => {
+    const f = await fixture();
+    await f.add('Data especial', 'O aniversário é em março.');
+    const service = new BotMemorySemanticService();
+    service.ready = () => true;
+    service.embedder = vi.fn().mockRejectedValueOnce(new Error('temporary')).mockImplementation(async (texts: string[]) => texts.map(fakeVector));
+    expect(await service.indexIfNeeded()).toBe(0);
+    expect(await service.indexIfNeeded()).toBe(1);
+  });
+
+  it('preserves an indexing signal raised while another batch is running', async () => {
+    const f = await fixture();
+    const memory = await f.add('Data especial', 'O aniversário é em março.');
+    const service = new BotMemorySemanticService();
+    service.ready = () => true;
+    let first = true;
+    service.embedder = async texts => {
+      if (first) {
+        first = false;
+        await botMemoryRepository.update(f.workspace.id, f.bot.id, memory.id, memory.revision, { content: 'Aniversário em abril.' });
+        service.markDirty();
+      }
+      return texts.map(fakeVector);
+    };
+    expect(await service.indexIfNeeded()).toBe(1);
+    expect(await service.indexIfNeeded()).toBe(1);
   });
 });

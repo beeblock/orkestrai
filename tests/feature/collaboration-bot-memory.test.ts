@@ -57,6 +57,17 @@ describe('bot memory in remote access', () => {
     return { workspace, bot, owner, ana, birthday, tires, share, device, run };
   }
 
+  it('reports list truncation and redacts untrusted contact labels before remote projection', async () => {
+    const f = await setup();
+    const { botMemoryService } = await import('$lib/modules/agent-room/application/services/BotMemoryService.js');
+    const overview = await botMemoryService.overview(f.workspace.id, f.bot.id);
+    vi.spyOn(botMemoryService, 'overview').mockResolvedValue({ ...overview, contacts: Array.from({ length: 201 }, () => ({ ...overview.contacts[0], label: 'sk-fixture-secret-token-1234567890' })) });
+    const page = await sharedWorkspaceQuery.botMemory(f.share.id, f.bot.id, null, null);
+    expect(page.truncated).toBe(true);
+    expect(page.contacts).toHaveLength(200);
+    expect(JSON.stringify(page)).not.toContain('fixture-secret-token');
+  });
+
   it('projects a bot memory without phone numbers, chat identities, keywords or sources', async () => {
     const f = await setup();
     const memory = await sharedWorkspaceQuery.botMemory(f.share.id, f.bot.id, f.ana.id, 'pneus');
@@ -125,6 +136,14 @@ describe('bot memory in remote access', () => {
     expect(memory).toMatchObject({ kind: 'bot.memory', botId: f.bot.id, subject: { subject: { id: f.ana.id } } });
     expect(memory.hits?.map(hit => hit.id)).toEqual([f.birthday.id]);
     await expect(collaborationSessionManager.readGuestBotMemory(uuidv7())).rejects.toThrow('BOT_MEMORY_UNAVAILABLE');
+    const readMemory = sharedWorkspaceQuery.botMemory.bind(sharedWorkspaceQuery);
+    vi.spyOn(sharedWorkspaceQuery, 'botMemory').mockImplementationOnce(async (...args) => {
+      const result = await readMemory(...args);
+      const [device] = await collaborationRepository.listDevices(f.share.id);
+      await collaborationRepository.approveDevice(device.id, 'administrator', collaborationPolicy.scopesForApproval('administrator', false, 'inherited', false));
+      return result;
+    });
+    await expect(collaborationSessionManager.readGuestBotMemory(f.bot.id)).rejects.toThrow('SCOPE_DENIED');
     collaborationSessionManager.shutdown();
     const other = await pair(false);
     await expect(collaborationSessionManager.readGuestBotMemory(other.bot.id)).rejects.toThrow('SCOPE_DENIED');

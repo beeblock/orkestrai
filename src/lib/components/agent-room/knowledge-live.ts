@@ -8,7 +8,11 @@ function connect() {
   socket = connection;
   connection.onopen = () => { attempt = 0; subscribers.forEach(sub => { sub.status(true); sub.change(); }); };
   connection.onmessage = event => {
-    try { const frame = JSON.parse(String(event.data)); if (events.has(frame.type)) subscribers.forEach(sub => { if (sub.workspaceId === frame.workspaceId && (!sub.events || sub.events.includes(frame.type))) sub.change(); }); } catch { /* Non-workspace frame. */ }
+    try { const frame = JSON.parse(String(event.data)); subscribers.forEach(sub => {
+      const interested = sub.events ? sub.events.includes(frame.type) : events.has(frame.type);
+      const scoped = sub.workspaceId === frame.workspaceId || (frame.type === 'botMemorySemanticChanged' && !frame.workspaceId);
+      if (interested && scoped) sub.change();
+    }); } catch { /* Non-workspace frame. */ }
   };
   connection.onclose = () => {
     if (socket !== connection) return;

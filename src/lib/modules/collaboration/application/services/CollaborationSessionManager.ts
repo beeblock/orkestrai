@@ -927,7 +927,15 @@ export class CollaborationSessionManager {
       return;
     }
     if (!peer.sessionChannel) return;
-    const share = await collaborationRepository.findShare(host.shareId);
+    // Recheck after semantic inference so revocation wins over an old read.
+    const [share, currentDevice] = await Promise.all([
+      collaborationRepository.findShare(host.shareId), collaborationRepository.findDevice(peer.deviceRecordId),
+    ]);
+    if (!share || share.status !== 'active' || Date.parse(share.expiresAt) <= Date.now()
+      || !currentDevice?.approvedAt || currentDevice.revokedAt || !currentDevice.scopes.includes('bots.use')) {
+      await this.rejectCommand(host, peer, commandId, 'SCOPE_DENIED');
+      return;
+    }
     const revision = share?.revision ?? 0;
     peer.eventSequence += 1;
     this.send(host.socket, peer.sessionChannel.encrypt({

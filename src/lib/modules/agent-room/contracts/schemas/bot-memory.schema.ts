@@ -27,7 +27,7 @@ export const botMemoryCommandSchemas = [
   z.object({ command: z.literal('memory_forget'), nodeId: z.string().uuid(), id: z.string().uuid() }).strict(),
   z.object({ command: z.literal('memory_overview'), nodeId: z.string().uuid() }).strict(),
   z.object({ command: z.literal('memory_subject'), nodeId: z.string().uuid(), subjectId: z.string().uuid() }).strict(),
-  z.object({ command: z.literal('memory_settings'), nodeId: z.string().uuid(), settings: botMemorySettingsSchema }).strict(),
+  z.object({ command: z.literal('memory_settings'), nodeId: z.string().uuid(), settings: botMemorySettingsSchema.partial() }).strict(),
   z.object({ command: z.literal('memory_create'), nodeId: z.string().uuid(), subjectId: z.string().uuid().optional(), kind: z.enum(BOT_MEMORY_KINDS),
     title, content, pinned: z.boolean().default(false), withCustomers: z.boolean().default(false) }).strict(),
   z.object({ command: z.literal('memory_update'), nodeId: z.string().uuid(), id: z.string().uuid(), revision: z.number().int().min(1),

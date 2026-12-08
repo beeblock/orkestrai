@@ -14,6 +14,8 @@ describe('bot memory rules', () => {
     expect(botMemoryTextAllowed('token sk-ant-api03-abcdefghijklmnopqrstuvwxyz')).toBe(false);
     expect(botMemoryTextAllowed('Pedido 4111111111111112 entregue')).toBe(true);
     expect(botMemoryTextAllowed('Pedido #48213 de 2 pneus, telefone +55 21 99999-1234')).toBe(true);
+    expect(botMemoryTextAllowed('Cartão 4222222222222')).toBe(false);
+    expect(botMemoryTextAllowed('Cartão 30569309025904')).toBe(false);
   });
 
   it('applies only well-formed model output and bounds every field', () => {

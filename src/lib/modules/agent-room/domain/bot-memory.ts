@@ -55,8 +55,11 @@ export function botMemoryTextAllowed(text: string): boolean {
   if (botCredentialPattern.test(text)) return false;
   for (const match of text.matchAll(cardDigits)) {
     const digits = match[0].replace(/\D/g, '');
-    // 15 to 19 digits: real cards, while 12- and 13-digit phone numbers with country code stay allowed.
-    if (digits.length >= 15 && digits.length <= 19 && luhn(digits)) return false;
+    // Visa also has 13-digit cards; Diners Club has 14-digit cards. Keep
+    // ordinary international phone numbers, including Brazilian +55, allowed.
+    const cardLength = digits.length >= 15 && digits.length <= 19;
+    const shortCard = /^4\d{12}$/.test(digits) || /^3[0689]\d{12}$/.test(digits);
+    if ((cardLength || shortCard) && luhn(digits)) return false;
   }
   return true;
 }

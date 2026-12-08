@@ -175,6 +175,88 @@ describe('bot long-term memory', () => {
     expect((await f.begin((await f.customer('Oi')).id)).memory?.facts).toEqual([]);
   });
 
+  it('does not restore forgotten customer data when an older organizing call finishes', async () => {
+    const f = await fixture();
+    const source = await f.exchange('Comprei pneus.', 'Combinado.');
+    const subject = (await f.subject())!;
+    botMemoryService.sideCall = async () => {
+      await botMemoryService.forgetCustomer(f.workspace.id, f.bot.id, source);
+      return JSON.stringify({ facts: [{ op: 'add', title: 'Compra', content: 'Comprou pneus.', keywords: [] }], episode: null });
+    };
+    expect(await botMemoryService.consolidate(subject)).toBe('skipped');
+    expect(await f.memories(subject.id)).toEqual([]);
+    expect((await f.subject())?.status).toBe('opted_out');
+  });
+
+  it('rechecks customer-memory settings after the model returns', async () => {
+    const f = await fixture();
+    await f.exchange('Comprei pneus.', 'Combinado.');
+    const subject = (await f.subject())!;
+    botMemoryService.sideCall = async () => {
+      await botMemoryService.updateSettings(f.workspace.id, f.bot.id, { enabled: true, customers: false, retentionDays: 365 });
+      return JSON.stringify({ facts: [{ op: 'add', title: 'Compra', content: 'Comprou pneus.', keywords: [] }], episode: null });
+    };
+    expect(await botMemoryService.consolidate(subject)).toBe('skipped');
+    expect(await f.memories(subject.id)).toEqual([]);
+  });
+
+  it('keeps a customer opt-out after the retention period expires', async () => {
+    const f = await fixture();
+    const source = await f.exchange('Não quero memória.', 'Entendido.');
+    await botMemoryService.forgetCustomer(f.workspace.id, f.bot.id, source);
+    await botMemoryService.housekeeping(Date.now() + 400 * 86_400_000);
+    expect((await f.subject())?.status).toBe('opted_out');
+    await f.exchange('Olá novamente.', 'Olá.');
+    expect((await f.subject())?.pendingIds).toEqual([]);
+  });
+
+  it('broadcasts data-free changes scoped to this bot, without invalidating another workspace', async () => {
+    const { botMemoryVersion } = await import('$lib/modules/agent-room/application/services/BotMemorySignals.js');
+    const f = await fixture();
+    const broadcast = vi.fn(); vi.stubGlobal('__orkestraiBroadcast', broadcast);
+    try {
+      const before = botMemoryVersion(f.workspace.id, f.bot.id), other = botMemoryVersion('other', 'other');
+      await botMemoryService.save(f.workspace.id, f.bot.id, { kind: 'fact', title: 'Horário privado', content: 'Prefere reuniões às 9h.' }, 'owner');
+      expect(botMemoryVersion(f.workspace.id, f.bot.id)).not.toBe(before);
+      expect(botMemoryVersion('other', 'other')).toBe(other);
+      expect(broadcast).toHaveBeenCalledWith({ type: 'botMemoryChanged', workspaceId: f.workspace.id, nodeId: f.bot.id });
+      expect(JSON.stringify(broadcast.mock.calls)).not.toContain('Horário privado');
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('changes one setting without resetting the other memory settings', async () => {
+    const f = await fixture();
+    await f.command({ command: 'memory_settings', nodeId: f.bot.id, settings: { enabled: false } });
+    await f.command({ command: 'memory_settings', nodeId: f.bot.id, settings: { retentionDays: 90 } });
+    expect((await botMemoryService.overview(f.workspace.id, f.bot.id)).settings).toEqual({ enabled: false, customers: true, retentionDays: 90 });
+  });
+
+  it('keeps the owner visible beyond the recent-contact overview page', async () => {
+    const f = await fixture();
+    await f.ownerSays('Meu aniversário é em março.', 'Entendido.');
+    const owner = (await f.owner())!;
+    await f.exchange('Oi.', 'Olá.');
+    vi.spyOn(botMemoryRepository, 'listSubjects').mockResolvedValue([(await f.subject())!]);
+    expect((await botMemoryService.overview(f.workspace.id, f.bot.id)).owner?.id).toBe(owner.id);
+  });
+
+  it('keeps owner recall independent of a full recent-customer page', async () => {
+    const f = await fixture();
+    await f.ownerSays('Lembre meu aniversário.', 'Sim.');
+    await botMemoryRepository.create(f.workspace.id, f.bot.id, (await f.owner())!.id, { kind: 'fact', title: 'Aniversário do dono',
+      content: '3 de março.', keywords: ['aniversário'], origin: 'owner', occurredAt: '2020-01-01T00:00:00.000Z' });
+    await f.exchange('Oi.', 'Olá.');
+    for (let index = 0; index < 2; index++) await botMemoryRepository.create(f.workspace.id, f.bot.id, (await f.subject())!.id,
+      { kind: 'fact', title: `Cliente ${index}`, content: 'Comprou pneus.', keywords: [], origin: 'conversation' });
+    const original = botMemoryRepository.active.bind(botMemoryRepository);
+    // A small page reproduces the same boundary as 5,000 newer customer rows.
+    vi.spyOn(botMemoryRepository, 'active').mockImplementation(async (...args) => {
+      const items = await original(...args);
+      return args[2] === undefined && args.length < 4 ? items.slice(0, 2) : items;
+    });
+    expect(await botMemoryService.ownerContext(f.workspace.id, f.bot.id, 'Quando é meu aniversário?')).toContain('3 de março.');
+  });
+
   it('leaves customers alone when customer memory is off, and everything when memory is off', async () => {
     const f = await fixture({ customers: false });
     await f.exchange('Oi', 'Olá!');

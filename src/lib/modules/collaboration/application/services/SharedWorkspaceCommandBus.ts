@@ -144,7 +144,11 @@ export class SharedWorkspaceCommandBus {
     const run = (input: Record<string, unknown>) => personalBotService.execute(PersonalBotCommandDto.from(workspaceId, input, null));
     switch (command.type) {
       case 'bot.memory.settings':
-        await run({ command: 'memory_settings', nodeId: command.botId, settings: { enabled: command.enabled, customers: command.customers, retentionDays: command.retentionDays } });
+        await run({ command: 'memory_settings', nodeId: command.botId, settings: {
+          ...(command.enabled !== undefined ? { enabled: command.enabled } : {}),
+          ...(command.customers !== undefined ? { customers: command.customers } : {}),
+          ...(command.retentionDays !== undefined ? { retentionDays: command.retentionDays } : {}),
+        } });
         return { botId: command.botId };
       case 'bot.memory.create': {
         const saved = await run({ command: 'memory_create', nodeId: command.botId, kind: command.kind, title: command.title, content: command.content,

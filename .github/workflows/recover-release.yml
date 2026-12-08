@@ -98,6 +98,9 @@ jobs:
           node scripts/run-packaged-startup-smoke.mjs "$VOICE_QA_DIR/Orkestrai.app/Contents/MacOS/Orkestrai" \
             "$VOICE_QA_DIR/Orkestrai.app/Contents/Resources/app"
           node tests/fixtures/zod-size-validation.mjs "$VOICE_QA_DIR/Orkestrai.app/Contents/Resources/app"
+          if [[ -f src/lib/modules/agent-room/infrastructure/embeddings/embedding-worker.mjs ]]; then
+            node scripts/smoke-bot-memory-embedding.mjs "$VOICE_QA_DIR/Orkestrai.app/Contents/MacOS/Orkestrai" "$VOICE_QA_DIR/Orkestrai.app/Contents/Resources/app"
+          fi
 
   publish:
     name: Publish verified release

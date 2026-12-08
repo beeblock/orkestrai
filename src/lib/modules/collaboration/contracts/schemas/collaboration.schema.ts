@@ -179,8 +179,8 @@ const botUpdateCommandSchema = z.object({
 const memoryTitle = z.string().trim().min(1).max(BOT_MEMORY.maxTitleCharacters);
 const memoryContent = z.string().trim().min(1).max(BOT_MEMORY.maxContentCharacters);
 const botMemorySettingsCommandSchema = z.object({
-  type: z.literal('bot.memory.settings'), botId: z.string().uuid(), enabled: z.boolean(), customers: z.boolean(),
-  retentionDays: z.union([z.literal(90), z.literal(180), z.literal(365), z.literal(730), z.literal(0)]),
+  type: z.literal('bot.memory.settings'), botId: z.string().uuid(), enabled: z.boolean().optional(), customers: z.boolean().optional(),
+  retentionDays: z.union([z.literal(90), z.literal(180), z.literal(365), z.literal(730), z.literal(0)]).optional(),
 }).strict();
 const botMemoryCreateCommandSchema = z.object({
   type: z.literal('bot.memory.create'), botId: z.string().uuid(), subjectId: z.string().uuid().nullish(), kind: z.enum(['fact', 'procedure']),

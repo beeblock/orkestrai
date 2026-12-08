@@ -332,7 +332,7 @@
             </Tabs.Content>
             <Tabs.Content value="memory" class="tab-panel">
               {#if visited.includes('memory')}
-                <div class="panel-inner"><BotLongMemory {workspaceId} bot={selected!} /></div>
+                <div class="panel-inner"><BotLongMemory {workspaceId} bot={selected!} active={tab === 'memory'} /></div>
               {/if}
             </Tabs.Content>
             <Tabs.Content value="activity" class="tab-panel">

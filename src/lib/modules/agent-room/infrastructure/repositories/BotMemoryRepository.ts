@@ -118,9 +118,18 @@ export class BotMemoryRepository {
       .orderBy('occurred_at', 'desc').limit(1_000).get()).map(memoryItem);
   }
 
-  async active(workspaceId: string, nodeId: string, kind?: BotMemoryKind): Promise<BotMemoryItem[]> {
+  /** Keyset pages keep background indexing bounded without omitting older customers. */
+  async activePage(workspaceId: string, nodeId: string, afterId: string | null, limit = 128): Promise<BotMemoryItem[]> {
+    let query = memories(workspaceId, nodeId).where('status', 'active');
+    if (afterId) query = query.where('id', '>', afterId);
+    return (await query.orderBy('id', 'asc').limit(limit).get()).map(memoryItem);
+  }
+
+  async active(workspaceId: string, nodeId: string, kind?: BotMemoryKind, subjectIds?: string[]): Promise<BotMemoryItem[]> {
+    if (subjectIds && !subjectIds.length) return [];
     const query = memories(workspaceId, nodeId).where('status', 'active');
     if (kind) query.where('kind', kind);
+    if (subjectIds) query.whereIn('subject_id', subjectIds);
     return (await query.orderBy('occurred_at', 'desc').limit(5_000).get()).map(memoryItem);
   }
 
@@ -196,7 +205,9 @@ export class BotMemoryRepository {
 
   /** Customers not seen since the cutoff are forgotten; the owner's own memory is kept. */
   async expireContacts(workspaceId: string, nodeId: string, cutoff: string): Promise<number> {
-    const stale = await subjects(workspaceId, nodeId).where('kind', 'contact').where('last_seen_at', '<', cutoff).limit(500).get();
+    // An opt-out is not an expired conversation: retain its marker so a later
+    // message cannot silently subscribe that customer to learning again.
+    const stale = await subjects(workspaceId, nodeId).where('kind', 'contact').where('status', 'active').where('last_seen_at', '<', cutoff).limit(500).get();
     for (const row of stale) await this.forgetSubject(workspaceId, nodeId, String(row.getAttribute('id')), false);
     return stale.length;
   }
@@ -206,8 +217,11 @@ export class BotMemoryRepository {
   }
 
   /** Stored meaning vectors of one bot's memories for one model, with the text hash each was made from. */
-  async vectors(workspaceId: string, nodeId: string, model: string): Promise<Map<string, { hash: string; vector: Float32Array }>> {
-    const rows = await AgentBotMemoryVector.query().where('workspace_id', workspaceId).where('node_id', nodeId).where('model', model).limit(20_000).get();
+  async vectors(workspaceId: string, nodeId: string, model: string, memoryIds?: readonly string[]): Promise<Map<string, { hash: string; vector: Float32Array }>> {
+    if (memoryIds && !memoryIds.length) return new Map();
+    const query = AgentBotMemoryVector.query().where('workspace_id', workspaceId).where('node_id', nodeId).where('model', model);
+    if (memoryIds) query.whereIn('memory_id', [...memoryIds]);
+    const rows = await query.limit(20_000).get();
     const vectors = new Map<string, { hash: string; vector: Float32Array }>();
     for (const row of rows) {
       const raw = row.getAttribute('vector') as Uint8Array | null;
