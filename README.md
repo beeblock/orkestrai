@@ -1162,11 +1162,16 @@ Requirements:
 ```bash
 git clone https://github.com/beeblock/orkestrai.git
 cd orkestrai
-npm ci
+npm install --global npm@11.6.2
+npm run install:dependencies
 
 npm run dev            # SvelteKit at http://localhost:5173
 npm run electron:dev   # production build followed by Electron
 ```
+
+The dependency installer verifies the lockfile without lifecycle scripts, applies
+the reviewed compatibility patches, and only then builds native modules. Use it
+for a clean checkout instead of a plain `npm ci`.
 
 Voice works without Docker or Python. On first use, Orkestrai asks before
 downloading the embedded runtime and local models. An OpenAI-compatible voice

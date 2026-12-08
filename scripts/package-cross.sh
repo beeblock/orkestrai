@@ -80,14 +80,14 @@ NPM_PIN="npm@11.6.2"
 if [[ "$TARGET" == "linux" || "$TARGET" == "all" ]]; then
   echo "==> Linux (AppImage x64)"
   run_builder electronuserland/builder:latest \
-    "npm install -g $NPM_PIN && cd /project && npm ci --no-audit --no-fund && npx electron-builder --linux AppImage --x64 --publish never"
+    "npm install -g $NPM_PIN && cd /project && npm run install:dependencies && npx electron-builder --linux AppImage --x64 --publish never"
 fi
 
 if [[ "$TARGET" == "linux-rpm" || "$TARGET" == "all" ]]; then
   echo "==> Linux (RPM x64 — Fedora/RHEL/CentOS)"
   # rpm nao vem na imagem Debian/Ubuntu do electronuserland/builder:latest.
   run_builder electronuserland/builder:latest \
-    "apt-get update && apt-get install --no-install-recommends -y rpm && npm install -g $NPM_PIN && cd /project && npm ci --no-audit --no-fund && npx electron-builder --linux rpm --x64 --publish never"
+    "apt-get update && apt-get install --no-install-recommends -y rpm && npm install -g $NPM_PIN && cd /project && npm run install:dependencies && npx electron-builder --linux rpm --x64 --publish never"
 fi
 
 if [[ "$TARGET" == "windows" || "$TARGET" == "windows-zip" || "$TARGET" == "all" ]]; then

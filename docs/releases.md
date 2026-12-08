@@ -1,5 +1,13 @@
 # Releases e auto-update do Orkestrai
 
+## Instalação das dependências para compilar
+
+Use npm 11.6.2 e `npm run install:dependencies` nas cópias limpas. O comando
+executa `npm ci --ignore-scripts`, valida e aplica os patches por hash e só
+então executa `npm rebuild`. O node-gyp mantém o checksum dos headers e usa
+o extrator TAR atualizado com entrada assíncrona; o postinstall da raiz seria
+tarde demais para corrigir a chamada antes da compilação do node-pty.
+
 O código-fonte, o workflow, os instaladores, os blockmaps e os manifests de
 atualização ficam em `beeblock/orkestrai`. O repositório público legado
 `beeblock/orkestrai-releases` é preservado somente como ponte para instalações

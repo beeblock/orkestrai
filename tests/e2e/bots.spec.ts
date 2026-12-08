@@ -93,8 +93,9 @@ test('create a native bot, collaborate in a group and keep the development conve
     await expect(editor).not.toBeVisible();
     await expect(page.locator('.bot-header')).toContainText('Personal helper');
     await expect(page.locator('.bot-row').filter({ hasText: 'Personal helper' })).toContainText(labels['agent_runtime.sleeping']);
-    // A new bot opens on its channels, the next setup step; every other section is one tab away.
-    await expect(page.getByRole('tab', { name: labels['bots.tab_channels'], exact: true })).toHaveAttribute('aria-selected', 'true');
+    // A new bot is usable inside Orkestrai immediately; connecting a channel is optional.
+    await expect(page.getByRole('tab', { name: labels['bots.tab_chat'], exact: true })).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('tab', { name: labels['bots.tab_channels'], exact: true }).click();
     await expect(page.getByTestId('bot-whatsapp')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Conversa', exact: true })).toHaveAttribute('href', `/chat?workspace=${workspace.id}`);
     const bot = (await (await request.get(`${base}/bots`)).json()).data.bots.find((item: any) => item.title === 'Personal helper');

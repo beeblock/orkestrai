@@ -174,7 +174,7 @@ jobs:
       - name: Install dependencies
         run: |
           npm install --global "npm@$NPM_VERSION"
-          npm ci --no-audit --no-fund
+          npm run install:dependencies
 
       - name: Download tested production bundle
         if: needs.validate.outputs.production_artifact_id != ''
@@ -354,7 +354,7 @@ jobs:
         shell: pwsh
         run: |
           npm install --global npm@$env:NPM_VERSION
-          npm ci --no-audit --no-fund
+          npm run install:dependencies
 
       - name: Verify native desktop command transport
         run: npm test -- --run tests/unit/computer-native-adapters.test.ts tests/unit/computer-native-runner.test.ts tests/unit/knowledge-extraction.test.ts tests/unit/knowledge-runtime.test.ts tests/unit/production-bundle.test.ts tests/unit/orkestrai-cli-inbox.test.ts tests/unit/updater-install-policy.test.ts tests/unit/updater-cache-contract.test.ts tests/unit/electron-diagnostics.test.ts tests/unit/windows-installer-smoke.test.ts
@@ -459,7 +459,7 @@ jobs:
       - name: Install dependencies
         run: |
           npm install --global "npm@$NPM_VERSION"
-          npm ci --no-audit --no-fund
+          npm run install:dependencies
 
       - name: Download tested production bundle
         if: needs.validate.outputs.production_artifact_id != ''

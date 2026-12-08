@@ -40,7 +40,7 @@ jobs:
       - name: Install isolated test dependencies
         run: |
           npm install --global npm@11.6.2
-          npm ci --no-audit --no-fund
+          npm run install:dependencies
       - name: Download pinned official Codex CLI
         shell: pwsh
         run: |

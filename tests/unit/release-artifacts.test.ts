@@ -362,7 +362,7 @@ describe('packaged updater', () => {
     expect(packageScript).toContain('ORKESTRAI_REQUIRE_MAC_SIGNING');
     expect(packageScript).toContain('ORKESTRAI_MAC_OPEN_FILE_LIMIT');
     expect(packageScript).toContain('[[ -L "$ROOT_DIR/node_modules"');
-    expect(packageScript).toContain('npm ci');
+    expect(packageScript).toContain('npm run install:dependencies');
     expect(packageScript).toContain('ORKESTRAI_MAC_STAGED=true');
     expect(packageScript).toContain('ORKESTRAI_MAC_OPEN_FILE_LIMIT:-unlimited');
     expect(packageScript).toContain('ulimit -n "$requested_open_file_limit"');

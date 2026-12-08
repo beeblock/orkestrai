@@ -16,11 +16,8 @@ Mac ARM não é confiável).
 ```powershell
 git clone <url-do-repo> pantheon
 cd pantheon
-npm install                  # NÃO use `npm ci`: o lock commitado foi gerado com npm 11.6.x e
-                             # npm mais novo (testado: 11.18) o rejeita como "fora de sync" (por
-                             # isso os builds cross fixam npm@11.6.2 — ver package-cross.sh).
-                             # `npm install` reconcilia o lock LOCALMENTE; não commite essa
-                             # mudança (desalinha os builds cross). Alternativa: fixar npm@11.6.2.
+npm install --global npm@11.6.2
+npm run install:dependencies  # verifica o lock, aplica os patches e só então compila os módulos nativos
 npm run build                # build web (vite -> build/)
 npm run electron:rebuild     # baixa o prebuild do better-sqlite3 p/ o ABI do Electron (-o = só ele)
 npx electron-builder --win nsis --x64 --publish never "-c.npmRebuild=false"   # instalador

@@ -138,6 +138,12 @@
       "file": "node_modules/glob/dist/commonjs/index.min.js",
       "before": "5f0bc486d48b8f09707ccf91fb396ee83efd8aa72179acfc661c013e15e357f0",
       "after": "4ed85d17c40123d99a9b5f66929664da65fe669267f6b81b92f6b7777b08392e"
+    },
+    {
+      "patch": "node-gyp+12.4.0.patch",
+      "file": "node_modules/node-gyp/lib/install.js",
+      "before": "f0a0017fec48692a8eb8922b6eaff8d12f4a4eb1af4e42f23efa3e8797dff2c3",
+      "after": "5088912079dc07ac47ee0b12caa716aa5909f2d10fcb1c317bf134ca6b0bea5e"
     }
   ]
 }

@@ -18,9 +18,10 @@ test('getting started, settings index, field audiences and routine controls stay
 
     // The checklist counts what is already true and opens the tab of the next missing step.
     const checklist = page.getByTestId('bot-checklist');
-    await expect(checklist).toContainText(labels['bots.checklist_progress'].replace('{done}', '1').replace('{total}', '4'));
+    await expect(checklist).toContainText(labels['bots.checklist_progress'].replace('{done}', '1').replace('{total}', '3'));
     await checklist.getByRole('button', { name: new RegExp(`^${labels['bots.checklist_title']} \\d`) }).click();
     await expect(checklist.locator('li[data-done]')).toHaveCount(1);
+    await expect(checklist.locator('li').filter({ hasText: labels['bots.checklist_channel'] })).toContainText(labels['bots.checklist_optional']);
     await checklist.getByRole('button', { name: labels['bots.checklist_talk'], exact: true }).click();
     await expect(page.getByRole('tab', { name: labels['bots.tab_chat'], exact: true })).toHaveAttribute('aria-selected', 'true');
     await checklist.locator('li').filter({ hasText: labels['bots.checklist_channel'] }).getByRole('button', { name: labels['bots.checklist_open'], exact: true }).click();

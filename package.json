@@ -42,7 +42,8 @@
     "electron:dev": "npm run build && electron .",
     "electron:start": "electron .",
     "electron:rebuild": "electron-rebuild -f -o better-sqlite3",
-    "package:mac": "NODE_OPTIONS=--max-old-space-size=8192 npm run build && bash scripts/package-macos.sh"
+    "package:mac": "NODE_OPTIONS=--max-old-space-size=8192 npm run build && bash scripts/package-macos.sh",
+    "install:dependencies": "node scripts/install-dependencies.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",

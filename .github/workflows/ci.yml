@@ -81,7 +81,7 @@ jobs:
       - name: Install dependencies
         run: |
           npm install --global "npm@${{ env.NPM_VERSION }}"
-          npm ci --no-audit --no-fund
+          npm run install:dependencies
 
       - name: Verify native desktop command transport
         run: npm test -- --run tests/unit/computer-native-adapters.test.ts tests/unit/computer-native-runner.test.ts tests/unit/knowledge-extraction.test.ts tests/unit/knowledge-runtime.test.ts tests/unit/production-bundle.test.ts tests/unit/orkestrai-cli-inbox.test.ts tests/unit/external-messages.test.ts tests/unit/agent-terminal-delivery.test.ts tests/unit/agent-transcript.test.ts tests/unit/transcript-team-throughput.test.ts tests/unit/queue-health-check.test.ts tests/unit/zod-size-validation.test.ts tests/unit/electron-adventure-window.test.ts tests/unit/agent-path.test.ts tests/unit/package-ripgrep-runtime.test.ts tests/unit/updater-install-policy.test.ts tests/unit/updater-cache-contract.test.ts tests/unit/electron-diagnostics.test.ts
@@ -112,7 +112,7 @@ jobs:
           XDG_CONFIG_HOME: ${{ runner.temp }}/orkestrai-bot-home/.config
           CODEX_HOME: ''
           ORKESTRAI_DATA_DIR: ${{ runner.temp }}/orkestrai-bot-data
-        run: npm test -- --run tests/feature/bot-owner-messages.test.ts tests/unit/bot-media-and-auth.test.ts tests/feature/bot-knowledge.test.ts tests/feature/bot-transfer.test.ts tests/feature/bot-service-desk.test.ts tests/feature/bot-usage.test.ts tests/feature/bot-simulator.test.ts tests/feature/bot-takeover.test.ts tests/feature/bot-business-hours.test.ts tests/feature/whatsapp-shared-connections.test.ts tests/unit/public-bot-runtime.test.ts tests/unit/structured-providers.test.ts tests/unit/bot-usage-transports.test.ts tests/unit/orkestrai-cli-bots.test.ts tests/feature/bot-owner-requests.test.ts tests/feature/collaboration-bots.test.ts tests/unit/release-058-compatibility.test.ts tests/unit/desktop-build-handoff.test.ts tests/unit/desktop-node-adapter.test.ts tests/feature/bot-colleagues.test.ts tests/feature/bot-external.test.ts --maxWorkers=2 --testTimeout=20000
+        run: npm test -- --run tests/feature/bot-owner-messages.test.ts tests/unit/bot-media-and-auth.test.ts tests/feature/bot-knowledge.test.ts tests/feature/bot-transfer.test.ts tests/feature/bot-service-desk.test.ts tests/feature/bot-usage.test.ts tests/feature/bot-simulator.test.ts tests/feature/bot-takeover.test.ts tests/feature/bot-business-hours.test.ts tests/feature/whatsapp-shared-connections.test.ts tests/unit/public-bot-runtime.test.ts tests/unit/structured-providers.test.ts tests/unit/bot-usage-transports.test.ts tests/unit/orkestrai-cli-bots.test.ts tests/feature/bot-owner-requests.test.ts tests/feature/collaboration-bots.test.ts tests/unit/release-058-compatibility.test.ts tests/unit/install-dependencies.test.ts tests/unit/desktop-build-handoff.test.ts tests/unit/desktop-node-adapter.test.ts tests/feature/bot-colleagues.test.ts tests/feature/bot-external.test.ts --maxWorkers=2 --testTimeout=20000
 
       - name: Verify native Canvas image removal on Windows
         env:
@@ -169,7 +169,7 @@ jobs:
       - name: Install dependencies
         run: |
           npm install --global "npm@$NPM_VERSION"
-          npm ci --no-audit --no-fund
+          npm run install:dependencies
 
       - name: Audit all dependencies
         run: node scripts/audit-reviewed-guards.mjs --allow-reviewed-guards
@@ -239,7 +239,7 @@ jobs:
       - name: Install dependencies and generate test modules
         run: |
           npm install --global "npm@$NPM_VERSION"
-          npm ci --no-audit --no-fund
+          npm run install:dependencies
           npm run test:prepare
 
       - name: Download browser-test candidate

@@ -31,7 +31,7 @@ if [[ -L "$ROOT_DIR/node_modules" && "${ORKESTRAI_MAC_STAGED:-false}" != "true" 
 
   (
     cd "$stage_dir"
-    npm ci
+    npm run install:dependencies
     ORKESTRAI_MAC_STAGED=true bash scripts/package-macos.sh "$@"
   )
 

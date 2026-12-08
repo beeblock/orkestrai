@@ -104,3 +104,16 @@ The existing emitted Vite output was adapted successfully in the fresh process;
 Computer host postbuild also passed. Unit coverage checks independent process
 IDs, compiler termination, error propagation, path confinement and stale handoffs.
 Exact-main CI exercises a completely fresh end-to-end build on the final source.
+
+## Native dependency installation finding
+
+CI 47960237836 failed during dependency installation: node-gyp 12.4.0 passed
+the removed writable-stream API to TAR 8.1.5. The reviewed node-gyp patch instead
+consumes the checksum pipeline's async input with the current extractor API.
+Keep TAR 8; the latest TAR 7 still has blocking advisories. Clean installs now
+run `npm run install:dependencies`: inert lockfile installation, exact-hash
+patching, then native rebuild. CI and package wrappers use the same sequence.
+Tests run the actual node-gyp installer against loopback headers and checksums,
+including Windows library downloads, and prove failed stages prevent rebuilding.
+The first UI pass passed 33 scenarios; two old assertions now follow the
+documented optional-channel onboarding (chat first, three required steps).
