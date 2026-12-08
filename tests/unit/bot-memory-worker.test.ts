@@ -64,6 +64,24 @@ describe('bounded bot memory worker lifecycle', () => {
     expect(state.fork).toHaveBeenCalledOnce();
   });
 
+  it('replaces a failed model loader instead of retaining its rejected initialization forever', async () => {
+    vi.useFakeTimers();
+    const item = service();
+    const first = item.embed(['first'], 'query');
+    const message = workers[0].send.mock.calls[0][0] as { id: number };
+    workers[0].emit('message', { id: message.id, ok: false, error: 'temporary model initialization failure' });
+    expect(await first).toBeNull();
+    expect(workers[0].kill).toHaveBeenCalledOnce();
+    expect(item.status()).toMatchObject({ state: 'failed', error: 'EMBEDDING_FAILED' });
+    expect(await item.embed(['next'], 'query')).toBeNull();
+    expect(state.fork).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(30_000);
+    const next = item.embed(['next'], 'query');
+    workers[1].answer();
+    expect(await next).not.toBeNull();
+    expect(item.status().state).toBe('ready');
+  });
+
   it('contains fork errors and never inherits server loaders or unrelated secrets', async () => {
     vi.stubEnv('NODE_OPTIONS', '--import=/server-only-loader.mjs');
     vi.stubEnv('ORKESTRAI_TEST_SECRET', 'fixture-only');

@@ -129,7 +129,14 @@ export class BotMemorySemanticService {
       const job = this.pending.get(message.id);
       if (!job || job.child !== child) return;
       this.pending.delete(message.id); clearTimeout(job.timer); clearTimeout(job.deadline);
-      if (message.ok && this.failure) { this.failure = null; this.changed(); }
+      if (!message.ok) {
+        // The child's loader caches its initialization promise. Retaining a
+        // rejected loader would make every later attempt fail forever.
+        this.cooldownUntil = Date.now() + 30_000;
+        this.failure = 'EMBEDDING_FAILED';
+        if (this.worker === child) { this.worker = null; child.kill(); }
+        this.changed();
+      } else if (this.failure) { this.failure = null; this.changed(); }
       if (!job.settled) {
         if (message.ok && Array.isArray(message.vectors)) job.resolve(message.vectors); else job.reject(new Error('EMBEDDING_FAILED'));
       }

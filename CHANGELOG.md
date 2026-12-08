@@ -24,6 +24,8 @@ pt-BR, English, and Spanish translations.
 - Model downloads handle disk-full, permission and cancellation errors without an unhandled Core error. Disabling, removal and a subsequent download are serialized.
 - Local and remote memory views refresh after changes without reopening the tab. Remote reads recheck access before sending, redact sensitive display text and accurately flag shortened lists. Windows, Linux and both macOS architectures run real embedding inference from the packaged runtime before publication.
 
+- A model-initialization error now closes the failed worker, shows a failed state and retries with a fresh process after a cooldown, instead of keeping a rejected loader alive indefinitely.
+
 ## 0.58.0 - 2026-12-07
 
 ### Added

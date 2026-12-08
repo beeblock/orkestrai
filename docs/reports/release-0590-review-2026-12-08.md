@@ -36,3 +36,7 @@ Memory consolidation uses the bot's own provider quota and only a running struct
 - Real-model feature test passed; Electron Node-mode smoke passed with 384 finite normalized dimensions and cross-language recall.
 - Release-specific dependency audit: zero blocking findings; two unchanged framework exclusions described above.
 - Public publication remains gated by successful exact-source main CI and every signed/native package verification.
+
+## Final worker initialization check
+
+A worker replying `ok:false` retained a rejected model-loading promise, so subsequent inference never recovered and the UI could remain ready. The parent now terminates that failed worker, publishes `failed`, applies the same 30-second cooldown and creates a fresh worker on retry. The new regression failed against 18524cd5 and passed after this correction. The successful real-model path is unchanged. The final source must receive a new exact-commit main CI gate before tagging.
