@@ -38,7 +38,9 @@ export function botMemorySubjectKey(identity: { kind: 'owner' } | { kind: 'conta
 
 const ownerIdentity = (channel: string): BotMemoryIdentity => ({ kind: 'owner', subjectKey: botMemorySubjectKey({ kind: 'owner' }), channel, chatId: '', senderId: '', label: '', bindingId: null });
 function contactIdentity(binding: ChannelBinding, source: ChannelMessage): BotMemoryIdentity | null {
-  const senderId = typeof source.meta.senderId === 'string' ? source.meta.senderId.slice(0, 200) : '';
+  // "Test as a customer" is always the same pretend customer, even after Restart conversation, so the owner can see
+  // the bot remember them in a later conversation (and forget them from the Memory tab).
+  const senderId = binding.kind === 'simulator' ? 'simulator' : typeof source.meta.senderId === 'string' ? source.meta.senderId.slice(0, 200) : '';
   if (!senderId) return null;
   const channel = String(source.meta.via ?? binding.kind).slice(0, 16);
   return { kind: 'contact', subjectKey: botMemorySubjectKey({ kind: 'contact', channel, chatId: binding.externalChatId, senderId }), channel,

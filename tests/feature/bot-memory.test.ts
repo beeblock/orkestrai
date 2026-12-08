@@ -256,6 +256,21 @@ describe('bot long-term memory', () => {
     expect(await f.memories(ana.id)).toEqual([]);
   });
 
+  it('remembers the pretend customer of Test as a customer across Restart conversation', async () => {
+    const f = await fixture();
+    const { botSimulatorService } = await import('$lib/modules/agent-room/application/services/BotSimulatorService.js');
+    const first = await botSimulatorService.send(f.workspace.id, f.bot.id, { body: 'Comprei 2 pneus aro 15.', senderName: '', prefix: '', runWorkflows: false });
+    const source = await channelRepository.find(f.workspace.id, first.message!.id);
+    await botMemoryService.noteExchange(f.workspace.id, f.bot.id, source!, await f.reply(source!, 'Ótimo!'));
+    const subject = (await botMemoryRepository.listSubjects(f.workspace.id, f.bot.id)).find(item => item.channel === 'simulator')!;
+    await botMemoryRepository.create(f.workspace.id, f.bot.id, subject.id, { kind: 'fact', title: 'Comprou 2 pneus aro 15', content: 'Na semana passada.', keywords: ['pneu'], origin: 'conversation' });
+    await botSimulatorService.reset(f.workspace.id, f.bot.id);
+    const again = await botSimulatorService.send(f.workspace.id, f.bot.id, { body: 'O que eu comprei?', senderName: '', prefix: '', runWorkflows: false });
+    expect(again.bindingId).not.toBe(first.bindingId);
+    const turn = await f.service.begin(f.workspace.id, f.bot.id, again.bindingId, again.message!.id);
+    expect(turn.memory?.facts.map(item => item.title)).toEqual(['Comprou 2 pneus aro 15']);
+  });
+
   it('deletes everything a bot remembered when the bot is removed', async () => {
     const f = await fixture();
     await f.exchange('Oi', 'Olá!');
