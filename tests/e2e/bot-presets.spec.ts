@@ -45,6 +45,10 @@ test('presets fill editable purpose, personality and rules while preserving the 
     await picker.getByRole('button', { name: copy['bots.preset.support.name'], exact: true }).click();
     await expect(editor.locator('input[name=title]')).toHaveValue('Jarvis');
     await expect(editor.locator('textarea[name=instructions]')).toHaveValue(copy['bots.preset.support.purpose']);
+    const details = editor.locator('button[aria-controls="bot-create-details"]');
+    await expect(details).toHaveAttribute('aria-expanded', 'false');
+    await details.click();
+    await expect(details).toHaveAttribute('aria-expanded', 'true');
     await expect(editor.locator('textarea[name=personality]')).toHaveValue(copy['bots.preset.support.personality']);
     expect(await editor.locator('textarea[name=rules]').inputValue()).toContain(copy['bots.preset.support.rules']);
     await expect(editor.getByRole('combobox', { name: copy['bots.provider'], exact: true })).toHaveText(provider);
@@ -96,6 +100,7 @@ test('preset browsing and custom setup keep creation actions inside short deskto
       await expect(picker).toContainText(copy['bots.preset_empty']);
       await picker.getByRole('button', { name: copy['bots.preset_custom'], exact: true }).click();
       await expect(editor.locator('textarea[name=instructions]')).toHaveValue('');
+      await editor.locator('button[aria-controls="bot-create-details"]').click();
       await expect(editor.locator('textarea[name=personality]')).toHaveValue('');
       await expect(editor.locator('textarea[name=rules]')).toHaveValue('');
       await expect(save).toBeInViewport();

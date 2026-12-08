@@ -117,3 +117,11 @@ Tests run the actual node-gyp installer against loopback headers and checksums,
 including Windows library downloads, and prove failed stages prevent rebuilding.
 The first UI pass passed 33 scenarios; two old assertions now follow the
 documented optional-channel onboarding (chat first, three required steps).
+
+The broader local browser pass covered all 47 Bot scenarios: 45 passed on the
+first pass and two preset assertions expected personality fields to be expanded
+by default. Updated those tests to open and verify the new disclosure; all three
+preset tests then passed. The complete native-bot creation/group/report scenario
+also passed after explicitly choosing Chat in the new welcome dialog. Screenshots
+were inspected with fixture data only. Site deployment 47960326915 passed at
+6a7068c with the synchronized final release notes.
