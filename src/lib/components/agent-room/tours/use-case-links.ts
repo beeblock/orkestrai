@@ -25,6 +25,7 @@ export const USE_CASE_TOUR_IDS: Record<string, string> = {
   'bot-owner-approvals': 'bot-owner-approvals',
   'bot-approved-access': 'bot-approved-access',
   'bots-remote': 'bots-remote',
+  'bot-memory': 'bot-memory',
   'external-agent-messages': 'external-agent-messages',
   'attention-read-all': 'attention-read-all',
   'canvas-file-source': 'canvas-file-source',

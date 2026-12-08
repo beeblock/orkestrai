@@ -447,6 +447,15 @@ export class PtySessionManager {
     const session = [...this.sessions.values()].find(item => item.workspaceId === workspaceId && item.nodeId === nodeId && !item.exited && item.structuredProcess);
     return session?.structuredProcess?.activeRequest ?? null;
   }
+
+  /**
+   * A separate tool-free model call through a live personal bot (memory organizing). It never
+   * enters the bot's conversations; null when the bot has no live structured session.
+   */
+  async structuredSideCall(workspaceId: string, nodeId: string, input: { instructions: string; prompt: string; signal: AbortSignal }): Promise<string | null> {
+    const session = [...this.sessions.values()].find(item => item.workspaceId === workspaceId && item.nodeId === nodeId && !item.exited && item.structuredProcess);
+    return session?.structuredProcess ? session.structuredProcess.sideCall(input) : null;
+  }
   private spawnPty: typeof import('node-pty').spawn;
   private killProcessTree: (pty: IPty, owned: boolean) => void;
 

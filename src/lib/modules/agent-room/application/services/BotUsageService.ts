@@ -28,6 +28,8 @@ export function usageConversationKey(key: string): string | null {
   return key.startsWith('peer:') || key.startsWith('delegated:') ? 'peer' : null;
 }
 export function usageTurnKind(key: string, audience: 'owner' | 'public', workflowResult = false): BotTurnKind {
+  // Organizing long-term memory is bot upkeep, not a conversation turn.
+  if (key === 'memory') return 'other';
   if (key.startsWith('routine:')) return 'routine';
   if (key.startsWith('workflow:') || workflowResult) return 'workflow';
   if (key.startsWith('group:')) return 'group';

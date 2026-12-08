@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { replaceState } from '$app/navigation';
-  import { CircleAlert, UsersRound, Plus, RadioTower, Blocks, LoaderCircle, Trash2, MessagesSquare, Link2, Workflow, CalendarClock, Activity, SlidersHorizontal, Inbox } from '@lucide/svelte';
+  import { CircleAlert, UsersRound, Plus, RadioTower, Blocks, LoaderCircle, Trash2, MessagesSquare, Link2, Workflow, CalendarClock, Activity, SlidersHorizontal, Inbox, Brain } from '@lucide/svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Tabs from '$lib/components/ui/tabs';
   import BotEditor from '$lib/components/agent-room/bots/BotEditor.svelte';
@@ -12,6 +12,7 @@
   import BotGroupEditor from '$lib/components/agent-room/bots/BotGroupEditor.svelte';
   import BotRoutines from '$lib/components/agent-room/bots/BotRoutines.svelte';
   import BotMemory from '$lib/components/agent-room/bots/BotMemory.svelte';
+  import BotLongMemory from '$lib/components/agent-room/bots/BotLongMemory.svelte';
   import BotChecklist from '$lib/components/agent-room/bots/BotChecklist.svelte';
   import BotSettingsNav from '$lib/components/agent-room/bots/BotSettingsNav.svelte';
   import BotSettingsGroupTitle from '$lib/components/agent-room/bots/BotSettingsGroupTitle.svelte';
@@ -45,7 +46,7 @@
   import type { ChannelMessage } from '$lib/modules/agent-room/domain/channels.js';
   import * as m from '$lib/paraglide/messages.js';
 
-  const TABS = ['chat', 'channels', 'flows', 'requests', 'routines', 'activity', 'settings'] as const;
+  const TABS = ['chat', 'channels', 'flows', 'requests', 'routines', 'memory', 'activity', 'settings'] as const;
   type BotTab = typeof TABS[number];
   const isTab = (value: string | null): value is BotTab => TABS.includes(value as BotTab);
 
@@ -220,6 +221,7 @@
     { value: 'flows' as const, label: m['bots.tab_flows'](), icon: Workflow, count: flowCount },
     { value: 'requests' as const, label: m['bots.tab_requests'](), icon: Inbox },
     { value: 'routines' as const, label: m['bots.tab_routines'](), icon: CalendarClock },
+    { value: 'memory' as const, label: m['bots.tab_memory'](), icon: Brain },
     { value: 'activity' as const, label: m['bots.tab_activity'](), icon: Activity },
     { value: 'settings' as const, label: m['bots.tab_settings'](), icon: SlidersHorizontal },
   ]);
@@ -326,6 +328,11 @@
             <Tabs.Content value="routines" class="tab-panel">
               {#if visited.includes('routines')}
                 <div class="panel-inner"><BotRoutines {workspaceId} nodeId={selected!.id} title={selected!.title} onAutomations={() => (automationOpen = true)} /></div>
+              {/if}
+            </Tabs.Content>
+            <Tabs.Content value="memory" class="tab-panel">
+              {#if visited.includes('memory')}
+                <div class="panel-inner"><BotLongMemory {workspaceId} bot={selected!} /></div>
               {/if}
             </Tabs.Content>
             <Tabs.Content value="activity" class="tab-panel">

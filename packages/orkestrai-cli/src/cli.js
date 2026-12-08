@@ -95,6 +95,7 @@ Uso:
   orkestrai git status [--json] | git preview <operation> [--ref <ref>] [--name <name>] [--remote <remote>] [--force] [--set-upstream] | git execute <operation> --revision <sha256> --task <taskId> [--ref <ref>] [--name <name>] [--remote <remote>] [--confirm] [--force] [--set-upstream] [--json]
   orkestrai graph status | graph metrics | graph index [--project <uuid>] | graph changes | graph contracts | graph quality | graph semantic <status|build|clear|search> [consulta] | graph evidence [import <projectId> <path>] | graph context [symbolIds-csv] [--scope <id>] [--finding <id>] [--purpose investigate|implement|review|test] [--tokens <n>] | graph operations | graph explain <edgeId> | graph locate <path> <line> | graph revisions [projectId] | graph compare <projectId> [fromRevision] [toRevision] | graph investigation <list|read|save|delete> ... | graph handoff <review|task|leader|agent|council> ... | graph search <consulta> | graph symbol <symbolId> | graph neighbors <symbolId> [--json]
   orkestrai memory list [consulta] [--history] [--json]
+  orkestrai bot memory search <consulta> | save --kind fact|procedure --title <titulo> <conteudo> | forget <id>   (memoria de longo prazo do proprio bot)
   orkestrai knowledge <create|search|read|attach|refresh|tags> [value] [--file command.json]
   orkestrai learning <search|reflect|skip> [--file lesson.json]
   orkestrai memory add <titulo> --content <texto> --source-label <fonte> [--kind fact|decision|preference|constraint|reference|lesson] [--source-type user|note|task|message|file|url|git|review|council|agent] [--source-id <id>] [--source-uri <path-ou-url>] [--source-excerpt <trecho>] [--tags <csv>] [--confidence <0-100>] [--pin]
@@ -1273,6 +1274,18 @@ async function runCommand(argv, options, sink) {
         if (['add', 'remove', 'reprocess'].includes(sub) && !botFlags.task) throw new Error(`Use: orkestrai bot knowledge ${sub} ... --task <id>`);
         const nodeId = input.nodeId ?? (botFlags.bot ? String(botFlags.bot) : selfAgent);
         out(JSON.stringify(await bridge(config, 'POST', '/api/agent-room/bridge/bots', { ...(botFlags.task ? { taskId: String(botFlags.task) } : {}), input: { ...input, nodeId, command } }), null, 2));
+        return 0;
+      }
+      if (action === 'memory') {
+        // A personal bot's own long-term memory: only that bot reads or changes it, without a task.
+        const [, sub, ...values] = rest;
+        const command = /** @type {Record<string, string>} */ ({ search: 'memory_search', save: 'memory_save', forget: 'memory_forget' })[sub];
+        if (!command || !selfAgent) throw new Error('Use (inside a personal bot): orkestrai bot memory search <query> | save --kind fact|procedure --title <t> <content> | forget <memoryId>');
+        const input = botFlags.input ? JSON.parse(String(botFlags.input)) : {};
+        if (sub === 'search') { input.query ??= values.join(' '); if (botFlags.limit) input.limit ??= Number(botFlags.limit); }
+        if (sub === 'save') { input.kind ??= String(botFlags.kind ?? 'fact'); if (botFlags.title) input.title ??= String(botFlags.title); if (values.length) input.content ??= values.join(' '); }
+        if (sub === 'forget' && values[0]) input.id ??= values[0];
+        out(JSON.stringify(await bridge(config, 'POST', '/api/agent-room/bridge/bots', { input: { ...input, nodeId: selfAgent, command } }), null, 2));
         return 0;
       }
       if (action === 'requests' || action === 'usage') {

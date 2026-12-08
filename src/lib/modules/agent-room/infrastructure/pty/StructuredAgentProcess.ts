@@ -22,6 +22,8 @@ export type StructuredTurn = {
 export interface StructuredAgentDriver {
   readonly pid?: number;
   run(turn: StructuredTurn): Promise<string>;
+  /** Optional tool-free call outside every conversation; null when unsupported. */
+  sideCall?(input: { instructions: string; prompt: string; signal: AbortSignal }): Promise<string | null>;
   close(): void | Promise<void>;
 }
 
@@ -114,6 +116,12 @@ export class StructuredAgentProcess {
     // receipt must not leave a second unhandled rejection.
     void completion.catch(() => undefined);
     return receipt;
+  }
+
+  /** Runs beside the current turn in its own process; never alters conversations, receipts or busy state. */
+  sideCall(input: { instructions: string; prompt: string; signal: AbortSignal }): Promise<string | null> {
+    if (this.stopped || !this.driver.sideCall) return Promise.resolve(null);
+    return this.driver.sideCall(input);
   }
 
   /** Manual input has an independent bounded draft. It never enters JSON-RPC. */

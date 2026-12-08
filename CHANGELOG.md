@@ -5,6 +5,15 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
+## Unreleased
+
+### Added
+
+- Give every personal bot long-term memory, on by default and kept per person: the owner, or one contact in one connected chat. After a conversation pauses, a separate tool-free call with the bot's own provider and model organizes the finished exchanges into facts (semantic memory), one dated summary of the conversation (episodic memory) and, from the owner only, ways of working (procedural memory). Before each reply the bot receives what is relevant and connects the current conversation with earlier ones: owner-side turns (app, owner-verified chats, bot groups, routines) get the owner's facts, the taught ways of working, recent and related conversations and related customer memories; a customer turn gets only that customer's own memory in that chat, which also reaches the output review as evidence.
+- Add bot memory tools. The bot itself saves, searches and forgets with `bot_memory_save`, `bot_memory_search` and `bot_memory_forget` (CLI `orkestrai bot memory`), without a task; other agents and the leader cannot read a bot's memory. Customers get a read-only `memory_search` over their own memory and `forget_me`, which deletes everything remembered about them and stops further learning.
+- Add a Memory tab to every bot. The owner sees what the bot knows about them, about each customer, and the ways of working; searches, edits, pins and deletes memories; forgets a whole person; chooses how long customers are kept without contact (1 year by default; 3 months to never); and turns memory, or only customer memory, off. Ways of working apply in customer chats only when the owner turns on "Also use with customers".
+- Search memory locally with BM25 over titles, contents and synonyms the model writes when it saves each memory, with accent folding, word stems and a small boost for recent conversations and pinned items. Passwords, tokens, keys and payment card numbers are never stored, automatic updates never overwrite what the owner wrote or pinned, and organizing memory is metered as the bot's "other" usage. The former Activity → Memory card is now Learnings.
+
 ## 0.58.0 - 2026-12-07
 
 ### Added

@@ -281,6 +281,9 @@ export class ChannelService {
         const { botExternalDeliveryService } = await import('./BotExternalDeliveryService.js');
         void botExternalDeliveryService.flush().catch(() => undefined);
       }
+      // Long-term memory learns from the finished exchange later, never inside the reply path.
+      void import('./BotMemoryService.js').then(({ botMemoryService }) => botMemoryService.noteExchange(workspaceId, nodeId, original, saved))
+        .catch(() => console.warn('[bot-memory] An exchange could not be queued for memory.'));
     }
     await (await import('./BotWorkflowService.js')).botWorkflowService.recordResult(workspaceId, nodeId, sourceId, turnId);
     if (original.authorKind === 'owner' && typeof original.meta.ownerRequestId === 'string') {

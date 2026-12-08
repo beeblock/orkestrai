@@ -7,6 +7,7 @@ import { botSafetySchema, type BotSafetySettings } from './bot-safety.schema.js'
 import { botPresetIds, botPresetLocales } from '../../domain/bot-preset-types.js';
 import { botImportSettingsSchema, botTransferDocumentSchema } from './bot-transfer.schema.js';
 import { botKnowledgeCommandSchemas } from './bot-knowledge.schema.js';
+import { botMemoryCommandSchemas } from './bot-memory.schema.js';
 import { botServiceRequestsCommandSchema, botServiceRequestCommandSchema, botUsageCommandSchema } from './bot-service-desk.schema.js';
 import { botBusinessHoursSchema, type BotBusinessHours } from './bot-business-hours.schema.js';
 import { MAX_CHANNEL_BODY } from '../../domain/channels.js';
@@ -84,6 +85,7 @@ export const personalBotCommandSchema = z.discriminatedUnion('command', [
   z.object({ command: z.literal('whatsapp_reconnect'), connectionId: z.string().uuid() }).strict(),
   z.object({ command: z.literal('whatsapp_disconnect'), connectionId: z.string().uuid() }).strict(),
   ...botKnowledgeCommandSchemas,
+  ...botMemoryCommandSchemas,
   botServiceRequestsCommandSchema,
   botServiceRequestCommandSchema,
   botUsageCommandSchema,

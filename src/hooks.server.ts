@@ -93,6 +93,8 @@ if (!building) {
     }
     channelBridgeService.start();
     botWorkflowService.start();
+    void import('$lib/modules/agent-room/application/services/BotMemoryService.js').then(({ botMemoryService }) => botMemoryService.start())
+      .catch(() => console.warn('[bot-memory] Memory organizing could not start.'));
     void mobileAccessService.resume();
     void agentSessionRotationService.rotateOversized()
       .then((rotated) => { for (const item of rotated) console.log(`[agent-runtime] Fresh conversation for ${item.title}: previous transcript ${Math.round(item.sizeBytes / 1024 / 1024)} MB.`); })
