@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-// @ts-expect-error plain ESM module run by the embedding worker
 import { createXlmrTokenizer } from '$lib/modules/agent-room/infrastructure/embeddings/xlmr-tokenizer.mjs';
 
 /** A tiny Unigram vocabulary: <s> <pad> </s> <unk> then scored pieces. */
