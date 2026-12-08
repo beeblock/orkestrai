@@ -449,7 +449,7 @@
   .bot-error { padding: 0 24px 10px; color: var(--app-danger); font-size: 13px; }
 
   :global(.bot-tabs) { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 0; container-type: inline-size; container-name: bot-tabs; }
-  /* Seven labelled tabs need ~900px; below that the strip keeps icons with tooltips and accessible names. */
+  /* Keep labels while they fit; compact panes retain icons with accessible names. */
   @container bot-tabs (max-width: 920px) { :global(.bot-tab) span:not(.tab-count) { display: none; } :global(.bot-tab) { padding: 0 9px !important; } }
   :global(.bot-tab-list) { flex-shrink: 0; width: 100% !important; justify-content: flex-start !important; gap: 2px !important; padding: 0 18px !important; border-bottom: 1px solid var(--app-border); overflow-x: auto; scrollbar-width: none; height: 40px !important; border-radius: 0 !important; }
   :global(.bot-tab) { flex: none !important; gap: 6px !important; height: 100% !important; padding: 0 10px !important; font-size: 13px !important; color: var(--app-text-muted) !important; }
@@ -493,6 +493,11 @@
     .bot-row { justify-content: center; padding: 6px; }
     .connection-state { justify-content: center; padding: 0; }
     .bot-conversation { padding: 4px 6px 8px; }
+  }
+  @container bot-tabs (max-width: 360px) {
+    :global(.bot-tab-list) { display: grid !important; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0 !important; padding-inline: 4px !important; }
+    :global(.bot-tab) { min-width: 0; padding-inline: 0 !important; }
+    :global(.bot-tab .tab-count) { display: none; }
   }
 </style>
 

@@ -40,3 +40,19 @@ Memory consolidation uses the bot's own provider quota and only a running struct
 ## Final worker initialization check
 
 A worker replying `ok:false` retained a rejected model-loading promise, so subsequent inference never recovered and the UI could remain ready. The parent now terminates that failed worker, publishes `failed`, applies the same 30-second cooldown and creates a fresh worker on retry. The new regression failed against 18524cd5 and passed after this correction. The successful real-model path is unchanged. The final source must receive a new exact-commit main CI gate before tagging.
+
+## Responsive tab regression caught by full browser CI
+
+The added Memory tab pushed Settings beyond the main pane at the minimum supported width. `bot-profile-layout` failed consistently in all three locales, including its retries, on source 6f7a7c99. Fix the actual layout rather than relaxing its bounds assertions: compact containers use equal grid tracks, no intrinsic minimum width or horizontal padding on each tab, and omit the nonessential visual count at that width. Accessible tab names and DOM order are preserved. Extend the existing responsive/draft test to open Memory at the smallest width before returning to Channels.
+
+The refreshed production build passed, followed by all 48 Bots browser tests across 15 spec files (1 worker), including the original responsive regression in pt-BR/en/es and light/dark themes. Documentation, tour and artifact integrity tests passed afterward.
+
+### Layout review: keep critical controls in stable chrome
+
+| Severity | Location | Before | After | Why |
+| --- | --- | --- | --- | --- |
+| HIGH, fixed | src/routes/bots/+page.svelte | Settings extended beyond the pane at 320 px after adding the eighth tab. | Compact container grid keeps every tab inside the pane; labels remain accessible and source order is unchanged. | Plan for growth and clipping: every section remains reachable. |
+
+Verified at 320, 375, 960, 1100 and 1440 px, both themes and all three supported LTR languages. Not verified: actual browser 200% zoom and an RTL mirror. Those are not claims of this verification.
+
+Layout verdict for the exercised layouts: Approve.

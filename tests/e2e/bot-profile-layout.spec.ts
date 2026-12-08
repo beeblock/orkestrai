@@ -60,6 +60,10 @@ for (const locale of ['pt-BR', 'en', 'es']) {
           await page.setViewportSize({ width, height });
           await fits(main);
         }
+        await tab('bots.tab_memory').click();
+        await expect(panel.getByTestId('bot-long-memory')).toBeVisible();
+        await fits(main);
+        await tab('bots.tab_channels').click();
         await page.setViewportSize({ width: 1100, height: 800 });
         await panel.getByRole('button', { name: labels['bots.edit_route'], exact: true }).click();
         await expect(panel.getByRole('form', { name: labels['bots.edit_route'], exact: true })).toBeVisible();

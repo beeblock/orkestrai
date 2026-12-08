@@ -26,6 +26,8 @@ pt-BR, English, and Spanish translations.
 
 - A model-initialization error now closes the failed worker, shows a failed state and retries with a fresh process after a cooldown, instead of keeping a rejected loader alive indefinitely.
 
+- Keep every bot tab reachable at narrow widths after adding Memory. Compact panes distribute the tab buttons within their available width, preserve accessible names and retain drafts when switching sections.
+
 ## 0.58.0 - 2026-12-07
 
 ### Added
