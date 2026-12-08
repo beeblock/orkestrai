@@ -34,7 +34,8 @@
   const date = (iso: string) => new Intl.DateTimeFormat(localeState.current, { dateStyle: 'medium' }).format(new Date(iso));
   const count = (value: number) => new Intl.NumberFormat(localeState.current).format(value);
   const plural = (value: number, one: (input: { count: string }) => string, other: (input: { count: string }) => string) =>
-    (new Intl.PluralRules(localeState.current).select(value) === 'one' ? one : other)({ count: count(value) });
+    // Exactly one is singular in all three languages; Portuguese plural rules would also call zero singular ("0 fato").
+    (value === 1 ? one : other)({ count: count(value) });
   const facts = (value: number) => plural(value, m['bots.memory_count_facts_one'], m['bots.memory_count_facts_other']);
   const conversations = (value: number) => plural(value, m['bots.memory_count_conversations_one'], m['bots.memory_count_conversations_other']);
   /** Pinned first, then the most recently confirmed. */
