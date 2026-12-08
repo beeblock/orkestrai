@@ -12,11 +12,11 @@ import {
   type CollaborationEnvelope,
   type CollaborationMessage,
 } from '@orkestrai/collaboration-protocol';
-import type { CollaborationCommand, CollaborationCommandResult, CollaborationReadCommand, SharedChatPageDto, SharedWorkspaceDto } from '../../domain/types.js';
+import type { CollaborationCommand, CollaborationCommandResult, CollaborationReadCommand, SharedBotMemoryDto, SharedChatPageDto, SharedWorkspaceDto } from '../../domain/types.js';
 import { collaborationRepository } from '../../infrastructure/repositories/CollaborationRepository.js';
 import { scopeSharedWorkspaceSnapshot, sharedWorkspaceQuery } from '../queries/SharedWorkspaceQuery.js';
 import { ExecuteCollaborationCommandDto } from '../dto/CollaborationDto.js';
-import { chatReadCommandSchema, collaborationCommandSchema } from '../../contracts/schemas/collaboration.schema.js';
+import { botMemoryReadCommandSchema, chatReadCommandSchema, collaborationCommandSchema } from '../../contracts/schemas/collaboration.schema.js';
 import { sharedWorkspaceCommandBus } from './SharedWorkspaceCommandBus.js';
 import { collaborationRuntime } from './CollaborationRuntime.js';
 import { withCollaborationShareLock } from './CollaborationShareLock.js';
@@ -111,7 +111,8 @@ type GuestSession = {
   stopped: boolean;
   state: RemoteCollaborationState;
   commands: Map<string, { resolve: (value: CollaborationCommandResult) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>;
-  chatReads: Map<string, { resolve: (page: SharedChatPageDto) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>;
+  /** Pending reads (`chat.read`, `bot.memory.read`) by command id; each resolves with its event. */
+  chatReads: Map<string, { resolve: (page: never) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>;
 };
 
 type ManagerState = { hosts: Map<string, HostSession>; guest: GuestSession | null };
@@ -292,23 +293,31 @@ export class CollaborationSessionManager {
     return result;
   }
 
+  /** One bot's memory on the host (see `bot.memory.read`); needs the `bots.use` scope. */
+  readGuestBotMemory(botId: string, subjectId: string | null = null, query: string | null = null): Promise<SharedBotMemoryDto> {
+    return this.readGuest<SharedBotMemoryDto>({ type: 'bot.memory.read', botId, ...(subjectId ? { subjectId } : {}), ...(query ? { query } : {}) });
+  }
+
   /** A page of one channel of the host's Conversa (see `chat.read`). */
   async readGuestChat(channel: string, before: string | null = null, beforeId: string | null = null): Promise<SharedChatPageDto> {
+    return this.readGuest<SharedChatPageDto>({ type: 'chat.read', channel, before, ...(before && beforeId ? { beforeId } : {}) });
+  }
+
+  private async readGuest<T>(read: CollaborationReadCommand): Promise<T> {
     const guest = managerState.guest;
     if (!guest?.sessionChannel || !guest.socket || guest.socket.readyState !== WebSocket.OPEN) throw new Error('REMOTE_WORKSPACE_OFFLINE');
     const commandId = `read_${uuidv7().replaceAll('-', '_')}`;
-    const read: CollaborationReadCommand = { type: 'chat.read', channel, before, ...(before && beforeId ? { beforeId } : {}) };
     const message = { type: 'command', commandId, revision: guest.state.revision, command: read } as CollaborationMessage;
-    const page = new Promise<SharedChatPageDto>((resolve, reject) => {
+    const answer = new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         guest.chatReads.delete(commandId);
         reject(new Error('REMOTE_COMMAND_TIMEOUT'));
       }, 20_000);
       timer.unref?.();
-      guest.chatReads.set(commandId, { resolve, reject, timer });
+      guest.chatReads.set(commandId, { resolve: resolve as (value: never) => void, reject, timer });
     });
     this.send(guest.socket, guest.sessionChannel.encrypt(message, guest.hostDeviceId));
-    return page;
+    return answer;
   }
 
   shutdown(): void {
@@ -439,6 +448,11 @@ export class CollaborationSessionManager {
         await this.readChat(host, peer, message.commandId, read.data.channel, read.data.before ?? null, read.data.beforeId ?? null);
         return;
       }
+      const memory = botMemoryReadCommandSchema.safeParse(message.command);
+      if (memory.success) {
+        await this.readBotMemory(host, peer, message.commandId, memory.data.botId, memory.data.subjectId ?? null, memory.data.query ?? null);
+        return;
+      }
       // Guests are approved devices, but their commands are still untrusted input.
       const command = collaborationCommandSchema.safeParse(message.command);
       if (!command.success) {
@@ -529,12 +543,12 @@ export class CollaborationSessionManager {
       return;
     }
     if (message.type === 'event') {
-      const event = message.event as Partial<SharedChatPageDto>;
-      const read = event.kind === 'chat.page' && typeof event.requestId === 'string' ? guest.chatReads.get(event.requestId) : undefined;
-      if (!read || !event.requestId) return;
+      const event = message.event as { kind?: string; requestId?: unknown };
+      const read = (event.kind === 'chat.page' || event.kind === 'bot.memory') && typeof event.requestId === 'string' ? guest.chatReads.get(event.requestId) : undefined;
+      if (!read || typeof event.requestId !== 'string') return;
       clearTimeout(read.timer);
       guest.chatReads.delete(event.requestId);
-      read.resolve(event as SharedChatPageDto);
+      read.resolve(event as never);
       return;
     }
     if (message.type === 'command.result') {
@@ -881,6 +895,43 @@ export class CollaborationSessionManager {
     peer.eventSequence += 1;
     this.send(host.socket, peer.sessionChannel.encrypt({
       type: 'event', sequence: peer.eventSequence, revision, event: { ...page, requestId: commandId },
+    }, peer.peerId));
+    this.send(host.socket, peer.sessionChannel.encrypt({ type: 'command.result', commandId, accepted: true, revision }, peer.peerId));
+  }
+
+  /**
+   * Answers `bot.memory.read` for a guest allowed to use the bots: an `event` with the bot's memory
+   * (overview, one person, search hits), then the command result. Shares the chat read rate limit.
+   */
+  private async readBotMemory(host: HostSession, peer: HostPeer, commandId: string, botId: string, subjectId: string | null, query: string | null): Promise<void> {
+    const device = await collaborationRepository.findDevice(peer.deviceRecordId);
+    if (!device?.approvedAt || device.revokedAt || !device.scopes.includes('bots.use')) {
+      await this.rejectCommand(host, peer, commandId, 'SCOPE_DENIED');
+      return;
+    }
+    const now = Date.now();
+    if (now - peer.chatReadWindowStartedAt >= 60_000) {
+      peer.chatReadWindowStartedAt = now;
+      peer.chatReadsInWindow = 0;
+    }
+    peer.chatReadsInWindow += 1;
+    if (peer.chatReadsInWindow > MAX_CHAT_READS_PER_MINUTE) {
+      await this.rejectCommand(host, peer, commandId, 'CHAT_READ_RATE_LIMITED');
+      return;
+    }
+    let memory: Awaited<ReturnType<typeof sharedWorkspaceQuery.botMemory>>;
+    try {
+      memory = await sharedWorkspaceQuery.botMemory(host.shareId, botId, subjectId, query);
+    } catch (error) {
+      await this.rejectCommand(host, peer, commandId, error instanceof Error && error.message === 'BOT_MEMORY_SUBJECT_NOT_FOUND' ? 'BOT_MEMORY_SUBJECT_NOT_FOUND' : 'BOT_MEMORY_UNAVAILABLE');
+      return;
+    }
+    if (!peer.sessionChannel) return;
+    const share = await collaborationRepository.findShare(host.shareId);
+    const revision = share?.revision ?? 0;
+    peer.eventSequence += 1;
+    this.send(host.socket, peer.sessionChannel.encrypt({
+      type: 'event', sequence: peer.eventSequence, revision, event: { ...memory, requestId: commandId },
     }, peer.peerId));
     this.send(host.socket, peer.sessionChannel.encrypt({ type: 'command.result', commandId, accepted: true, revision }, peer.peerId));
   }

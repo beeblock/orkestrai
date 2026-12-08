@@ -7128,5 +7128,15 @@
   "bots.memory_count_procedures_one": "{count} way of working",
   "bots.memory_count_procedures_other": "{count} ways of working",
   "bots.memory_count_conversations_one": "{count} conversation",
-  "bots.memory_count_conversations_other": "{count} conversations"
+  "bots.memory_count_conversations_other": "{count} conversations",
+  "bots.memory_semantic_title": "Meaning-based search",
+  "bots.memory_semantic_off": "Finds memories said in other words or another language, like \"when do I turn a year older\" → birthday. It runs on this computer; the {size} model downloads once and serves every bot.",
+  "bots.memory_semantic_downloading": "Downloading the model… {progress}%",
+  "bots.memory_semantic_ready": "On. Memories are found by meaning, not only by words, for every bot on this computer.",
+  "bots.memory_semantic_failed": "The model could not be downloaded. Check the internet connection and try again.",
+  "bots.memory_semantic_enable": "Turn on ({size})",
+  "bots.memory_semantic_retry": "Try again",
+  "bots.memory_semantic_disable": "Turn off",
+  "bots.memory_semantic_disable_title": "Turn off meaning-based search?",
+  "bots.memory_semantic_disable_body": "The model is deleted from this computer and search goes back to words only. You can turn it on again anytime."
 }

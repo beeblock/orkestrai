@@ -7128,5 +7128,15 @@
   "bots.memory_count_procedures_one": "{count} jeito de fazer",
   "bots.memory_count_procedures_other": "{count} jeitos de fazer",
   "bots.memory_count_conversations_one": "{count} conversa",
-  "bots.memory_count_conversations_other": "{count} conversas"
+  "bots.memory_count_conversations_other": "{count} conversas",
+  "bots.memory_semantic_title": "Busca por significado",
+  "bots.memory_semantic_off": "Encontra lembranças ditas com outras palavras ou em outro idioma, como \"quando faço anos\" → aniversário. Roda neste computador; o modelo de {size} é baixado uma vez e vale para todos os bots.",
+  "bots.memory_semantic_downloading": "Baixando o modelo… {progress}%",
+  "bots.memory_semantic_ready": "Ligada. As lembranças são encontradas pelo sentido, não só pelas palavras, em todos os bots deste computador.",
+  "bots.memory_semantic_failed": "Não foi possível baixar o modelo. Confira a internet e tente de novo.",
+  "bots.memory_semantic_enable": "Ativar ({size})",
+  "bots.memory_semantic_retry": "Tentar de novo",
+  "bots.memory_semantic_disable": "Desativar",
+  "bots.memory_semantic_disable_title": "Desativar a busca por significado?",
+  "bots.memory_semantic_disable_body": "O modelo é apagado deste computador e a busca volta a usar só as palavras. Você pode ativar de novo quando quiser."
 }

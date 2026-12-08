@@ -16,7 +16,8 @@ import { personalBotGroupRepository } from '$lib/modules/agent-room/infrastructu
 import { botSafetyService } from '$lib/modules/agent-room/application/services/BotSafetyService.js';
 import { botAvatarOf } from '$lib/modules/agent-room/domain/bot-avatar.js';
 import { modelFromArgs } from '$lib/modules/agent-room/domain/agent-model.js';
-import type { CollaborationScope, SharedBotsDto, SharedCanvasNodeDto, SharedChatDto, SharedChatPageDto, SharedWorkspaceDto } from '../../domain/types.js';
+import type { CollaborationScope, SharedBotMemoryDto, SharedBotMemoryItemDto, SharedBotMemorySubjectDto, SharedBotsDto, SharedCanvasNodeDto, SharedChatDto, SharedChatPageDto, SharedWorkspaceDto } from '../../domain/types.js';
+import type { BotMemoryItem, BotMemorySubjectSummary } from '$lib/modules/agent-room/contracts/schemas/bot-memory.schema.js';
 import { MAX_PLAINTEXT_BYTES } from '@orkestrai/collaboration-protocol';
 import { collaborationRepository } from '../../infrastructure/repositories/CollaborationRepository.js';
 import { assertSharedProjectionSafe, sanitizeSharedText } from '../projections/sanitize-shared-data.js';
@@ -528,6 +529,44 @@ export class SharedWorkspaceQuery {
     const stored = await channelRepository.list(share.workspaceId, channel, { before, beforeId, includeInstant: true, limit: CHAT_PAGE_MESSAGES + 1, ...(botChannel ? { excludeSimulation: true } : {}) });
     const { messages, complete } = fitChatPage(stored.slice(0, CHAT_PAGE_MESSAGES).map(projectChatMessage), CHAT_PAGE_BYTES);
     const page = { kind: 'chat.page' as const, channel, before, messages, hasOlder: stored.length > CHAT_PAGE_MESSAGES || !complete };
+    assertSharedProjectionSafe(page);
+    return page;
+  }
+
+  /**
+   * One bot's long-term memory for a remote administrator with `bots.use`: the same data as the app's
+   * Memory tab, without phone numbers, chat identities, keywords or source messages, bounded to one frame.
+   */
+  async botMemory(shareId: string, botId: string, subjectId: string | null, query: string | null): Promise<Omit<SharedBotMemoryDto, 'requestId'>> {
+    const share = await collaborationRepository.findShare(shareId);
+    if (!share || share.status !== 'active' || new Date(share.expiresAt).getTime() <= Date.now()) throw new Error('COLLABORATION_SHARE_UNAVAILABLE');
+    const { workspaceRepository } = await import('$lib/modules/agent-room/infrastructure/repositories/WorkspaceRepository.js');
+    const node = await workspaceRepository.getNode(botId).catch(() => null);
+    if (!node || node.workspaceId !== share.workspaceId || !(node.payload as TerminalNodePayload | undefined)?.personalBot) throw new Error('PERSONAL_BOT_NOT_FOUND');
+    const { botMemoryService } = await import('$lib/modules/agent-room/application/services/BotMemoryService.js');
+    const { botMemorySemanticService } = await import('$lib/modules/agent-room/application/services/BotMemorySemanticService.js');
+    const workspaceId = share.workspaceId;
+    const overview = await botMemoryService.overview(workspaceId, botId);
+    const ownerDetail = overview.owner ? await botMemoryService.subjectDetail(workspaceId, botId, overview.owner.id) : null;
+    const detail = subjectId ? await botMemoryService.subjectDetail(workspaceId, botId, subjectId) : null;
+    const hits = query?.trim() ? await botMemoryService.search(workspaceId, botId, { query: query.trim(), limit: 12 }) : null;
+    const item = (memory: BotMemoryItem): SharedBotMemoryItemDto => ({ id: memory.id, subjectId: memory.subjectId, kind: memory.kind, title: memory.title,
+      content: memory.content, origin: memory.origin, pinned: memory.pinned, withCustomers: memory.withCustomers, revision: memory.revision,
+      occurredAt: memory.occurredAt, updatedAt: memory.updatedAt });
+    const person = (subject: BotMemorySubjectSummary): SharedBotMemorySubjectDto => ({ id: subject.id, kind: subject.kind, channel: subject.channel,
+      label: subject.label, status: subject.status, firstSeenAt: subject.firstSeenAt, lastSeenAt: subject.lastSeenAt, pending: subject.pending,
+      facts: subject.facts, episodes: subject.episodes });
+    const semantic = botMemorySemanticService.status();
+    let limit = 200, truncated = false;
+    const build = (): Omit<SharedBotMemoryDto, 'requestId'> => ({ kind: 'bot.memory', botId, settings: overview.settings,
+      semantic: { state: semantic.state, progress: semantic.progress, sizeBytes: semantic.sizeBytes }, totals: overview.totals,
+      owner: overview.owner ? person(overview.owner) : null, ownerMemories: (ownerDetail?.memories ?? []).slice(0, limit).map(item),
+      procedures: overview.procedures.slice(0, limit).map(item), contacts: overview.contacts.slice(0, limit).map(person),
+      subject: detail ? { subject: person(detail.subject), memories: detail.memories.slice(0, limit).map(item) } : null,
+      hits: hits ? hits.map(hit => ({ ...item(hit), subjectLabel: hit.subjectLabel, subjectKind: hit.subjectKind })) : null, truncated });
+    let page = build();
+    // Shorter lists, never a broken frame: the guest is told the view was shortened.
+    while (Buffer.byteLength(JSON.stringify(page)) > MAX_PLAINTEXT_BYTES - 16 * 1024 && limit > 5) { limit = Math.floor(limit / 2); truncated = true; page = build(); }
     assertSharedProjectionSafe(page);
     return page;
   }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { ArrowLeft, Brain, CircleAlert, History, Lightbulb, ListChecks, LoaderCircle, Pencil, Pin, PinOff, Plus, Search, ShieldCheck, Trash2, UserRound, Users } from '@lucide/svelte';
+  import { ArrowLeft, Brain, CircleAlert, History, Lightbulb, ListChecks, LoaderCircle, Pencil, Pin, PinOff, Plus, Search, ShieldCheck, Sparkles, Trash2, UserRound, Users } from '@lucide/svelte';
+  import { Progress } from '$lib/components/ui/progress';
   import { Button } from '$lib/components/ui/button';
   import { Badge } from '$lib/components/ui/badge';
   import { Input } from '$lib/components/ui/input';
@@ -28,6 +29,7 @@
   let view = $state<View>('owner'), query = $state(''), hits = $state<BotMemorySearchHit[] | null>(null), searching = $state(false);
   let draft = $state<Draft | null>(null), saving = $state(false), error = $state(''), dialogError = $state('');
   let pendingDelete = $state<BotMemoryItem | null>(null), pendingForget = $state<BotMemorySubjectSummary | null>(null);
+  let confirmSemanticOff = $state(false), semanticBusy = $state(false);
   let generation = 0, cardWidth = $state(0);
   const commands = $derived(`/api/agent-room/workspaces/${encodeURIComponent(workspaceId)}/bots`);
   const settings = $derived(overview?.settings ?? { enabled: true, customers: true, retentionDays: 365 as const });
@@ -67,12 +69,22 @@
     untrack(() => { overview = null; owner = null; contact = null; hits = null; query = ''; view = 'owner'; loading = true; failed = false; void load(id); });
   });
 
-  // Conversations are organized a little after they pause; refresh while some are waiting.
+  // Conversations are organized a little after they pause, and the meaning model downloads in the background:
+  // refresh while either is in progress.
   $effect(() => {
-    if (!overview?.totals.pending) return;
-    const timer = setTimeout(() => void load(), 8_000);
+    const downloading = overview?.semantic.state === 'downloading';
+    if (!overview?.totals.pending && !downloading) return;
+    const timer = setTimeout(() => void load(), downloading ? 1_500 : 8_000);
     return () => clearTimeout(timer);
   });
+
+  const megabytes = (bytes: number) => `${new Intl.NumberFormat(localeState.current, { maximumFractionDigits: 0 }).format(bytes / 1_000_000)} MB`;
+  async function semantic(enable: boolean) {
+    semanticBusy = true; error = '';
+    try { await botApi(commands, { command: 'memory_semantic', enable }); await load(); }
+    catch { error = m['bots.memory_semantic_failed'](); }
+    finally { semanticBusy = false; }
+  }
 
   // Search as the owner types, after a short pause.
   $effect(() => {
@@ -230,6 +242,30 @@
     </div>
   </div>
 
+  {#if overview}
+    {@const meaning = overview.semantic}
+    <div class="semantic" data-testid="bot-memory-semantic" data-state={meaning.state}>
+      <span class="semantic-icon" aria-hidden="true"><Sparkles size={16} /></span>
+      <div class="min-w-0 flex-1">
+        <b>{m['bots.memory_semantic_title']()}</b>
+        <p role={meaning.state === 'failed' ? 'alert' : undefined}>{
+          meaning.state === 'ready' ? m['bots.memory_semantic_ready']()
+          : meaning.state === 'downloading' ? m['bots.memory_semantic_downloading']({ progress: meaning.progress })
+          : meaning.state === 'failed' ? m['bots.memory_semantic_failed']()
+          : m['bots.memory_semantic_off']({ size: megabytes(meaning.sizeBytes) })}</p>
+        {#if meaning.state === 'downloading'}<Progress value={meaning.progress} max={100} class="mt-2" aria-label={m['bots.memory_semantic_title']()} />{/if}
+      </div>
+      {#if meaning.state === 'ready'}
+        <Button type="button" size="sm" variant="ghost" disabled={semanticBusy} onclick={() => (confirmSemanticOff = true)}>{m['bots.memory_semantic_disable']()}</Button>
+      {:else if meaning.state === 'downloading'}
+        <Button type="button" size="sm" variant="ghost" disabled={semanticBusy} onclick={() => void semantic(false)}>{m['bots.cancel']()}</Button>
+      {:else}
+        <Button type="button" size="sm" variant="outline" disabled={semanticBusy} data-testid="bot-memory-semantic-enable" onclick={() => void semantic(true)}>
+          {meaning.state === 'failed' ? m['bots.memory_semantic_retry']() : m['bots.memory_semantic_enable']({ size: megabytes(meaning.sizeBytes) })}</Button>
+      {/if}
+    </div>
+  {/if}
+
   {#if loading}
     <p class="hint" role="status"><LoaderCircle size={14} class="mr-1 inline animate-spin" />{m['bots.memory_loading']()}</p>
   {:else if failed && !overview}
@@ -375,6 +411,19 @@
   </AlertDialog.Content>
 </AlertDialog.Root>
 
+<AlertDialog.Root open={confirmSemanticOff} onOpenChange={open => { if (!open) confirmSemanticOff = false; }}>
+  <AlertDialog.Content>
+    <AlertDialog.Header>
+      <AlertDialog.Title>{m['bots.memory_semantic_disable_title']()}</AlertDialog.Title>
+      <AlertDialog.Description>{m['bots.memory_semantic_disable_body']()}</AlertDialog.Description>
+    </AlertDialog.Header>
+    <AlertDialog.Footer>
+      <AlertDialog.Cancel>{m['bots.cancel']()}</AlertDialog.Cancel>
+      <AlertDialog.Action onclick={() => { confirmSemanticOff = false; void semantic(false); }}>{m['bots.memory_semantic_disable']()}</AlertDialog.Action>
+    </AlertDialog.Footer>
+  </AlertDialog.Content>
+</AlertDialog.Root>
+
 <AlertDialog.Root open={pendingForget !== null} onOpenChange={open => { if (!open) pendingForget = null; }}>
   <AlertDialog.Content>
     <AlertDialog.Header>
@@ -405,6 +454,13 @@
   .setting.muted { opacity: .6; }
   .notice { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 12px; line-height: 1.5; color: var(--app-text-soft); }
   .notice :global(svg) { margin-top: 2px; flex: none; }
+  .semantic { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 14px; border: 1px solid var(--app-border); border-radius: 10px; }
+  .semantic[data-state='ready'] { border-color: color-mix(in srgb, var(--app-success) 35%, var(--app-border)); }
+  .semantic b { font-size: 13px; font-weight: 600; }
+  .semantic p { margin: 2px 0 0; font-size: 12px; line-height: 1.5; color: var(--app-text-muted); text-wrap: pretty; }
+  .semantic[data-state='failed'] p { color: var(--app-danger); }
+  .semantic-icon { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--app-accent-soft); color: var(--app-accent); }
+  .semantic > div { flex: 1 1 220px; }
   .stats { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 0; font-size: 12px; color: var(--app-text-muted); font-variant-numeric: tabular-nums; }
   .pending { display: inline-flex; align-items: center; gap: 6px; color: var(--app-text-soft); }
   .search { position: relative; }

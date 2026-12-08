@@ -1,6 +1,7 @@
 import { z } from '@beeblock/svelar/validation';
 import { BOT_AVATAR_COLORS, BOT_AVATAR_FACES, BOT_AVATAR_SHAPES } from '$lib/modules/agent-room/domain/bot-avatar.js';
 import { MAX_CHANNEL_BODY } from '$lib/modules/agent-room/domain/channels.js';
+import { BOT_MEMORY } from '$lib/modules/agent-room/domain/bot-memory.js';
 
 export const collaborationRoleSchema = z.enum(['viewer', 'collaborator', 'operator', 'administrator']);
 
@@ -174,9 +175,34 @@ const botUpdateCommandSchema = z.object({
   ownerApprovals: z.boolean().optional(),
 }).strict();
 
+/** A bot's long-term memory from the remote; the same rules as the app's Memory tab apply on the host. */
+const memoryTitle = z.string().trim().min(1).max(BOT_MEMORY.maxTitleCharacters);
+const memoryContent = z.string().trim().min(1).max(BOT_MEMORY.maxContentCharacters);
+const botMemorySettingsCommandSchema = z.object({
+  type: z.literal('bot.memory.settings'), botId: z.string().uuid(), enabled: z.boolean(), customers: z.boolean(),
+  retentionDays: z.union([z.literal(90), z.literal(180), z.literal(365), z.literal(730), z.literal(0)]),
+}).strict();
+const botMemoryCreateCommandSchema = z.object({
+  type: z.literal('bot.memory.create'), botId: z.string().uuid(), subjectId: z.string().uuid().nullish(), kind: z.enum(['fact', 'procedure']),
+  title: memoryTitle, content: memoryContent, pinned: z.boolean().optional(), withCustomers: z.boolean().optional(),
+}).strict();
+const botMemoryUpdateCommandSchema = z.object({
+  type: z.literal('bot.memory.update'), botId: z.string().uuid(), memoryId: z.string().uuid(), memoryRevision: z.number().int().min(1),
+  title: memoryTitle.optional(), content: memoryContent.optional(), pinned: z.boolean().optional(), withCustomers: z.boolean().optional(),
+}).strict();
+const botMemoryDeleteCommandSchema = z.object({ type: z.literal('bot.memory.delete'), botId: z.string().uuid(), memoryId: z.string().uuid() }).strict();
+const botMemoryForgetCommandSchema = z.object({ type: z.literal('bot.memory.forget'), botId: z.string().uuid(), subjectId: z.string().uuid() }).strict();
+const botMemorySemanticCommandSchema = z.object({ type: z.literal('bot.memory.semantic'), enable: z.boolean() }).strict();
+
 export const collaborationCommandSchema = z.discriminatedUnion('type', [
   chatPostCommandSchema,
   botUpdateCommandSchema,
+  botMemorySettingsCommandSchema,
+  botMemoryCreateCommandSchema,
+  botMemoryUpdateCommandSchema,
+  botMemoryDeleteCommandSchema,
+  botMemoryForgetCommandSchema,
+  botMemorySemanticCommandSchema,
   attentionDecisionCommandSchema,
   attentionAnswerCommandSchema,
   taskCreateCommandSchema,
@@ -206,6 +232,14 @@ export const chatReadCommandSchema = z.object({
   channel: chatChannelSchema,
   before: z.string().datetime().nullish(),
   beforeId: z.string().uuid().nullish(),
+}).strict();
+
+/** One bot's memory overview, a person's memories (`subjectId`) and search hits (`query`); answered by the session. */
+export const botMemoryReadCommandSchema = z.object({
+  type: z.literal('bot.memory.read'),
+  botId: z.string().uuid(),
+  subjectId: z.string().uuid().nullish(),
+  query: z.string().trim().max(BOT_MEMORY.maxQueryCharacters).nullish(),
 }).strict();
 
 export const executeCollaborationCommandSchema = z.object({

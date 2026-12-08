@@ -38,6 +38,30 @@ runtime derived from `uniffi-bindgen-react-native`. Preserve the dependency's
 notices when distributing its unmodified binaries. The SDK package version does
 not imply acceptance of every operating system, application or input route.
 
+## Bot Memory Meaning Search
+
+Orkestrai downloads this model only after the owner turns on meaning-based
+search in a bot's Memory tab, verifies it by size and SHA-256, and runs it
+locally.
+
+### multilingual-e5-small
+
+- Purpose: multilingual sentence embeddings for searching bot memories by meaning
+- Copyright: Liang Wang, Nan Yang, Xiaolong Huang, Linjun Yang, Rangan Majumder, Furu Wei and contributors
+- License: MIT
+- Model card: <https://huggingface.co/intfloat/multilingual-e5-small>
+- ONNX export used (int8, pinned revision): <https://huggingface.co/Xenova/multilingual-e5-small>
+
+The model's authors do not endorse Orkestrai.
+
+### ONNX Runtime Web
+
+- Purpose: local WebAssembly inference of the embedding model, with no native module
+- Package: `onnxruntime-web` 1.31.1
+- Copyright: Microsoft Corporation
+- License: MIT
+- Source: <https://github.com/microsoft/onnxruntime>
+
 ## Embedded Voice
 
 Orkestrai downloads voice models only after user confirmation and executes them

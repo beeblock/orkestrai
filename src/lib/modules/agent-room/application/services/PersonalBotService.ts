@@ -328,6 +328,10 @@ export class PersonalBotService {
         return input.command === 'knowledge_list' ? botKnowledgeService.overview(workspaceId, input.nodeId)
           : botKnowledgeService.searchForAgent(workspaceId, input.nodeId, input.query, input.limit);
       }
+      case 'memory_semantic': {
+        const { botMemorySemanticService } = await import('./BotMemorySemanticService.js');
+        return input.enable ? botMemorySemanticService.enable() : botMemorySemanticService.disable();
+      }
       case 'memory_search':
       case 'memory_save':
       case 'memory_forget':

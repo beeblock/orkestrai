@@ -29,7 +29,12 @@ import { sharedWorkspaceQuery } from '../queries/SharedWorkspaceQuery.js';
 // them; everything else must match the share revision the guest last saw.
 const REVISION_FREE_COMMANDS = new Set<CollaborationCommand['type']>([
   'chat.post', 'leader.message', 'agent.message', 'attention.answer', 'attention.decide', 'bot.update',
+  // Memory edits carry their own memory revision; settings and removals are idempotent.
+  'bot.memory.settings', 'bot.memory.create', 'bot.memory.update', 'bot.memory.delete', 'bot.memory.forget', 'bot.memory.semantic',
 ]);
+
+type MemoryCommand = Extract<CollaborationCommand, { type: `bot.memory.${string}` }>;
+const isMemoryCommand = (command: CollaborationCommand): command is MemoryCommand => command.type.startsWith('bot.memory.');
 
 /**
  * Whether a command reaches a personal bot: its conversation, a bot group, the bot as an agent,
@@ -55,7 +60,7 @@ async function reachesBot(workspaceId: string, command: CollaborationCommand): P
     const channel = typeof item?.action?.channel === 'string' ? item.action.channel : '';
     return channel.startsWith('dm:') && isBot(channel.slice(3));
   }
-  return command.type === 'bot.update';
+  return command.type === 'bot.update' || command.type.startsWith('bot.memory.');
 }
 
 export class SharedWorkspaceCommandBus {
@@ -128,7 +133,40 @@ export class SharedWorkspaceCommandBus {
       });
       return { commandId: row.id, accepted: true, revision, result: row.result, errorCode: null };
     } catch (error) {
-      return reject('COMMAND_FAILED', { reason: error instanceof Error ? error.message : String(error) });
+      const reason = error instanceof Error ? error.message : String(error);
+      // Memory rules the remote can explain (a secret, a stale edit, memory turned off) keep their own code.
+      return reject(/^BOT_MEMORY_[A-Z_]{1,40}$/.test(reason) ? reason : 'COMMAND_FAILED', { reason });
+    }
+  }
+
+  /** A remote administrator with `bots.use` edits a bot's memory as the owner does in the app's Memory tab. */
+  private async memory(workspaceId: string, command: MemoryCommand): Promise<Record<string, unknown>> {
+    const run = (input: Record<string, unknown>) => personalBotService.execute(PersonalBotCommandDto.from(workspaceId, input, null));
+    switch (command.type) {
+      case 'bot.memory.settings':
+        await run({ command: 'memory_settings', nodeId: command.botId, settings: { enabled: command.enabled, customers: command.customers, retentionDays: command.retentionDays } });
+        return { botId: command.botId };
+      case 'bot.memory.create': {
+        const saved = await run({ command: 'memory_create', nodeId: command.botId, kind: command.kind, title: command.title, content: command.content,
+          pinned: command.pinned ?? false, withCustomers: command.withCustomers ?? false, ...(command.subjectId ? { subjectId: command.subjectId } : {}) }) as { id: string };
+        return { botId: command.botId, memoryId: saved.id };
+      }
+      case 'bot.memory.update':
+        await run({ command: 'memory_update', nodeId: command.botId, id: command.memoryId, revision: command.memoryRevision,
+          ...(command.title !== undefined ? { title: command.title } : {}), ...(command.content !== undefined ? { content: command.content } : {}),
+          ...(command.pinned !== undefined ? { pinned: command.pinned } : {}), ...(command.withCustomers !== undefined ? { withCustomers: command.withCustomers } : {}) });
+        return { botId: command.botId, memoryId: command.memoryId };
+      case 'bot.memory.delete':
+        await run({ command: 'memory_delete', nodeId: command.botId, id: command.memoryId });
+        return { botId: command.botId, memoryId: command.memoryId };
+      case 'bot.memory.forget':
+        await run({ command: 'memory_forget_subject', nodeId: command.botId, subjectId: command.subjectId });
+        return { botId: command.botId };
+      case 'bot.memory.semantic': {
+        const { botMemorySemanticService } = await import('$lib/modules/agent-room/application/services/BotMemorySemanticService.js');
+        const status = command.enable ? botMemorySemanticService.enable() : await botMemorySemanticService.disable();
+        return { state: status.state };
+      }
     }
   }
 
@@ -206,6 +244,7 @@ export class SharedWorkspaceCommandBus {
       }
       return { botId: command.botId };
     }
+    if (isMemoryCommand(command)) return this.memory(workspaceId, command);
     if (command.type === 'chat.post') {
       const posted = await channelService.postOwner(workspaceId, command.channel, { body: command.body, replyToId: command.replyToId ?? null, via: 'remote' });
       return { messageId: posted.message.id, delivered: posted.delivered.every((entry) => entry.ok) };

@@ -34,6 +34,12 @@ const COMMAND_SCOPE = {
   'attention.answer': 'approvals.decide',
   'chat.post': 'agents.message',
   'bot.update': 'bots.use',
+  'bot.memory.settings': 'bots.use',
+  'bot.memory.create': 'bots.use',
+  'bot.memory.update': 'bots.use',
+  'bot.memory.delete': 'bots.use',
+  'bot.memory.forget': 'bots.use',
+  'bot.memory.semantic': 'bots.use',
 } as const satisfies Record<string, CollaborationScope>;
 
 export class CollaborationPolicy {

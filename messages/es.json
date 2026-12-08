@@ -7128,5 +7128,15 @@
   "bots.memory_count_procedures_one": "{count} forma de trabajar",
   "bots.memory_count_procedures_other": "{count} formas de trabajar",
   "bots.memory_count_conversations_one": "{count} conversación",
-  "bots.memory_count_conversations_other": "{count} conversaciones"
+  "bots.memory_count_conversations_other": "{count} conversaciones",
+  "bots.memory_semantic_title": "Búsqueda por significado",
+  "bots.memory_semantic_off": "Encuentra recuerdos dichos con otras palabras o en otro idioma, como \"cuándo cumplo años\" → cumpleaños. Funciona en este equipo; el modelo de {size} se descarga una vez y sirve para todos los bots.",
+  "bots.memory_semantic_downloading": "Descargando el modelo… {progress}%",
+  "bots.memory_semantic_ready": "Activada. Los recuerdos se encuentran por el sentido, no solo por las palabras, en todos los bots de este equipo.",
+  "bots.memory_semantic_failed": "No se pudo descargar el modelo. Revisa la conexión a internet e inténtalo de nuevo.",
+  "bots.memory_semantic_enable": "Activar ({size})",
+  "bots.memory_semantic_retry": "Intentar de nuevo",
+  "bots.memory_semantic_disable": "Desactivar",
+  "bots.memory_semantic_disable_title": "¿Desactivar la búsqueda por significado?",
+  "bots.memory_semantic_disable_body": "El modelo se borra de este equipo y la búsqueda vuelve a usar solo las palabras. Puedes activarla de nuevo cuando quieras."
 }

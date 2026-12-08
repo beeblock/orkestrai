@@ -300,6 +300,67 @@ export type SharedChatPageDto = {
   hasOlder: boolean;
 };
 
+/** One memory of a personal bot as a remote administrator with `bots.use` sees it. */
+export type SharedBotMemoryItemDto = {
+  id: string;
+  subjectId: string;
+  kind: 'fact' | 'episode' | 'procedure';
+  title: string;
+  content: string;
+  origin: 'conversation' | 'owner' | 'bot';
+  pinned: boolean;
+  /** Procedures only: also followed in customer chats. */
+  withCustomers: boolean;
+  /** Optimistic revision for `bot.memory.update`. */
+  revision: number;
+  occurredAt: string;
+  updatedAt: string;
+};
+/** The owner, or one contact in one chat. Never carries phone numbers or chat identities. */
+export type SharedBotMemorySubjectDto = {
+  id: string;
+  kind: 'owner' | 'contact';
+  /** whatsapp, telegram, slack, simulator, app or group. */
+  channel: string;
+  label: string;
+  status: 'active' | 'opted_out';
+  firstSeenAt: string;
+  lastSeenAt: string;
+  /** Exchanges waiting to be organized into memory. */
+  pending: number;
+  facts: number;
+  episodes: number;
+};
+/** Local meaning-based search shared by every bot on the host. */
+export type SharedBotMemorySemanticDto = {
+  state: 'off' | 'downloading' | 'ready' | 'failed';
+  /** 0-100 while downloading. */
+  progress: number;
+  /** Download size, for the activation prompt. */
+  sizeBytes: number;
+};
+/** The answer to `bot.memory.read`, sent to the requesting guest as an `event`. */
+export type SharedBotMemoryDto = {
+  kind: 'bot.memory';
+  requestId: string;
+  botId: string;
+  settings: { enabled: boolean; customers: boolean; retentionDays: 90 | 180 | 365 | 730 | 0 };
+  semantic: SharedBotMemorySemanticDto;
+  totals: { facts: number; episodes: number; procedures: number; contacts: number; pending: number };
+  owner: SharedBotMemorySubjectDto | null;
+  /** The owner's facts and earlier conversations, newest first (bounded). */
+  ownerMemories: SharedBotMemoryItemDto[];
+  procedures: SharedBotMemoryItemDto[];
+  /** Most recently seen first (bounded). */
+  contacts: SharedBotMemorySubjectDto[];
+  /** Present when the read named a person. */
+  subject: { subject: SharedBotMemorySubjectDto; memories: SharedBotMemoryItemDto[] } | null;
+  /** Present when the read carried a search query. */
+  hits: Array<SharedBotMemoryItemDto & { subjectLabel: string; subjectKind: 'owner' | 'contact' }> | null;
+  /** True when lists were shortened to fit one frame. */
+  truncated: boolean;
+};
+
 export type CollaborationCommand =
   | { type: 'task.create'; title: string; description?: string | null; status?: string; assigneeNodeId?: string | null }
   | { type: 'task.update'; taskId: string; title?: string; description?: string | null; status?: string; assigneeNodeId?: string | null }
@@ -319,14 +380,22 @@ export type CollaborationCommand =
   | { type: 'attention.decide'; itemId: string; decision: 'approve' | 'reject' }
   | { type: 'attention.answer'; itemId: string; text: string }
   | { type: 'chat.post'; channel: string; body: string; replyToId?: string | null }
-  | { type: 'bot.update'; botId: string; avatar?: Extract<import('$lib/modules/agent-room/domain/bot-avatar.js').BotAvatar, { kind: 'mascot' }>; ownerApprovals?: boolean };
+  | { type: 'bot.update'; botId: string; avatar?: Extract<import('$lib/modules/agent-room/domain/bot-avatar.js').BotAvatar, { kind: 'mascot' }>; ownerApprovals?: boolean }
+  | { type: 'bot.memory.settings'; botId: string; enabled: boolean; customers: boolean; retentionDays: 90 | 180 | 365 | 730 | 0 }
+  | { type: 'bot.memory.create'; botId: string; subjectId?: string | null; kind: 'fact' | 'procedure'; title: string; content: string; pinned?: boolean; withCustomers?: boolean }
+  | { type: 'bot.memory.update'; botId: string; memoryId: string; memoryRevision: number; title?: string; content?: string; pinned?: boolean; withCustomers?: boolean }
+  | { type: 'bot.memory.delete'; botId: string; memoryId: string }
+  | { type: 'bot.memory.forget'; botId: string; subjectId: string }
+  | { type: 'bot.memory.semantic'; enable: boolean };
 
 /**
  * A read a guest sends in a `command` frame. The session answers it directly
  * (an `event` with the data, then the result) without a share revision, since
  * it changes nothing on the host.
  */
-export type CollaborationReadCommand = { type: 'chat.read'; channel: string; before?: string | null; beforeId?: string | null };
+export type CollaborationReadCommand =
+  | { type: 'chat.read'; channel: string; before?: string | null; beforeId?: string | null }
+  | { type: 'bot.memory.read'; botId: string; subjectId?: string | null; query?: string | null };
 
 export type CollaborationCommandResult = {
   commandId: string;

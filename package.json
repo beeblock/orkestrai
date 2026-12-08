@@ -159,6 +159,7 @@
     "monaco-editor": "^0.57.0",
     "mysql2": "^3.24.6",
     "node-pty": "^1.1.0",
+    "onnxruntime-web": "1.31.1",
     "openapi-sampler": "^1.7.9",
     "paneforge": "^1.0.2",
     "parse5": "^8.0.1",
@@ -270,6 +271,7 @@
       "src/lib/modules/agent-room/application/adapters/interactive-startup.ts",
       "src/lib/modules/agent-room/infrastructure/voice/**",
       "src/lib/modules/agent-room/infrastructure/knowledge/**",
+      "src/lib/modules/agent-room/infrastructure/embeddings/*.mjs",
       "src/lib/modules/agent-room/infrastructure/agent-path.ts",
       "src/lib/modules/agent-room/infrastructure/background-startup.ts",
       "src/lib/modules/agent-room/infrastructure/codex-mcp-config.ts",
@@ -291,7 +293,12 @@
       "!node_modules/layerchart/**/*",
       "!node_modules/bits-ui/**/*",
       "!node_modules/pusher-js/**/*",
-      "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
+      "!node_modules/@anthropic-ai/claude-agent-sdk-*/**",
+      "!node_modules/onnxruntime-web/lib/**",
+      "!node_modules/onnxruntime-web/dist/*.map",
+      "!node_modules/onnxruntime-web/dist/ort.{all,webgl,webgpu,jspi,wasm,bundle,min}*",
+      "!node_modules/onnxruntime-web/dist/ort.{js,mjs}",
+      "!node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.{jsep,asyncify,jspi}.*"
     ],
     "mac": {
       "category": "public.app-category.developer-tools",

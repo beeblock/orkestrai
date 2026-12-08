@@ -2,6 +2,7 @@ import { uuidv7 } from '@beeblock/svelar/support';
 import { Connection } from '@beeblock/svelar/database';
 import { AgentBotMemory } from '../../domain/models/AgentBotMemory.js';
 import { AgentBotMemorySubject } from '../../domain/models/AgentBotMemorySubject.js';
+import { AgentBotMemoryVector } from '../../domain/models/AgentBotMemoryVector.js';
 import { BOT_MEMORY, type BotMemoryKind, type BotMemoryOrigin } from '../../domain/bot-memory.js';
 import type { BotMemoryItem, BotMemorySubjectSummary } from '../../contracts/schemas/bot-memory.schema.js';
 
@@ -204,8 +205,38 @@ export class BotMemoryRepository {
     await memories(workspaceId, nodeId).where('status', 'archived').where('updated_at', '<', cutoff).delete();
   }
 
+  /** Stored meaning vectors of one bot's memories for one model, with the text hash each was made from. */
+  async vectors(workspaceId: string, nodeId: string, model: string): Promise<Map<string, { hash: string; vector: Float32Array }>> {
+    const rows = await AgentBotMemoryVector.query().where('workspace_id', workspaceId).where('node_id', nodeId).where('model', model).limit(20_000).get();
+    const vectors = new Map<string, { hash: string; vector: Float32Array }>();
+    for (const row of rows) {
+      const raw = row.getAttribute('vector') as Uint8Array | null;
+      if (!raw || raw.byteLength % 4) continue;
+      const copy = new Uint8Array(raw.byteLength); copy.set(raw);
+      vectors.set(String(row.getAttribute('memory_id')), { hash: String(row.getAttribute('content_hash')), vector: new Float32Array(copy.buffer) });
+    }
+    return vectors;
+  }
+
+  /** Which memories already have a vector for this model, and from which text (no vector bytes read). */
+  async vectorHashes(workspaceId: string, nodeId: string, model: string): Promise<Map<string, string>> {
+    const rows = await AgentBotMemoryVector.query().select('memory_id', 'content_hash').where('workspace_id', workspaceId).where('node_id', nodeId).where('model', model).limit(20_000).get();
+    return new Map(rows.map(row => [String(row.getAttribute('memory_id')), String(row.getAttribute('content_hash'))]));
+  }
+
+  async saveVector(input: { memoryId: string; workspaceId: string; nodeId: string; model: string; hash: string; vector: Float32Array }): Promise<void> {
+    await Connection.transaction(async () => {
+      await AgentBotMemoryVector.query().where('memory_id', input.memoryId).delete();
+      if (!await AgentBotMemory.query().where('id', input.memoryId).first()) return;
+      await AgentBotMemoryVector.create({ memory_id: input.memoryId, workspace_id: input.workspaceId, node_id: input.nodeId, model: input.model,
+        dimensions: input.vector.length, vector: Buffer.from(input.vector.buffer, input.vector.byteOffset, input.vector.byteLength), content_hash: input.hash,
+        created_at: new Date().toISOString() });
+    });
+  }
+
   async removeNode(workspaceId: string, nodeId: string): Promise<void> {
     await Connection.transaction(async () => {
+      await AgentBotMemoryVector.query().where('workspace_id', workspaceId).where('node_id', nodeId).delete();
       await memories(workspaceId, nodeId).delete();
       await subjects(workspaceId, nodeId).delete();
     });

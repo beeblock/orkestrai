@@ -34,8 +34,10 @@ export const botMemoryCommandSchemas = [
     title: title.optional(), content: content.optional(), pinned: z.boolean().optional(), withCustomers: z.boolean().optional() }).strict(),
   z.object({ command: z.literal('memory_delete'), nodeId: z.string().uuid(), id: z.string().uuid() }).strict(),
   z.object({ command: z.literal('memory_forget_subject'), nodeId: z.string().uuid(), subjectId: z.string().uuid() }).strict(),
+  /** Turns meaning-based search on (one verified download) or off (removes the model) for every bot. */
+  z.object({ command: z.literal('memory_semantic'), enable: z.boolean() }).strict(),
 ] as const;
-export const BOT_MEMORY_OWNER_COMMANDS = ['memory_overview', 'memory_subject', 'memory_settings', 'memory_create', 'memory_update', 'memory_delete', 'memory_forget_subject'] as const;
+export const BOT_MEMORY_OWNER_COMMANDS = ['memory_overview', 'memory_subject', 'memory_settings', 'memory_create', 'memory_update', 'memory_delete', 'memory_forget_subject', 'memory_semantic'] as const;
 export const BOT_MEMORY_AGENT_COMMANDS = ['memory_search', 'memory_save', 'memory_forget'] as const;
 
 export type BotMemoryItem = {
@@ -50,6 +52,8 @@ export type BotMemorySubjectSummary = {
 };
 export type BotMemoryOverview = {
   settings: BotMemorySettings;
+  /** Meaning-based search, shared by all bots on this computer. */
+  semantic: { state: 'off' | 'downloading' | 'ready' | 'failed'; progress: number; sizeBytes: number; error: string | null };
   owner: BotMemorySubjectSummary | null;
   procedures: BotMemoryItem[];
   contacts: BotMemorySubjectSummary[];

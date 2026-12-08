@@ -12,6 +12,7 @@ import { directChannel, type ChannelBinding, type ChannelMessage } from '../../d
 import { knowledgeTokens } from '../../domain/bot-knowledge.js';
 import type { TerminalNodePayload } from '../../domain/types.js';
 import { redactAutonomyValue } from './AutonomyPolicyService.js';
+import { botMemorySemanticService } from './BotMemorySemanticService.js';
 
 /** A tool-free model call made with the bot's own provider and account; null when the bot is not running. */
 export type BotMemorySideCall = (workspaceId: string, nodeId: string, input: { instructions: string; prompt: string; signal: AbortSignal }) => Promise<string | null>;
@@ -122,6 +123,8 @@ export class BotMemoryService {
     this.sweeping = true;
     try {
       for (const subject of await botMemoryRepository.due(new Date().toISOString())) await this.consolidate(subject).catch(() => undefined);
+      // New and edited memories get their meaning vectors in the background while the model is on.
+      await botMemorySemanticService.indexIfNeeded().catch(() => undefined);
       if (Date.now() - this.lastHousekeeping > 3_600_000) { this.lastHousekeeping = Date.now(); await this.housekeeping(); }
     } finally { this.sweeping = false; }
   }
@@ -172,6 +175,7 @@ export class BotMemoryService {
         await this.apply(fresh, parsed, refs, messages);
         await botMemoryRepository.consume(fresh, ids, new Date().toISOString());
       });
+      botMemorySemanticService.markDirty();
       return 'done';
     } finally { this.running.delete(subject.id); }
   }
@@ -235,7 +239,7 @@ export class BotMemoryService {
     const query = `${source.body}\n${typeof (source.meta.quote as { text?: unknown } | undefined)?.text === 'string' ? (source.meta.quote as { text: string }).text : ''}`;
     const facts = withinBudget(stored.filter(item => item.kind === 'fact')
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt)), BOT_MEMORY.context.facts, item => item.title.length + item.content.length + 24);
-    const episodes = this.episodes(stored.filter(item => item.kind === 'episode'), query, 4, 3);
+    const episodes = await this.episodes(workspaceId, nodeId, stored.filter(item => item.kind === 'episode'), query, 4, 3);
     const included = [...facts, ...episodes];
     void botMemoryRepository.markRecalled(workspaceId, nodeId, included.map(item => item.id)).catch(() => undefined);
     return { subjectId: subject.id, name: subject.label, since: memoryDate(subject.firstSeenAt),
@@ -245,11 +249,30 @@ export class BotMemoryService {
   }
 
   /** The latest episodes plus the most relevant older ones, in chronological order. */
-  private episodes(items: BotMemoryItem[], query: string, latest: number, relevant: number): BotMemoryItem[] {
+  private async episodes(workspaceId: string, nodeId: string, items: BotMemoryItem[], query: string, latest: number, relevant: number): Promise<BotMemoryItem[]> {
     const recent = [...items].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).slice(0, latest);
-    const related = rankBotMemories(items.filter(item => !recent.includes(item)), query, { limit: relevant }).map(hit => hit.document);
+    const related = (await this.rank(workspaceId, nodeId, items.filter(item => !recent.includes(item)), query, relevant)).map(hit => hit.document);
     return withinBudget([...recent, ...related], BOT_MEMORY.context.episodes, item => item.title.length + item.content.length + 24)
       .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+  }
+
+  /**
+   * Keyword (BM25 over titles, contents and saved synonyms) and meaning matches, fused by rank
+   * (reciprocal rank fusion, k=60). Keywords alone while the meaning model is off or slow.
+   */
+  private async rank<T extends BotMemoryItem>(workspaceId: string, nodeId: string, items: T[], query: string, limit: number): Promise<Array<{ document: T; score: number }>> {
+    const lexical = rankBotMemories(items, query, { limit: 40 });
+    const semantic = await botMemorySemanticService.similar(workspaceId, nodeId, items, query, 20).catch(() => []);
+    if (!semantic.length) return lexical.slice(0, limit);
+    const fused = new Map<string, { document: T; score: number }>();
+    const add = (document: T, rank: number) => {
+      const entry = fused.get(document.id) ?? { document, score: 0 };
+      entry.score += 1 / (60 + rank);
+      fused.set(document.id, entry);
+    };
+    lexical.forEach((hit, index) => add(hit.document, index + 1));
+    semantic.forEach((hit, index) => add(hit.document, index + 1));
+    return [...fused.values()].sort((a, b) => b.score - a.score).slice(0, limit);
   }
 
   /** The public `memory_search` tool: the writing customer's own memory only. */
@@ -260,7 +283,7 @@ export class BotMemoryService {
     const after = date(args.after), before = date(args.before);
     const items = (await botMemoryRepository.memoriesOf(workspaceId, nodeId, subjectId)).filter(item => item.kind !== 'procedure'
       && (!after || memoryDate(item.occurredAt) >= after) && (!before || memoryDate(item.occurredAt) <= before));
-    const hits = rankBotMemories(items.map(item => ({ ...item })), query, { limit: 8 });
+    const hits = await this.rank(workspaceId, nodeId, items, query, 8);
     return hits.map(({ document }) => ({ type: document.kind, date: memoryDate(document.kind === 'episode' ? document.occurredAt : document.updatedAt), title: document.title, content: document.content }));
   }
 
@@ -287,19 +310,19 @@ export class BotMemoryService {
     if (!all.length) return '';
     const text = query.slice(-2_000);
     const mine = all.filter(item => item.subjectId === owner?.id);
-    const relevantFacts = rankBotMemories(mine.filter(item => item.kind === 'fact'), text, { limit: 12 }).map(hit => hit.document);
+    const relevantFacts = (await this.rank(workspaceId, nodeId, mine.filter(item => item.kind === 'fact'), text, 12)).map(hit => hit.document);
     const facts = withinBudget([...new Set([...mine.filter(item => item.kind === 'fact' && item.pinned), ...relevantFacts,
       ...mine.filter(item => item.kind === 'fact').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))])], BOT_MEMORY.context.facts, item => item.title.length + item.content.length + 20);
     const procedures = withinBudget(all.filter(item => item.kind === 'procedure').sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt)),
       BOT_MEMORY.context.procedures, item => item.title.length + item.content.length + 8);
-    const episodes = this.episodes(mine.filter(item => item.kind === 'episode'), text, 3, 3);
+    const episodes = await this.episodes(workspaceId, nodeId, mine.filter(item => item.kind === 'episode'), text, 3, 3);
     const subjects = new Map((await botMemoryRepository.listSubjects(workspaceId, nodeId)).map(subject => [subject.id, subject]));
     // Customer memories come from what customers wrote. They join an owner turn (which has full access) only
     // for people the owner names in the message, and always as quoted data; anything else stays behind bot_memory_search.
     const words = new Set(knowledgeTokens(text));
     const named = new Set([...subjects.values()].filter(subject => subject.kind === 'contact' && subject.status === 'active'
       && knowledgeTokens(subject.label).some(token => token.length >= 3 && words.has(token))).map(subject => subject.id));
-    const customers = named.size ? withinBudget(rankBotMemories(all.filter(item => named.has(item.subjectId) && item.kind !== 'procedure'), text, { limit: 6 }).map(hit => hit.document),
+    const customers = named.size ? withinBudget((await this.rank(workspaceId, nodeId, all.filter(item => named.has(item.subjectId) && item.kind !== 'procedure'), text, 6)).map(hit => hit.document),
       BOT_MEMORY.context.contacts, item => item.title.length + item.content.length + 60) : [];
     if (!facts.length && !procedures.length && !episodes.length && !customers.length) return '';
     void botMemoryRepository.markRecalled(workspaceId, nodeId, [...facts, ...episodes, ...customers].map(item => item.id)).catch(() => undefined);
@@ -317,7 +340,7 @@ export class BotMemoryService {
     await this.requireBot(workspaceId, nodeId);
     const subjects = new Map((await botMemoryRepository.listSubjects(workspaceId, nodeId)).map(subject => [subject.id, subject]));
     const items = (await botMemoryRepository.active(workspaceId, nodeId, input.kind)).filter(item => !input.subjectId || item.subjectId === input.subjectId);
-    const ranked = input.query.trim() ? rankBotMemories(items, input.query, { limit: input.limit })
+    const ranked = input.query.trim() ? await this.rank(workspaceId, nodeId, items, input.query, input.limit)
       : items.slice(0, input.limit).map(document => ({ document, score: 0 }));
     return ranked.map(({ document, score }) => {
       const subject = subjects.get(document.subjectId);
@@ -340,8 +363,10 @@ export class BotMemoryService {
     // A way of working comes from the owner, never from what a customer said.
     if (input.kind === 'procedure' && subject.kind !== 'owner') throw new Error('BOT_MEMORY_PROCEDURE_OWNER_ONLY');
     const keywords = [...new Set((input.keywords ?? []).map(value => value.trim().toLocaleLowerCase()).filter(Boolean))].slice(0, BOT_MEMORY.maxKeywords);
-    return botMemoryRepository.create(workspaceId, nodeId, subject.id, { kind: input.kind, title: clean(input.title), content: clean(input.content), keywords,
+    const saved = await botMemoryRepository.create(workspaceId, nodeId, subject.id, { kind: input.kind, title: clean(input.title), content: clean(input.content), keywords,
       origin, pinned: origin === 'owner' && Boolean(input.pinned), withCustomers: origin === 'owner' && input.kind === 'procedure' && Boolean(input.withCustomers), occurredAt: now }, now);
+    botMemorySemanticService.markDirty();
+    return saved;
   }
 
   /** The bot hides a memory (kept 30 days, recoverable by the owner); the owner deletes it. */
@@ -361,7 +386,7 @@ export class BotMemoryService {
     const summaries = subjects.map(subject => this.summary(subject, counts.get(subject.id)));
     const owner = summaries.find(subject => subject.kind === 'owner') ?? null;
     const contacts = summaries.filter(subject => subject.kind === 'contact');
-    return { settings: bot.settings, owner, procedures, contacts,
+    return { settings: bot.settings, semantic: botMemorySemanticService.status(), owner, procedures, contacts,
       totals: { facts: summaries.reduce((sum, item) => sum + item.facts, 0), episodes: summaries.reduce((sum, item) => sum + item.episodes, 0), procedures: procedures.length,
         contacts: contacts.length, pending: summaries.reduce((sum, item) => sum + item.pending, 0) } };
   }
@@ -401,6 +426,7 @@ export class BotMemoryService {
     const saved = await botMemoryRepository.update(workspaceId, nodeId, input.id, input.revision, { title, content, pinned: input.pinned, withCustomers: input.withCustomers,
       ...(edited ? { origin: 'owner' as const } : {}) });
     if (!saved) throw new Error('BOT_MEMORY_CONFLICT');
+    if (edited) botMemorySemanticService.markDirty();
     return saved;
   }
 
