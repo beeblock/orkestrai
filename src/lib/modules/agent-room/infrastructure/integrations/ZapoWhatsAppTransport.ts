@@ -3,6 +3,7 @@ import { WaClient, createNoopLogger, type WaSendMessageContent, type WaClientOpt
 import type { WAMessage } from '@whiskeysockets/baileys';
 import type { WhatsAppTransport } from './WhatsAppTransport.js';
 import type { ZapoSecureStore } from './ZapoSecureStore.js';
+import { validWhatsAppJid } from '../../domain/whatsapp-messages.js';
 
 /** Normalize the verified Zapo API; routing, filtering and outbox stay app-owned. */
 export class ZapoWhatsAppTransport {
@@ -35,6 +36,11 @@ export class ZapoWhatsAppTransport {
       end: () => { this.shutdown = client.disconnect(); return this.shutdown; },
       groupFetchAllParticipating: async () => Object.fromEntries((await client.group.queryAllGroups()).slice(0, 1000)
         .map(group => [group.jid, { id: group.jid, subject: group.subject, owner: group.owner, participants: [] }])),
+      groupMetadata: async jid => {
+        if (!isCurrent() || blocked || this.auth.failed) throw new Error('WHATSAPP_CONNECTION_STALE');
+        const group = await client.group.queryGroupMetadata(jid);
+        return { subject: group.subject };
+      },
       sendMessage: async (jid, content, options) => {
         if (!isCurrent() || blocked || this.auth.failed) throw new Error('WHATSAPP_CONNECTION_STALE');
         let body: WaSendMessageContent;
@@ -85,6 +91,12 @@ export class ZapoWhatsAppTransport {
       const normalized: WAMessage = { key: message.key, message: message.message as unknown as WAMessage['message'],
         pushName: message.pushName, messageTimestamp: message.timestampSeconds };
       emit('messages.upsert', { type: 'notify', messages: [normalized] });
+    });
+    client.on('group', event => {
+      const id = event.groupJid ?? event.chatJid;
+      if (!isCurrent() || !['subject', 'create'].includes(event.action) || typeof id !== 'string'
+        || !validWhatsAppJid(id) || !id.endsWith('@g.us') || typeof event.subject !== 'string' || !event.subject.trim()) return;
+      emit('groups.update', [{ id, subject: event.subject.trim().slice(0, 120) }]);
     });
     client.on('mutation', mutation => {
       if (!isCurrent() || mutation.schema !== 'Contact' || mutation.operation !== 'set') return;

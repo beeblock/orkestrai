@@ -20,6 +20,7 @@ const reviewedReleases = new Map([
   ['0.57.1', ['2026-11-30T00:00:00Z', '2026-12-03T23:59:59Z']],
   ['0.58.0', ['2026-12-07T00:00:00Z', '2026-12-10T23:59:59Z']],
   ['0.59.0', ['2026-12-08T00:00:00Z', '2026-12-11T23:59:59Z']],
+  ['0.59.1', ['2026-12-09T00:00:00Z', '2026-12-11T23:59:59Z']],
 ]);
 
 /** This opt-in is a release-specific exception, not an audit bypass by severity. */
@@ -39,7 +40,7 @@ export async function verifyReviewedGuards(directory = root, now = new Date()) {
     }
   };
   scan(join(directory, 'src'));
-  if (['0.58.0', '0.59.0'].includes(manifest.version)) {
+  if (['0.58.0', '0.59.0', '0.59.1'].includes(manifest.version)) {
     const guard = readFileSync(join(directory, 'src/lib/http/request-path.ts'), 'utf8').replaceAll('\r\n', '\n');
     const hook = readFileSync(join(directory, 'src/hooks.server.ts'), 'utf8').replaceAll('\r\n', '\n');
     if (createHash('sha256').update(guard).digest('hex') !== '00591f63743f757a14f3a07ec8f043287749b68c6727db2348a66c5f0c086738'
@@ -61,7 +62,7 @@ export async function verifyReviewedGuards(directory = root, now = new Date()) {
   if (manifest.overrides.picomatch !== picoArchive || pico?.resolved !== picoArchive
     || pico.integrity !== 'sha512-5ocIfZMrFMxypoIPxauw0IAOSeLGu01vmUY5tP4oEpWy+P9hcIvOQZstx41UN4x04P8nzFpvnYi3i0FEjsaaQw=='
     || createHash('sha256').update(source).digest('hex') !== 'a63253ab6a3bd38a40d5b9970d26bf6332669048bb45ba7e0b97fb35371a05c3') throw new Error('Unverified Picomatch security source.');
-  return new Set([...remoteAdvisories, 'GHSA-fc5q-39xc-vjpf', ...(['0.58.0', '0.59.0'].includes(manifest.version) ? pathAdvisories : [])]);
+  return new Set([...remoteAdvisories, 'GHSA-fc5q-39xc-vjpf', ...(['0.58.0', '0.59.0', '0.59.1'].includes(manifest.version) ? pathAdvisories : [])]);
 }
 
 export function auditFindings(report, accepted = new Set()) {

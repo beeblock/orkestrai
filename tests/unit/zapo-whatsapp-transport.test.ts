@@ -53,6 +53,14 @@ describe('Zapo WhatsApp transport on the official local protocol server', () => 
     const pdf = (await pdfReceipt).message.documentMessage;
     expect(pdf?.fileName).toBe('test.pdf');
     expect(pdf?.contextInfo?.stanzaId).toBe(original.key.id);
+    const group = '120363000000000001@g.us';
+    server.createFakeGroup({ groupJid: group, subject: 'Beebots', participants: [peer] });
+    expect(await socket.groupMetadata(group)).toMatchObject({ subject: 'Beebots' });
+    const renamed = deferred<unknown>();
+    socket.ev.on('groups.update', updates => renamed.resolve(updates));
+    await login.sendStanza({ tag: 'notification', attrs: { from: group, id: 'GROUP-RENAME', type: 'w:gp2', participant: '5511777777777@s.whatsapp.net' },
+      content: [{ tag: 'subject', attrs: { subject: 'Beebots Support' } }] });
+    expect(await renamed.promise).toEqual([{ id: group, subject: 'Beebots Support' }]);
     await transport.close(); await auth.close();
     auth = await ZapoSecureStore.open('workspace', 'connection', vault);
     transport = new ZapoWhatsAppTransport(auth, 'connection', options);

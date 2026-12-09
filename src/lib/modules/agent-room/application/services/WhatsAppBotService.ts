@@ -55,6 +55,7 @@ type ExternalWait = {
 /** Linked-device WhatsApp. All keys and pending encrypted messages stay in desktop secure storage. */
 export class WhatsAppBotService {
   private links = new Map<string, Link>();
+  private groupNames = new WeakMap<Link, Map<string, { epoch: number; pending: boolean; retryAt: number }>>();
   /** One open question per account and chat, so an unquoted reply can never answer the wrong customer. */
   private externalWaits = new Map<string, ExternalWait>();
   private externalQueues = new Map<string, Promise<unknown>>();
@@ -344,11 +345,31 @@ export class WhatsAppBotService {
   }
   private async nameGroup(link: Link, chat: string): Promise<void> {
     const socket = link.socket, epoch = link.epoch;
-    const metadata = await (socket as { groupMetadata?: (jid: string) => Promise<{ subject?: string }> } | null)?.groupMetadata?.(chat).catch(() => null);
-    const subject = typeof metadata?.subject === 'string' ? metadata.subject.trim() : '';
-    if (!subject || link.socket !== socket || link.epoch !== epoch || !link.chats.has(chat)) return;
-    link.chats.set(chat, subject.slice(0, 120));
-    this.changed(link.connection.workspaceId);
+    if (!socket || link.stopped || !validJid(chat) || link.chats.get(chat) !== chat) return;
+    const requests = this.groupNames.get(link) ?? new Map();
+    this.groupNames.set(link, requests);
+    const previous = requests.get(chat);
+    if (previous && previous.epoch === epoch && (previous.pending || previous.retryAt > Date.now())) return;
+    const request = { epoch, pending: true, retryAt: 0 };
+    requests.set(chat, request);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const metadata = await Promise.race([
+        Promise.resolve().then(() => socket.groupMetadata(chat)),
+        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 15_000); timer.unref?.(); }),
+      ]);
+      const subject = typeof metadata?.subject === 'string' ? metadata.subject.trim() : '';
+      // A live group event or the new connection always wins over an older lookup.
+      if (!subject || link.stopped || link.socket !== socket || link.epoch !== epoch || link.chats.get(chat) !== chat) return;
+      link.chats.set(chat, subject.slice(0, 120));
+      this.changed(link.connection.workspaceId);
+    } catch {
+      // A directory lookup must never interrupt message delivery. Retry on a later message.
+    } finally {
+      clearTimeout(timer);
+      request.pending = false;
+      request.retryAt = Date.now() + 30_000;
+    }
   }
 
   private async receive(link: Link, message: WAMessage) {
@@ -368,8 +389,8 @@ export class WhatsAppBotService {
       // A group first seen through a message is named after its subject, never after whoever wrote in it.
       const group = chat.endsWith('@g.us');
       link.chats.set(chat, (group ? chat : message.pushName || chat).slice(0, 120));
-      if (group) void this.nameGroup(link, chat);
     }
+    if (chat.endsWith('@g.us') && link.chats.get(chat) === chat) void this.nameGroup(link, chat);
     const bindings = (await this.routes(link.connection.id)).filter(binding => binding.enabled && binding.externalChatId === chat);
     const body = String(content?.conversation ?? content?.extendedTextMessage?.text ?? content?.imageMessage?.caption ?? content?.documentMessage?.caption ?? '');
     const quotedRoute = await this.quotedRoute(content as Record<string, unknown> | undefined, bindings);

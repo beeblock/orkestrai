@@ -25,7 +25,7 @@ const advisory = (ghsa = id, severity = 'high') => ({ name: '@sveltejs/kit', sev
 const report = (via: any[] = [advisory()]) => ({ auditReportVersion: 2, metadata: { vulnerabilities: {} }, vulnerabilities: { kit: { severity: 'high', via } } });
 
 describe('release-specific reviewed audit guards', () => {
-  it.each(['0.58.0', '0.59.0'])('requires the reviewed %s form-path and prerender guards without extending earlier reviews', async version => {
+  it.each(['0.58.0', '0.59.0', '0.59.1'])('requires the reviewed %s form-path and prerender guards without extending earlier reviews', async version => {
     const root = fixture();
     const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
     writeFileSync(join(root, 'package.json'), JSON.stringify({ ...manifest, version }));
@@ -33,8 +33,9 @@ describe('release-specific reviewed audit guards', () => {
     writeFileSync(join(root, 'src/lib/http/request-path.ts'), readFileSync('src/lib/http/request-path.ts'));
     writeFileSync(join(root, 'src/hooks.server.ts'), readFileSync('src/hooks.server.ts'));
     writeFileSync(join(root, 'svelte.config.js'), 'export default { kit: { experimental: { remoteFunctions: false }, prerender: { entries: [] } } };');
-    const date = new Date(version === '0.58.0' ? '2026-12-07T12:00:00Z' : '2026-12-08T12:00:00Z');
+    const date = new Date(version === '0.58.0' ? '2026-12-07T12:00:00Z' : version === '0.59.0' ? '2026-12-08T12:00:00Z' : '2026-12-09T12:00:00Z');
     expect(await verifyReviewedGuards(root, date)).toEqual(new Set([id, 'GHSA-6cf5-gc4q-fm3x', 'GHSA-fc5q-39xc-vjpf', 'GHSA-pfhg-q3qv-9q6r', 'GHSA-27mw-82g8-phjj']));
+    if (version === '0.59.1') await expect(verifyReviewedGuards(root, new Date('2026-12-08T23:59:59Z'))).rejects.toThrow();
     await expect(verifyReviewedGuards(root, new Date('2026-12-12'))).rejects.toThrow();
     writeFileSync(join(root, 'src/routes/+page.ts'), 'export const prerender = true;');
     await expect(verifyReviewedGuards(root, date)).rejects.toThrow('Prerender route overrides');

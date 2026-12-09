@@ -5,11 +5,12 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
-## Unreleased
+## 0.59.1 - 2026-12-09
 
 ### Fixed
 
-- Name a WhatsApp group that the app first learns about through a message after the group itself, not after the person who wrote it, by asking WhatsApp for the group's subject; keep group names current when a group is renamed. Routes, the Memory tab and bot settings showed a new group under the sender's name until the next reconnection.
+- Show a newly discovered WhatsApp group's own name instead of the sender's on both Baileys and Zapo connections, and follow group renames without restarting.
+- Keep newer group names when an older lookup completes, reject updates from disconnected sessions, and retry temporary name-lookup failures on later messages with coalescing, a timeout and backoff. Name lookup does not hold message delivery or change bot routes.
 
 ## 0.59.0 - 2026-12-08
 
