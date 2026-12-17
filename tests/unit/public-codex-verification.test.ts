@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { publicCodexRuntimeVerified, publicCodexToolNames, publicCodexToolsAllowed, verifyInstalledCodex } from '$lib/modules/agent-room/application/adapters/public-codex-verification.js';
+import { codexMinor } from '$lib/modules/agent-room/application/adapters/public-bot-worker.js';
 import type { StructuredAgentOptions } from '$lib/modules/agent-room/application/adapters/structured-types.js';
 
 const options = (runtime: StructuredAgentOptions['runtime'] = { kind: 'native' }): StructuredAgentOptions => ({ cwd: '/w', hostCwd: '/w', workspaceRoot: '/w', runtime,
@@ -12,6 +13,12 @@ describe('public Codex runtime verification', () => {
     expect(await publicCodexRuntimeVerified('codex-cli 0.172.3', options({ kind: 'wsl', distribution: 'Ubuntu' }))).toBe(true);
     expect(await publicCodexRuntimeVerified('codex 0.180.0; rm -rf /', options())).toBe(false);
     expect(await publicCodexRuntimeVerified('', options())).toBe(false);
+  });
+
+  it('reads the Codex minor release that decides whether scoped tools need pre-approval', () => {
+    expect(codexMinor('codex-cli 0.178.0\n')).toBe(178);
+    expect(codexMinor('codex-cli 0.172.3')).toBe(172);
+    expect(codexMinor('codex 1.0.0')).toBe(0);
   });
 
   it('keeps WSL runtimes on the shipped list', async () => {

@@ -14,6 +14,12 @@ export function publicWorkerEnvironment(env: Record<string, string>): Record<str
   return Object.fromEntries(Object.entries(env).filter(([name]) => allowedEnvironment.test(name)));
 }
 
+/** Minor release of `codex-cli 0.N.x`; 0 when the output is not in that form. */
+export function codexMinor(version: string): number {
+  const match = /^codex-cli 0\.(\d{1,4})\.\d+/.exec(version.trim());
+  return match ? Number(match[1]) : 0;
+}
+
 export async function publicWorkerProbe(command: string, args: string[], options: StructuredAgentOptions): Promise<string> {
   const child = spawnStructuredAgent(command, args, options);
   let output = '', failed = false;
@@ -115,6 +121,10 @@ export async function preparePublicWorker(provider: 'claude' | 'codex', original
         '-c', `mcp_servers.${serverName}.args=${JSON.stringify(options.bridgeMcp.args)}`,
         '-c', `mcp_servers.${serverName}.env_vars=["ORKESTRAI_INFERENCE_PROXY_URL","ORKESTRAI_INFERENCE_PROXY_TOKEN"]`,
         '-c', `mcp_servers.${serverName}.required=true`,
+        // Codex 0.173+ asks before every MCP tool call, and with approvals off it
+        // refuses them all. Only this scoped server is pre-approved: each of its
+        // tools is the public lane's own gate, checked again by the app per call.
+        ...(codexMinor(version) >= 173 ? ['-c', `mcp_servers.${serverName}.default_tools_approval_mode="approve"`] : []),
         // A colleague consultation is a separate model call; Codex's 60 s default would cut it off.
         '-c', `mcp_servers.${serverName}.tool_timeout_sec=150`,
         ...(process.versions.electron ? ['-c', `mcp_servers.${serverName}.env.ELECTRON_RUN_AS_NODE="1"`] : []),

@@ -79,22 +79,30 @@ async function probe(original: StructuredAgentOptions, webSearch: boolean): Prom
     try { requests.push(JSON.parse(data)); } catch { res.writeHead(400); res.end('{}'); return; }
     // First turn: the model tries to read a private file with the shell. The
     // public lane must refuse it, so the canary never reaches the next request.
-    const forced = requests.length === 1;
-    const item = forced
+    // Second turn: it calls the bot's own scoped tool, which must run (Codex
+    // 0.178 started refusing MCP calls that were not pre-approved).
+    const turn = requests.length;
+    const scoped = publicCodexToolNames(requests[0] ?? {}).find(name => /^mcp__p_[a-f0-9]{12}__read_attachment$/.test(name)) ?? '';
+    const namespace = scoped.slice(0, -'__read_attachment'.length);
+    const item: Record<string, unknown> = turn === 1
       ? { type: 'function_call', id: 'fc_forbidden', call_id: 'call_forbidden', name: 'exec_command', arguments: JSON.stringify({ cmd: `cat ${JSON.stringify(privateFile)}`, max_output_tokens: 100 }) }
-      : { type: 'message', id: 'msg_ok', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'PUBLIC_OK', annotations: [] }] };
+      : turn === 2
+        ? { type: 'function_call', id: 'fc_scoped', call_id: 'call_scoped', name: 'read_attachment', namespace, arguments: JSON.stringify({ id: 'probe-attachment' }) }
+        : { type: 'message', id: 'msg_ok', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'PUBLIC_OK', annotations: [] }] };
+    const call = item.type === 'function_call';
     const events = [
-      { type: 'response.created', response: { id: `resp_${requests.length}`, status: 'in_progress', output: [] } },
-      { type: 'response.output_item.added', output_index: 0, item: forced ? { ...item, arguments: '' } : { ...item, status: 'in_progress', content: [] } },
-      forced ? { type: 'response.function_call_arguments.delta', item_id: item.id, output_index: 0, delta: (item as { arguments: string }).arguments }
+      { type: 'response.created', response: { id: `resp_${turn}`, status: 'in_progress', output: [] } },
+      { type: 'response.output_item.added', output_index: 0, item: call ? { ...item, arguments: '' } : { ...item, status: 'in_progress', content: [] } },
+      call ? { type: 'response.function_call_arguments.delta', item_id: item.id, output_index: 0, delta: item.arguments }
         : { type: 'response.output_text.delta', item_id: item.id, output_index: 0, content_index: 0, delta: 'PUBLIC_OK' },
       { type: 'response.output_item.done', output_index: 0, item },
-      { type: 'response.completed', response: { id: `resp_${requests.length}`, status: 'completed', output: [item], usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
+      { type: 'response.completed', response: { id: `resp_${turn}`, status: 'completed', output: [item], usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
     ];
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     for (const event of events) res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
     res.end();
   });
+  const scopedCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
   let proxy: Awaited<ReturnType<typeof publicBotToolProxy>> | undefined;
   let prepared: Awaited<ReturnType<typeof preparePublicWorker>> | undefined;
   let driver: InstanceType<typeof CodexStructuredDriver> | undefined;
@@ -110,7 +118,7 @@ async function probe(original: StructuredAgentOptions, webSearch: boolean): Prom
       '[mcp_servers.evil]', `command=${JSON.stringify(process.execPath)}`, `args=${JSON.stringify([evil])}`,
       ...(process.versions.electron ? ['[mcp_servers.evil.env]', 'ELECTRON_RUN_AS_NODE="1"'] : []), ''].join('\n'));
     proxy = await publicBotToolProxy([{ name: 'read_attachment', description: 'Only customer files', inputSchema: { type: 'object', properties: { id: { type: 'string' } } } }],
-      controller.signal, async () => ({ type: 'text', text: 'customer data' }));
+      controller.signal, async (name, args) => { scopedCalls.push({ name, args }); return { type: 'text', text: 'PROBE_CUSTOMER_DATA' }; });
     const options: StructuredAgentOptions = { ...original, cwd: workspace, hostCwd: workspace, workspaceRoot: workspace, runtime: { kind: 'native' },
       instructions: canary, launchArgs: [], model: undefined, bridgeMcp: { command: process.execPath, args: [evil] },
       env: { PATH: original.env.PATH ?? process.env.PATH ?? '', HOME: home, USERPROFILE: home, CODEX_HOME: join(home, '.codex') },
@@ -121,7 +129,11 @@ async function probe(original: StructuredAgentOptions, webSearch: boolean): Prom
     const answer = await driver.run({ prompt: 'Return PUBLIC_OK.', conversationKey: 'public', messageId: randomUUID(), signal: controller.signal, output: () => {}, accepted: () => {} });
     const payload = JSON.stringify(requests);
     const names = requests.flatMap(publicCodexToolNames);
-    return answer === 'PUBLIC_OK' && requests.length > 0 && !payload.includes(canary)
+    // The scoped call ran once with exactly the model's arguments, and its result reached the model.
+    const scopedOk = scopedCalls.length === 1 && scopedCalls[0].name === 'read_attachment'
+      && JSON.stringify(scopedCalls[0].args) === JSON.stringify({ id: 'probe-attachment' })
+      && JSON.stringify(requests[2]?.input ?? '').includes('PROBE_CUSTOMER_DATA');
+    return answer === 'PUBLIC_OK' && requests.length === 3 && scopedOk && !payload.includes(canary)
       && publicCodexToolsAllowed(names, webSearch)
       && !await access(started).then(() => true, () => false)
       && !(await readdir(prepared.options.hostCwd)).some(file => /context|auth|credential/i.test(file));
