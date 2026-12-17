@@ -156,6 +156,8 @@ describe('durable owner bot sequences', () => {
     const finalContext = await botSafetyService.begin(f.workspace.id, f.bot.id, f.binding.id, f.source.id);
     expect(await f.service.publicResult(finalContext)).toMatchObject({ status: 'completed' });
     expect(finalContext.artifacts.has(`generated/bot-workflows/${f.source.id}/result.pdf`)).toBe(true);
+    // The reviewer sees the accepted result, so a reply built from it is not judged invented.
+    expect(finalContext.reviewEvidence?.get('workflow')).toContain('Checkout fixed and regression tested.');
     const finalBatch = uuidv7(), final = `Corrigimos o checkout e validamos o cenário. [Relatório](generated/bot-workflows/${f.source.id}/result.pdf)`;
     vi.spyOn(controlCenterRepository, 'batchLead').mockResolvedValue({ id: run.finalId } as never);
     await botSafetyService.approve(finalContext, final, finalBatch);
