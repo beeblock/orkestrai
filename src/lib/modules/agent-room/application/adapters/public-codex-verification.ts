@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import type { StructuredAgentOptions } from './structured-types.js';
 
-/** Releases whose isolation the shipped contract test verified (tests/unit/public-bot-native-contract.test.ts). */
-const SHIPPED_VERSIONS = /^codex-cli 0\.(?:171|172|178)\.\d+$/;
+/** WSL cannot run the local probe yet; there, only releases the shipped contract test verified are used. */
+const WSL_VERIFIED_VERSIONS = /^codex-cli 0\.(?:171|172|178)\.\d+$/;
 const VERSION = /^codex-cli \d{1,4}\.\d{1,4}\.\d{1,6}(?:-[0-9A-Za-z.]{1,40})?$/;
 const FAILED_RETRY_MS = 5 * 60_000;
 const PROBE_TIMEOUT_MS = 45_000;
@@ -34,18 +34,19 @@ export function publicCodexToolsAllowed(names: string[], webSearch: boolean): bo
 }
 
 /**
- * Whether this installed Codex may serve public (customer) turns. A release the
- * app has not seen is verified here, once per version, by the same isolation
- * contract as the shipped test: a local fake model, a canary in every owner
- * context source, a hostile global MCP server and a forced shell call. Nothing
- * leaves the machine and no paid inference runs. WSL keeps the shipped list.
+ * Whether this installed Codex may serve public (customer) turns. Every release
+ * is verified here, once per version and app run, by the same isolation contract
+ * as the shipped test: a local fake model, a canary in every owner context
+ * source, a hostile global MCP server, a forced shell call and one call to the
+ * bot's own scoped tool. Nothing leaves the machine and no paid inference runs.
+ * WSL keeps the shipped list until the probe runs inside a distribution.
  */
 export async function publicCodexRuntimeVerified(version: string, original: StructuredAgentOptions): Promise<boolean> {
   if (probing.has(original)) return true;
   const normalized = version.trim();
   if (!VERSION.test(normalized)) return false;
-  if (SHIPPED_VERSIONS.test(normalized)) return true;
-  if (original.runtime.kind !== 'native') return false;
+  // Native runtimes trust no version name: each release is checked by its behavior.
+  if (original.runtime.kind !== 'native') return WSL_VERIFIED_VERSIONS.test(normalized);
   const cached = results.get(normalized);
   if (cached && (Date.now() - cached.at < FAILED_RETRY_MS || await cached.verified)) return cached.verified;
   const verified = verifyInstalledCodex(original).catch(() => false);

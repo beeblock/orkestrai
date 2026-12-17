@@ -13,6 +13,15 @@ export function botFailureKind(code = ''): BotFailureKind {
   if (/APP_SERVER_(?:START_FAILED|UNAVAILABLE|EXITED)|ECONN|ENET|connection|network/i.test(code)) return 'connection';
   return 'failed';
 }
+/**
+ * Failures the owner fixes on their side (a model limit or signed-out account,
+ * a CLI release that did not pass isolation). The customer's message is kept
+ * and answered once a model works again; the customer never reads them.
+ */
+export function ownerFixableBotFailure(code: string | undefined): boolean {
+  if (!code) return false;
+  return code === 'BOT_PUBLIC_RUNTIME_UNVERIFIED' || code === 'BOT_PUBLIC_MANAGED_SETTINGS_UNSUPPORTED' || ['quota', 'account'].includes(botFailureKind(code));
+}
 export function botFailureText(kind: BotFailureKind, locale?: 'pt-BR' | 'en' | 'es'): string {
   const options = locale ? { locale } : {};
   switch (kind) {

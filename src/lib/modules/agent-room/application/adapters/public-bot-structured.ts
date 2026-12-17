@@ -6,6 +6,24 @@ import type { PublicBotTurn as PublicContext } from '../services/BotSafetyServic
 import { PUBLIC_REVIEW_VIOLATIONS, publicReviewViolation, type PublicReviewViolation } from '../../domain/bot-public-review.js';
 import { preparePublicWorker } from './public-bot-worker.js';
 import { BOT_COLLEAGUES } from '../../domain/bot-colleagues.js';
+import { botFailureKind, ownerFixableBotFailure } from '../../domain/bot-failure.js';
+import { normalizeUsageRoutingPolicy, parseUsageRoutingId } from '../../domain/usage-routing.js';
+
+type PublicProvider = 'claude' | 'codex';
+/**
+ * The other provider of the workspace's Usage routing rule (both directions),
+ * for a customer turn its own provider cannot serve. A rule naming a specific
+ * account profile is not switched implicitly: only default accounts are used.
+ */
+export async function publicFallbackProvider(workspaceId: string, current: PublicProvider): Promise<PublicProvider | null> {
+  const { workspaceRepository } = await import('../../infrastructure/repositories/WorkspaceRepository.js');
+  const policy = normalizeUsageRoutingPolicy((await workspaceRepository.listNodes(workspaceId)).find(node => node.type === 'usage')?.payload);
+  if (!policy.enabled) return null;
+  const pair = [parseUsageRoutingId(policy.sourceProvider), parseUsageRoutingId(policy.fallbackProvider)];
+  if (pair.some(entry => entry.profileId) || !pair.some(entry => entry.providerId === current)) return null;
+  const other = pair.find(entry => entry.providerId !== current)?.providerId;
+  return other === 'claude' || other === 'codex' ? other : null;
+}
 
 type Tool = { name: string; description: string; inputSchema: unknown };
 export async function publicBotToolProxy(tools: Tool[], signal: AbortSignal,
@@ -88,11 +106,14 @@ export class BotStructuredDriver implements StructuredAgentDriver {
   private owner: StructuredAgentDriver | null = null;
   private worker: StructuredAgentDriver | null = null;
   private readonly consultWorkers = new Set<StructuredAgentDriver>();
+  private readonly fallbacks = new Set<BotStructuredDriver>();
   private closed = false;
   private ownerConfiguration: string | null = null;
   get pid() { return this.worker?.pid ?? this.owner?.pid ?? 0; }
   constructor(private readonly provider: 'claude' | 'codex', private readonly options: StructuredAgentOptions,
-    private readonly factory: (options: StructuredAgentOptions) => StructuredAgentDriver) {}
+    private readonly factory: (options: StructuredAgentOptions) => StructuredAgentDriver,
+    /** Builds the other provider's driver for a customer turn this one cannot serve (tests inject it). */
+    private readonly fallbackFactory: (provider: PublicProvider) => Promise<(options: StructuredAgentOptions) => StructuredAgentDriver> = defaultFallbackFactory) {}
 
   /** Long-term memory for owner-side turns, chosen from the owner's own words (`query`), never from a customer lane. */
   private async remembering(turn: StructuredTurn, query: string): Promise<StructuredTurn> {
@@ -126,6 +147,7 @@ export class BotStructuredDriver implements StructuredAgentDriver {
     if (this.closed) throw new Error('STRUCTURED_SESSION_CLOSED');
     // Meter every model call of this bot turn (answer and public review alike).
     let accepted = false, usage: StructuredTurnUsage | null = null, audience: 'owner' | 'public' = 'owner', completeUsage = true;
+    let servedBy: PublicProvider = this.provider;
     const metered: StructuredTurn = { ...turn,
       accepted: (sessionId, turnId) => { accepted = true; turn.accepted(sessionId, turnId); },
       usage: value => {
@@ -144,11 +166,11 @@ export class BotStructuredDriver implements StructuredAgentDriver {
       const { workspaceId, nodeId } = this.options;
       if (!this.options.personalBot || !workspaceId || !nodeId || !accepted && !usage) return;
       // Recorded after the turn and never awaited: metering cannot delay or fail a reply.
-      void import('../services/BotUsageService.js').then(({ botUsageService }) => botUsageService.recordTurn({ workspaceId, nodeId, provider: this.provider,
+      void import('../services/BotUsageService.js').then(({ botUsageService }) => botUsageService.recordTurn({ workspaceId, nodeId, provider: servedBy,
         turnId: turn.messageId, conversationKey: turn.conversationKey, audience, sourceId: turn.publicOrigin?.channelMessageId ?? null, usage: completeUsage ? usage : null, outcome })).catch(() => undefined);
     };
     try {
-      const answer = await this.route(metered, value => { audience = value; }, measure);
+      const answer = await this.route(metered, (value, provider) => { audience = value; if (provider) servedBy = provider; }, measure);
       record('completed');
       return answer;
     } catch (error) {
@@ -157,7 +179,7 @@ export class BotStructuredDriver implements StructuredAgentDriver {
     }
   }
 
-  private async route(turn: StructuredTurn, mark: (audience: 'owner' | 'public') => void, measure: MeteredRun): Promise<string> {
+  private async route(turn: StructuredTurn, mark: (audience: 'owner' | 'public', provider?: PublicProvider) => void, measure: MeteredRun): Promise<string> {
     if (!turn.publicOrigin && !turn.conversationKey.startsWith('binding:')) {
       return this.runOwner(turn);
     }
@@ -172,6 +194,32 @@ export class BotStructuredDriver implements StructuredAgentDriver {
       return answer;
     }
     mark('public');
+    const track = { calls: 0 };
+    try {
+      return await this.publicTurn(turn, origin, measure, track);
+    } catch (error) {
+      // A customer turn its provider cannot serve (a release that failed the local
+      // isolation check, a usage limit, a signed-out account) runs once on the other
+      // provider of the Usage rule, under the same public lane and review. Only when
+      // no tool ran, so no action is repeated; otherwise the message waits for the owner.
+      const code = error instanceof Error ? error.message : '';
+      const other = track.calls === 0 && ownerFixableBotFailure(code) && this.fallbackFactory !== noFallback
+        ? await publicFallbackProvider(this.options.workspaceId, this.provider).catch(() => null) : null;
+      if (!other) throw error;
+      const fallback = new BotStructuredDriver(other, { ...this.options, model: null, effort: null, loadModelSettings: undefined, loadOwnerConfiguration: undefined },
+        await this.fallbackFactory(other), noFallback);
+      this.fallbacks.add(fallback);
+      try {
+        const answer = await fallback.publicTurn(turn, origin, measure, { calls: 0 });
+        mark('public', other);
+        return answer;
+      } finally { this.fallbacks.delete(fallback); await fallback.close(); }
+    }
+  }
+
+  private async publicTurn(turn: StructuredTurn, origin: NonNullable<StructuredTurn['publicOrigin']>, measure: MeteredRun, track: { calls: number }): Promise<string> {
+    if (!origin.bindingId || !origin.channelMessageId || !this.options.workspaceId || !this.options.nodeId) throw new Error('BOT_PUBLIC_ORIGIN_INVALID');
+    const { botSafetyService } = await import('../services/BotSafetyService.js');
     const { channelRepository } = await import('../../infrastructure/repositories/ChannelRepository.js');
     const source = await channelRepository.find(this.options.workspaceId, origin.channelMessageId);
     if (source?.meta.ownerIntent === true) throw new Error('BOT_PUBLIC_GRANT_REVOKED');
@@ -189,6 +237,7 @@ export class BotStructuredDriver implements StructuredAgentDriver {
     const tools = await botSafetyService.tools(context);
     let calls = 0;
     const proxy = await publicBotToolProxy(tools, turn.signal, (name, args) => {
+      track.calls++;
       if (++calls > Math.min(32, context.policy.maxActionsPerTurn + 8)) { budget.abort(); throw new Error('BOT_PUBLIC_ACTION_LIMIT'); }
       return name === 'read_attachment' ? botSafetyService.readAttachment(context, String(args.id ?? ''), turn.signal)
         : name === 'ask_colleague' ? this.consult(context, publicOptions, turn, measure, args)
@@ -231,8 +280,13 @@ export class BotStructuredDriver implements StructuredAgentDriver {
       turn.output(`${reply}\n`);
       return reply;
     } catch (error) {
-      await botSafetyService.notice(context.workspaceId, context.nodeId, context.bindingId, error).catch(() => undefined);
-      throw new Error(error instanceof Error && /^BOT_PUBLIC_[A-Z_]+$/.test(error.message) ? error.message : 'BOT_PUBLIC_TURN_FAILED');
+      const message = error instanceof Error ? error.message : '';
+      // A model limit or signed-out account keeps its meaning: the message waits
+      // (or switches provider) instead of becoming a generic safety failure.
+      const kind = /^BOT_PUBLIC_[A-Z_]+$/.test(message) ? null : botFailureKind(message);
+      const code = /^BOT_PUBLIC_[A-Z_]+$/.test(message) ? message : kind === 'quota' ? 'BOT_PUBLIC_USAGE_LIMIT' : kind === 'account' ? 'BOT_PUBLIC_NOT_AUTHENTICATED' : 'BOT_PUBLIC_TURN_FAILED';
+      if (!ownerFixableBotFailure(code)) await botSafetyService.notice(context.workspaceId, context.nodeId, context.bindingId, error).catch(() => undefined);
+      throw new Error(code);
     } finally { clearTimeout(timer); proxy.close(); await this.worker?.close(); this.worker = null; await prepared?.close(); }
   }
 
@@ -413,5 +467,12 @@ export class BotStructuredDriver implements StructuredAgentDriver {
     }
   }
 
-  async close() { this.closed = true; await Promise.all([this.owner?.close(), this.worker?.close(), ...[...this.consultWorkers].map(worker => worker.close())]); }
+  async close() { this.closed = true; await Promise.all([this.owner?.close(), this.worker?.close(), ...[...this.consultWorkers, ...this.fallbacks].map(worker => worker.close())]); }
+}
+
+/** A switched-to driver never switches again. */
+async function noFallback(): Promise<never> { throw new Error('BOT_PUBLIC_FALLBACK_UNAVAILABLE'); }
+async function defaultFallbackFactory(provider: PublicProvider): Promise<(options: StructuredAgentOptions) => StructuredAgentDriver> {
+  if (provider === 'codex') { const { CodexStructuredDriver } = await import('./codex-structured.js'); return options => new CodexStructuredDriver(options); }
+  const { ClaudeStructuredDriver } = await import('./claude-structured.js'); return options => new ClaudeStructuredDriver(options);
 }

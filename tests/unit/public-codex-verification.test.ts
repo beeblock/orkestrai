@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
 import { publicCodexRuntimeVerified, publicCodexToolNames, publicCodexToolsAllowed, verifyInstalledCodex } from '$lib/modules/agent-room/application/adapters/public-codex-verification.js';
 import { codexMinor } from '$lib/modules/agent-room/application/adapters/public-bot-worker.js';
 import type { StructuredAgentOptions } from '$lib/modules/agent-room/application/adapters/structured-types.js';
@@ -8,9 +9,7 @@ const options = (runtime: StructuredAgentOptions['runtime'] = { kind: 'native' }
   session: () => null, saveSession: async () => {} });
 
 describe('public Codex runtime verification', () => {
-  it('accepts shipped releases without probing and rejects malformed version output', async () => {
-    expect(await publicCodexRuntimeVerified('codex-cli 0.178.0\n', options())).toBe(true);
-    expect(await publicCodexRuntimeVerified('codex-cli 0.172.3', options({ kind: 'wsl', distribution: 'Ubuntu' }))).toBe(true);
+  it('rejects malformed version output without running anything', async () => {
     expect(await publicCodexRuntimeVerified('codex 0.180.0; rm -rf /', options())).toBe(false);
     expect(await publicCodexRuntimeVerified('', options())).toBe(false);
   });
@@ -21,7 +20,8 @@ describe('public Codex runtime verification', () => {
     expect(codexMinor('codex 1.0.0')).toBe(0);
   });
 
-  it('keeps WSL runtimes on the shipped list', async () => {
+  it('keeps WSL runtimes on the shipped list until the probe runs inside a distribution', async () => {
+    expect(await publicCodexRuntimeVerified('codex-cli 0.172.3', options({ kind: 'wsl', distribution: 'Ubuntu' }))).toBe(true);
     expect(await publicCodexRuntimeVerified('codex-cli 0.999.0', options({ kind: 'wsl', distribution: 'Ubuntu' }))).toBe(false);
   });
 
@@ -44,7 +44,14 @@ describe('public Codex runtime verification', () => {
   });
 
   // Runs the installed CLI against a local fake model; no owner file or paid endpoint is used.
-  it.skipIf(!process.env.PUBLIC_BOT_NATIVE_CONTRACT)('verifies the installed Codex by itself', async () => {
+  it.skipIf(!process.env.PUBLIC_BOT_NATIVE_CONTRACT)('verifies the installed Codex by itself, whatever its version, once per version', async () => {
     expect(await verifyInstalledCodex(options())).toBe(true);
+    const version = execFileSync('codex', ['--version'], { encoding: 'utf8' });
+    const started = Date.now();
+    expect(await publicCodexRuntimeVerified(version, options())).toBe(true);
+    const first = Date.now() - started;
+    const again = Date.now();
+    expect(await publicCodexRuntimeVerified(version, options())).toBe(true);
+    expect(Date.now() - again).toBeLessThan(Math.max(50, first / 4));
   }, 120_000);
 });

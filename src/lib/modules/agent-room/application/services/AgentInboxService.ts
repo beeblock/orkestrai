@@ -28,7 +28,8 @@ import { resolveWslTrackingContext, terminalExecutionRuntime, wslHostPath } from
 import type { TerminalNodePayload } from '../../domain/types.js';
 import { channelBindingRepository } from '../../infrastructure/repositories/ChannelBindingRepository.js';
 import { hasReplyRecipient, savedExternalReply } from '../../infrastructure/ExternalReplyReceipt.js';
-import { botFailureKind } from '../../domain/bot-failure.js';
+import { ownerFixableBotFailure } from '../../domain/bot-failure.js';
+export { ownerFixableBotFailure };
 
 /**
  * Asynchronous per-agent inbox.
@@ -138,15 +139,6 @@ const RESTORE_RETRY_MS = 60_000;
 /** How long a customer message waits before its next try while the owner fixes the bot's model. */
 const OWNER_FIXABLE_HOLD_MS = 3 * 60_000;
 
-/**
- * Failures the owner fixes on their side (a model limit or signed-out account,
- * a CLI release that did not pass isolation). The customer's message is kept
- * and answered once the model works again; the customer never reads them.
- */
-export function ownerFixableBotFailure(code: string | undefined): boolean {
-  if (!code) return false;
-  return code === 'BOT_PUBLIC_RUNTIME_UNVERIFIED' || code === 'BOT_PUBLIC_MANAGED_SETTINGS_UNSUPPORTED' || ['quota', 'account'].includes(botFailureKind(code));
-}
 const PENDING_HORIZON_MS = 48 * 60 * 60_000;
 const CLAIM_LIMIT = 10;
 /** Simultaneous terminal submissions; transcript reads and receipts use no submission slot. */
