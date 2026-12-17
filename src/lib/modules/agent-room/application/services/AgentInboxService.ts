@@ -28,6 +28,7 @@ import { resolveWslTrackingContext, terminalExecutionRuntime, wslHostPath } from
 import type { TerminalNodePayload } from '../../domain/types.js';
 import { channelBindingRepository } from '../../infrastructure/repositories/ChannelBindingRepository.js';
 import { hasReplyRecipient, savedExternalReply } from '../../infrastructure/ExternalReplyReceipt.js';
+import { botFailureKind } from '../../domain/bot-failure.js';
 
 /**
  * Asynchronous per-agent inbox.
@@ -134,6 +135,18 @@ export function confirmationCheckDelay(ageMs: number): number {
   return ageMs < 2 * 60_000 ? 0 : ageMs < 10 * 60_000 ? 15_000 : 60_000;
 }
 const RESTORE_RETRY_MS = 60_000;
+/** How long a customer message waits before its next try while the owner fixes the bot's model. */
+const OWNER_FIXABLE_HOLD_MS = 3 * 60_000;
+
+/**
+ * Failures the owner fixes on their side (a model limit or signed-out account,
+ * a CLI release that did not pass isolation). The customer's message is kept
+ * and answered once the model works again; the customer never reads them.
+ */
+export function ownerFixableBotFailure(code: string | undefined): boolean {
+  if (!code) return false;
+  return code === 'BOT_PUBLIC_RUNTIME_UNVERIFIED' || code === 'BOT_PUBLIC_MANAGED_SETTINGS_UNSUPPORTED' || ['quota', 'account'].includes(botFailureKind(code));
+}
 const PENDING_HORIZON_MS = 48 * 60 * 60_000;
 const CLAIM_LIMIT = 10;
 /** Simultaneous terminal submissions; transcript reads and receipts use no submission slot. */
@@ -321,6 +334,33 @@ export class AgentInboxService {
     this.recipients.set(nodeId, workspaceId);
     this.ensureTimer();
     queueMicrotask(() => { void this.drain(workspaceId, nodeId); });
+  }
+
+  /** The owner changed the bot's model or account: messages waiting for it are tried now. */
+  async releaseHeld(workspaceId: string, nodeId: string): Promise<number> {
+    let released = 0;
+    for (const envelope of await controlCenterRepository.inboxCandidates(workspaceId, nodeId)) {
+      if (envelope.workspaceId !== workspaceId || typeof envelope.metadata.heldUntil !== 'string') continue;
+      const metadata: Record<string, unknown> = { ...envelope.metadata };
+      delete metadata.heldUntil;
+      if (await controlCenterService.recordInboxTransition(envelope.id, { state: 'queued', metadata, fromStates: ['queued'] })) released++;
+    }
+    if (released) this.kick(workspaceId, nodeId);
+    return released;
+  }
+
+  /** Keeps a customer message queued, not failed, while the owner fixes the bot's model. */
+  private async hold(envelope: AgentMessageEnvelope, code: string): Promise<void> {
+    const current = await controlCenterRepository.findEnvelope(envelope.id);
+    if (!current || !['queued', 'sent', 'delivered', 'acknowledged'].includes(current.state)) return;
+    const metadata: Record<string, unknown> = { ...current.metadata, unconfirmed: false, heldFor: code.slice(0, 200), heldUntil: new Date(Date.now() + OWNER_FIXABLE_HOLD_MS).toISOString() };
+    delete metadata.batchPrompt;
+    if (typeof metadata.executionId === 'string') await taskExecutionRepository.releaseUnsubmitted(metadata.executionId).catch(() => undefined);
+    await controlCenterService.recordInboxTransition(envelope.id, { state: 'queued', error: code.slice(0, 200), metadata });
+    this.recipients.set(envelope.toNodeId, envelope.workspaceId);
+    this.ensureTimer();
+    const { botStatusService } = await import('./BotStatusService.js');
+    await botStatusService.waiting(envelope.workspaceId, envelope.toNodeId, code).catch(() => undefined);
   }
 
   async pendingCount(nodeId: string): Promise<number> {
@@ -859,6 +899,8 @@ export class AgentInboxService {
       const takeover = await this.humanTakeover(envelope);
       // A finished workflow's result waits for "Devolver ao bot"; it is not lost.
       if (takeover === 'hold') continue;
+      // Waiting for the owner to fix the bot's model: retried later, or at once when it changes.
+      if (typeof envelope.metadata.heldUntil === 'string' && Date.parse(envelope.metadata.heldUntil) > Date.now()) continue;
       if (takeover !== 'obsolete' && await this.isRelevant(envelope)) live.push(envelope);
       else await this.cancel(envelope, 'obsolete');
     }
@@ -976,9 +1018,20 @@ export class AgentInboxService {
         onAccepted: async () => {
           await submissionWrites;
           await this.markDelivered(batch.batchId, batch, 'provider');
+          if (batch.envelopes.some(envelope => typeof envelope.metadata.heldFor === 'string')) {
+            const { botStatusService } = await import('./BotStatusService.js');
+            await botStatusService.answeredWaiting(batch.workspaceId, batch.nodeId).catch(() => undefined);
+          }
         },
         onCompleted: text => this.keepStructuredResult(batch, text, batch.batchId),
         onFailed: async (error) => {
+          const code = error instanceof Error ? error.message : undefined;
+          // A chat customer must not read "the account hit a limit": the message
+          // waits and is answered when the owner switches or the limit renews.
+          if (originBindingId && ownerFixableBotFailure(code)) {
+            for (const envelope of batch.envelopes) await this.hold(envelope, code!);
+            return;
+          }
           const { channelService } = await import('./ChannelService.js');
           for (const envelope of batch.envelopes) {
             const sourceId = typeof envelope.metadata.channelMessageId === 'string' ? envelope.metadata.channelMessageId : envelope.kind === 'reply' && typeof envelope.metadata.returnChannelMessageId === 'string' ? envelope.metadata.returnChannelMessageId : null;
@@ -1035,6 +1088,10 @@ export class AgentInboxService {
           if (current?.state === 'sent' && current.kind === 'owner' && current.metadata.botWorkflowResult === true) await this.requeue(current, message);
           else if (current?.state === 'sent') await this.cancel(current, 'human_takeover');
         }
+        return;
+      }
+      if (ownerFixableBotFailure(message) && ((await workspaceRepository.getNode(batch.nodeId))?.payload as TerminalNodePayload | undefined)?.personalBot) {
+        for (const envelope of batch.envelopes) await this.hold(envelope, message);
         return;
       }
       if (/^BOT_PUBLIC_[A-Z_]+$/.test(message)) {

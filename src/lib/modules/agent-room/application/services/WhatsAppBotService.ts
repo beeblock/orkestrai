@@ -42,10 +42,15 @@ type Link = {
   wakeDrain?: () => void;
   pending: WAMessage[]; saveTail: Promise<unknown>; draining: boolean; attempts: number; epoch: number;
   disconnectTimer?: ReturnType<typeof setTimeout> | null;
+  /** Consecutive unanswered liveness pings while the link reports connected. */
+  pingFailures?: number; pinging?: boolean;
   /** Who spoke recently in each chat, so the owner can point at a third-party bot (LID or phone JID). */
   recentSenders?: Map<string, Map<string, { name: string; at: number }>>;
 };
 const PENDING_LIMIT = 64;
+/** A "connected" link is pinged this often; two unanswered pings in a row rebuild it. */
+const WATCHDOG_MS = 60_000;
+const WATCHDOG_FAILURES = 2;
 /** One question to a third-party bot waiting for its reply in one chat of one linked account. */
 type ExternalWait = {
   chatId: string; senders: string[]; questionId: string; replies: string[];
@@ -55,6 +60,7 @@ type ExternalWait = {
 /** Linked-device WhatsApp. All keys and pending encrypted messages stay in desktop secure storage. */
 export class WhatsAppBotService {
   private links = new Map<string, Link>();
+  private watchdog: ReturnType<typeof setInterval> | null = null;
   private groupNames = new WeakMap<Link, Map<string, { epoch: number; pending: boolean; retryAt: number }>>();
   /** One open question per account and chat, so an unquoted reply can never answer the wrong customer. */
   private externalWaits = new Map<string, ExternalWait>();
@@ -245,6 +251,7 @@ export class WhatsAppBotService {
     await this.require(link.connection.workspaceId, link.connection.id);
     if (link.stopped) return;
     const { default: makeWASocket, DisconnectReason, proto } = await import('@whiskeysockets/baileys');
+    this.ensureWatchdog();
     const epoch = ++link.epoch;
     const isCurrent = () => !link.stopped && link.epoch === epoch;
     let socket: WhatsAppTransport;
@@ -263,7 +270,7 @@ export class WhatsAppBotService {
         if (!isCurrent()) return;
         void auth.saveCreds(legacy.authState.creds, isCurrent).catch(() => { if (isCurrent()) this.fail(link, 'WHATSAPP_CREDENTIAL_WRITE_FAILED'); });
       });
-      socket = legacy;
+      socket = Object.assign(legacy, { ping: async () => { await legacy.query({ tag: 'iq', attrs: { to: 's.whatsapp.net', type: 'get', xmlns: 'w:p' } }, 20_000); } });
     } else throw new Error('WHATSAPP_AUTH_UNAVAILABLE');
     link.socket = socket;
     const remember = (id: unknown, name: unknown) => {
@@ -314,10 +321,39 @@ export class WhatsAppBotService {
   }
   private linkEvent(link: Link, event: string, code?: number) {
     // Safe diagnostics: never log QR data, credentials, messages, names or JIDs.
-    if (!['qr', 'open', 'close', 'pairing_refresh', 'passkey_required', 'paired', 'transport_error'].includes(event)) return;
+    if (!['qr', 'open', 'close', 'pairing_refresh', 'passkey_required', 'paired', 'transport_error', 'stalled'].includes(event)) return;
     console.info('[whatsapp-link]', JSON.stringify({ connectionId: link.connection.id,
       engine: 'engine' in link.auth ? link.auth.engine : 'baileys', event,
       ...(typeof code === 'number' && Number.isInteger(code) ? { code } : {}) }));
+  }
+  /**
+   * A transport can go silent (after the computer sleeps, or when its own resume
+   * gives up) while still reporting "connected": no message arrives and nothing
+   * says why. Each connected link is pinged; one that stops answering is rebuilt
+   * from its saved session, exactly like reopening the app, without a new QR.
+   */
+  private ensureWatchdog() {
+    if (this.watchdog) return;
+    this.watchdog = setInterval(() => { for (const link of this.links.values()) void this.checkAlive(link); }, WATCHDOG_MS);
+    this.watchdog.unref?.();
+  }
+  private async checkAlive(link: Link) {
+    const socket = link.socket;
+    if (link.stopped || link.state !== 'connected' || !socket?.ping || link.pinging) return;
+    link.pinging = true;
+    try {
+      await socket.ping();
+      if (link.socket === socket) link.pingFailures = 0;
+    } catch {
+      if (link.stopped || link.socket !== socket || link.state !== 'connected') return;
+      link.pingFailures = (link.pingFailures ?? 0) + 1;
+      if (link.pingFailures < WATCHDOG_FAILURES) return;
+      link.pingFailures = 0;
+      this.linkEvent(link, 'stalled');
+      this.connectionClosed(link, 428, { loggedOut: 401, connectionReplaced: 440 });
+      await Promise.resolve(socket.end(undefined)).catch(() => undefined);
+      this.changed(link.connection.workspaceId);
+    } finally { link.pinging = false; }
   }
   private reconnect(link: Link) {
     if (link.retry || link.stopped || !link.connection.enabled) return;

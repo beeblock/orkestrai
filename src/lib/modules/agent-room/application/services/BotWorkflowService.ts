@@ -53,15 +53,14 @@ export class BotWorkflowService {
   }
 
   async startCurrent(workspaceId: string, nodeId: string, workflowId: string) {
-    const current = ptySessionManager.listLiveForNode(workspaceId, nodeId).flatMap(session => {
-      const request = ptySessionManager.structuredRequest(session.id); return request ? [request] : [];
-    });
-    if (current.length !== 1) throw new Error('BOT_WORKFLOW_REQUEST_UNAVAILABLE');
-    const lead = await controlCenterRepository.batchLead(current[0].messageId);
+    // The bot's one live native session and the request it is answering now.
+    const request = ptySessionManager.structuredRequest(workspaceId, nodeId);
+    if (!request) throw new Error('BOT_WORKFLOW_REQUEST_UNAVAILABLE');
+    const lead = await controlCenterRepository.batchLead(request.messageId);
     const source = typeof lead?.metadata.channelMessageId === 'string' ? await channelRepository.find(workspaceId, lead.metadata.channelMessageId) : null;
     if (lead?.toNodeId !== nodeId || !source || source.channel !== `dm:${nodeId}` || source.hiddenAt
       || source.authorKind !== 'owner' && !(typeof source.meta.bindingId === 'string' && await botSafetyService.ownerSource(workspaceId, nodeId, source.meta.bindingId, source.id))) throw new Error('BOT_WORKFLOW_REQUEST_UNAVAILABLE');
-    return this.startPlan(source, nodeId, workflowId, current[0].messageId);
+    return this.startPlan(source, nodeId, workflowId, request.messageId);
   }
 
   async startPublic(turn: PublicBotTurn, workflowId: string, executionId: string) {

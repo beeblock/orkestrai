@@ -7138,5 +7138,9 @@
   "bots.memory_semantic_retry": "Intentar de nuevo",
   "bots.memory_semantic_disable": "Desactivar",
   "bots.memory_semantic_disable_title": "¿Desactivar la búsqueda por significado?",
-  "bots.memory_semantic_disable_body": "El modelo se borra de este equipo y la búsqueda vuelve a usar solo las palabras. Puedes activarla de nuevo cuando quieras."
+  "bots.memory_semantic_disable_body": "El modelo se borra de este equipo y la búsqueda vuelve a usar solo las palabras. Puedes activarla de nuevo cuando quieras.",
+  "bots.waiting_notice_title": "Mensajes esperando al bot",
+  "bots.waiting_notice_quota": "{bot} no respondió porque el modelo alcanzó un límite de uso. Los mensajes están guardados: cambia el modelo o la cuenta del bot y se responderán de inmediato, o espera a que se renueve el límite.",
+  "bots.waiting_notice_account": "{bot} no respondió porque la cuenta del modelo necesita iniciar sesión de nuevo. Los mensajes están guardados y se responderán cuando la cuenta vuelva o cuando cambies el modelo del bot.",
+  "bots.waiting_notice_runtime": "{bot} no respondió porque la versión instalada del modelo no pasó la verificación de seguridad para conversaciones con clientes. Los mensajes están guardados: cambia el modelo del bot y se responderán de inmediato."
 }

@@ -893,10 +893,11 @@ export class BridgeService {
     const assigneeNodeId = task.getAttribute('assignee_node_id') as string | null;
     if (status === 'done') {
       const target = await workspaceRepository.getNode(targetNodeId);
-      // Closing work must not silence its author's completion/review report.
-      // A closed task still cannot dispatch new work to its former assignee.
+      // Closing work must not silence its author's completion/review report,
+      // to the leader or to whoever asked for the work (a bot's investigation
+      // card). A closed task still cannot dispatch new work to its former assignee.
       return Boolean(assigneeNodeId && assigneeNodeId === originNodeId && target?.workspaceId === workspaceId
-        && target.type === 'terminal' && (target.payload as { maestro?: boolean }).maestro);
+        && target.type === 'terminal' && ((target.payload as { maestro?: boolean }).maestro || task.getAttribute('created_by') === targetNodeId));
     }
     return Boolean(assigneeNodeId && (assigneeNodeId === targetNodeId || assigneeNodeId === originNodeId));
   }

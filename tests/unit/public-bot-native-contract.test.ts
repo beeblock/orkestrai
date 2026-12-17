@@ -101,7 +101,8 @@ describe.skipIf(!process.env.PUBLIC_BOT_NATIVE_CONTRACT)('public native CLI isol
         expect(payload).not.toContain(canary); expect(payload).not.toContain('PRIVATE_BRIDGE_TOKEN'); expect(payload).not.toContain('PRIVATE_OWNER_SESSION');
         const toolNames = requests.flatMap(request => request.tools ?? []).flatMap(tool => tool.type === 'namespace' ? tool.tools.map((child: any) => `${tool.name}__${child.name}`) : [tool.name ?? tool.function?.name ?? tool.type]);
         expect(toolNames.some(name => /^mcp__p_[a-f0-9]+__read_attachment$/.test(name)), JSON.stringify(toolNames)).toBe(true);
-        expect(toolNames.every(name => ['request_user_input', 'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource', ...(webSearch ? ['WebSearch', 'web_search', 'web_search_preview'] : [])].includes(name) || /^mcp__p_[a-f0-9]+__read_attachment$/.test(name))).toBe(true);
+        // Codex 0.178 serves request_user_input inside its `message_user` namespace; same tool, new name.
+        expect(toolNames.every(name => ['request_user_input', 'message_user__request_user_input', 'list_mcp_resources', 'list_mcp_resource_templates', 'read_mcp_resource', ...(webSearch ? ['WebSearch', 'web_search', 'web_search_preview'] : [])].includes(name) || /^mcp__p_[a-f0-9]+__read_attachment$/.test(name))).toBe(true);
         expect(toolNames.some(name => ['WebSearch', 'web_search', 'web_search_preview'].includes(name))).toBe(webSearch);
         expect(await access(started).then(() => true, () => false)).toBe(false);
         const files = await readdir(prepared.options.hostCwd);

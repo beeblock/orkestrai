@@ -14,6 +14,35 @@ export class BotStatusService {
     return this.post(workspaceId, sourceId, botFailureKind(diagnostic), true);
   }
 
+  /**
+   * Tells the owner, once until answered, that customer messages are waiting
+   * for a model they can fix. The customer is told nothing internal.
+   */
+  async waiting(workspaceId: string, nodeId: string, code: string) {
+    const [node, workspace, { attentionService }, { attentionRepository }, { nativeNotificationService }, m] = await Promise.all([
+      workspaceRepository.getNode(nodeId), workspaceRepository.getWorkspace(workspaceId), import('./AttentionService.js'),
+      import('../../infrastructure/repositories/AttentionRepository.js'), import('./NativeNotificationService.js'), import('$lib/paraglide/messages.js')]);
+    if (!node || node.workspaceId !== workspaceId || !(node.payload as TerminalNodePayload).personalBot || !workspace || workspace.suspendedAt) return;
+    const correlationId = `bot_waiting:${nodeId}`;
+    if (await attentionRepository.hasUnresolved(workspaceId, correlationId)) return;
+    const locale = await settingsService.locale();
+    const bot = String(node.title ?? '').replace(/[\u0000-\u001f]/g, '').slice(0, 48) || 'Bot';
+    const kind = botFailureKind(code);
+    const body = kind === 'quota' ? m['bots.waiting_notice_quota']({ bot }, { locale })
+      : kind === 'account' ? m['bots.waiting_notice_account']({ bot }, { locale })
+      : m['bots.waiting_notice_runtime']({ bot }, { locale });
+    const title = m['bots.waiting_notice_title']({}, { locale });
+    await attentionService.raise({ workspaceId, nodeId, category: 'message', severity: 'warning', title, body,
+      sourceType: 'bot_waiting', sourceId: nodeId, correlationId, action: { target: 'bots' } });
+    await nativeNotificationService.send(workspace, { kind: 'attention', title, message: body }).catch(() => undefined);
+  }
+
+  /** A waiting message was answered: the owner's notice is resolved. */
+  async answeredWaiting(workspaceId: string, nodeId: string) {
+    const { attentionService } = await import('./AttentionService.js');
+    await attentionService.resolveSource(workspaceId, 'bot_waiting', nodeId);
+  }
+
   /** Fixed owner-decision notices ("waiting for approval", "not authorized"); one per customer message. */
   async notice(workspaceId: string, sourceId: string, kind: Extract<BotFailureKind, 'owner_denied' | 'access_pending' | 'access_denied'>) {
     return this.post(workspaceId, sourceId, kind, false);

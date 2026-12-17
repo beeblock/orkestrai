@@ -379,6 +379,20 @@ describe('BridgeService', () => {
     ptySessionManager.kill(session.id);
   });
 
+  it('still delivers the assignee report to whoever asked for the work after the task is closed', async () => {
+    const workspace = await workspaceRepository.createWorkspace({ name: 'Report after done', workingDir: '/tmp' });
+    const bot = await workspaceRepository.createNode({ workspaceId: workspace.id, type: 'terminal', title: 'Beebot', payload: { personalBot: true } });
+    const investigator = await workspaceRepository.createNode({ workspaceId: workspace.id, type: 'terminal', title: 'Investigador', payload: {} });
+    const bystander = await workspaceRepository.createNode({ workspaceId: workspace.id, type: 'terminal', title: 'Other', payload: {} });
+    const task = await taskBoardService.create(workspace.id, { title: 'Investigate order', assigneeNodeId: investigator.id, createdBy: bot.id, dispatch: false } as never);
+    await taskBoardService.update(workspace.id, task.id, { status: 'done', notifyCompletion: false });
+    // The investigator finishes and closes the card before its reply reaches the bot.
+    expect(await bridgeService.inboxMessageRelevant(workspace.id, task.id, bot.id, investigator.id)).toBe(true);
+    // Closing the card still stops anyone else, and new work to the former assignee.
+    expect(await bridgeService.inboxMessageRelevant(workspace.id, task.id, bystander.id, investigator.id)).toBe(false);
+    expect(await bridgeService.inboxMessageRelevant(workspace.id, task.id, investigator.id, bot.id)).toBe(false);
+  });
+
   it('does not regress a completed task to working in the Control Center', async () => {
     const { workspace, terminal, session } = await createWorkspaceWithTerminal();
     const task = await taskBoardService.create(workspace.id, {

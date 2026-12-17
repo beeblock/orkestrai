@@ -92,8 +92,9 @@ describe('durable owner bot sequences', () => {
 
   it('starts only from the calling bot’s verified current native request and waits for the contextual acknowledgment', async () => {
     const f = await contextual(), batch = uuidv7();
-    vi.spyOn(ptySessionManager, 'listLiveForNode').mockReturnValue([{ id: 'native' }] as never);
-    vi.spyOn(ptySessionManager, 'structuredRequest').mockReturnValue({ conversationKey: 'owner', messageId: batch });
+    // Keyed by workspace and bot: a lookup by session id found nothing, so every owner start failed.
+    vi.spyOn(ptySessionManager, 'structuredRequest').mockImplementation((workspaceId, nodeId) =>
+      workspaceId === f.workspace.id && nodeId === f.bot.id ? { conversationKey: 'owner', messageId: batch } : null);
     vi.spyOn(controlCenterRepository, 'batchLead').mockResolvedValue({ id: uuidv7(), toNodeId: f.bot.id, metadata: { channelMessageId: f.source.id } } as never);
     expect(await f.service.startCurrent(f.workspace.id, f.bot.id, f.id)).toMatchObject({ started: true, state: 'awaiting_acknowledgment' });
     await f.service.sweep(); expect(await taskBoardService.list(f.workspace.id)).toHaveLength(0);

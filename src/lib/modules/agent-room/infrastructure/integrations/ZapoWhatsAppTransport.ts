@@ -36,6 +36,11 @@ export class ZapoWhatsAppTransport {
       end: () => { this.shutdown = client.disconnect(); return this.shutdown; },
       groupFetchAllParticipating: async () => Object.fromEntries((await client.group.queryAllGroups()).slice(0, 1000)
         .map(group => [group.jid, { id: group.jid, subject: group.subject, owner: group.owner, participants: [] }])),
+      // The same ping IQ as Zapo's keepalive, answered by WhatsApp's server.
+      ping: async () => {
+        if (!isCurrent() || blocked || this.auth.failed) throw new Error('WHATSAPP_CONNECTION_STALE');
+        await client.lowlevel.query({ tag: 'iq', attrs: { to: 's.whatsapp.net', type: 'get', xmlns: 'w:p' } }, 20_000);
+      },
       groupMetadata: async jid => {
         if (!isCurrent() || blocked || this.auth.failed) throw new Error('WHATSAPP_CONNECTION_STALE');
         const group = await client.group.queryGroupMetadata(jid);

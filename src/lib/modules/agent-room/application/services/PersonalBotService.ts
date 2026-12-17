@@ -288,6 +288,8 @@ export class PersonalBotService {
           }
         }
         if (!updated) throw new Error('PERSONAL_BOT_NOT_FOUND');
+        // Messages waiting for a model the owner just fixed are answered now, not at the next retry.
+        await agentInboxService.releaseHeld(workspaceId, node.id).catch(() => 0);
         this.changed(workspaceId); agentInboxService.kick(workspaceId, node.id);
         return summary(await this.requireBot(workspaceId, node.id));
       });

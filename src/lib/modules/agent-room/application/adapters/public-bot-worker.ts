@@ -74,8 +74,10 @@ export async function preparePublicWorker(provider: 'claude' | 'codex', original
         env: process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {} }, publicWorker: { serverName, webSearch: capabilities.webSearch === true } };
     if (provider === 'codex') {
       const version = await publicWorkerProbe('codex', ['--version'], options);
-      // A new CLI contract must be verified before it can handle public input.
-      if (!/^codex-cli 0\.(?:171|172)\.\d+\s*$/.test(version)) throw new Error('BOT_PUBLIC_RUNTIME_UNVERIFIED');
+      // A new CLI contract must be verified before it can handle public input;
+      // an unseen release is verified automatically, locally, once per version.
+      const { publicCodexRuntimeVerified } = await import('./public-codex-verification.js');
+      if (!await publicCodexRuntimeVerified(version, original)) throw new Error('BOT_PUBLIC_RUNTIME_UNVERIFIED');
       const localConfig = original.runtime.kind === 'wsl'
         ? wslHostPath(original.runtime.distribution, posix.join(env.CODEX_HOME, 'config.toml')) : join(env.CODEX_HOME, 'config.toml');
       let config: Record<string, unknown> = {};

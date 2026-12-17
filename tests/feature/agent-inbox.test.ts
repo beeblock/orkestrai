@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSvelarTest } from '@beeblock/svelar/testing';
 import { uuidv7 } from '@beeblock/svelar/support';
 import { bridgeService } from '$lib/modules/agent-room/application/services/BridgeService.js';
-import { agentInboxService, AgentInboxService } from '$lib/modules/agent-room/application/services/AgentInboxService.js';
+import { agentInboxService, AgentInboxService, ownerFixableBotFailure } from '$lib/modules/agent-room/application/services/AgentInboxService.js';
+import { botStatusService } from '$lib/modules/agent-room/application/services/BotStatusService.js';
 import { agentTerminalDeliveryService } from '$lib/modules/agent-room/application/services/AgentTerminalDeliveryService.js';
 import { taskExecutionRepository } from '$lib/modules/agent-room/infrastructure/repositories/TaskExecutionRepository.js';
 import { taskBoardService } from '$lib/modules/agent-room/application/services/TaskBoardService.js';
@@ -86,6 +87,43 @@ describe('Agent inbox', () => {
   function externalReceipt() { return { clientId: randomBytes(16).toString('hex'), requestId: randomBytes(16).toString('hex'), receipt: randomBytes(32).toString('hex') }; }
   const readExternal = (workspaceId: string, external: ReturnType<typeof externalReceipt>, waitMs = 0, signal?: AbortSignal) =>
     new ReadBridgeMessageAction().execute(new ReadBridgeMessageDTO(workspaceId, null, { external, waitMs }, signal));
+
+  it('keeps a customer message waiting, not failed, while the owner fixes the bot model, and sends it once the model changes', async () => {
+    expect(['BOT_PUBLIC_RUNTIME_UNVERIFIED', 'BOT_PUBLIC_MANAGED_SETTINGS_UNSUPPORTED', 'Claude AI usage limit reached', 'Not authenticated: login required'].every(ownerFixableBotFailure)).toBe(true);
+    expect(['BOT_PUBLIC_OUTPUT_BLOCKED', 'BOT_PUBLIC_GRANT_REVOKED', 'ECONNRESET', undefined].some(ownerFixableBotFailure)).toBe(false);
+    const { workspace, nodes } = await team();
+    const bot = await workspaceRepository.getNode(nodes.Web);
+    await workspaceRepository.updateNode(nodes.Web, { payload: { ...(bot!.payload as object), personalBot: true } as never });
+    const waiting = vi.spyOn(botStatusService, 'waiting').mockResolvedValue(undefined);
+    const failure = vi.spyOn(channelService, 'modelFailure');
+    vi.mocked(agentTerminalDeliveryService.deliver).mockImplementationOnce(async () => { throw new Error('BOT_PUBLIC_RUNTIME_UNVERIFIED'); });
+    const envelope = await agentInboxService.enqueue({ workspaceId: workspace.id, toNodeId: nodes.Web, kind: 'owner', content: 'Pedido 970178 travou', metadata: { via: 'whatsapp' } });
+    await agentInboxService.drain(workspace.id, nodes.Web);
+    let stored = await controlCenterRepository.findEnvelope(envelope.id);
+    expect(stored).toMatchObject({ state: 'queued', error: 'BOT_PUBLIC_RUNTIME_UNVERIFIED' });
+    expect(stored!.metadata).toMatchObject({ heldFor: 'BOT_PUBLIC_RUNTIME_UNVERIFIED', heldUntil: expect.any(String) });
+    expect(waiting).toHaveBeenCalledWith(workspace.id, nodes.Web, 'BOT_PUBLIC_RUNTIME_UNVERIFIED');
+    // The customer is never told the owner's setup problem.
+    expect(failure).not.toHaveBeenCalled();
+    await agentInboxService.drain(workspace.id, nodes.Web);
+    expect(prompts).toHaveLength(0);
+    // The owner switches the model: the waiting message goes at once.
+    expect(await agentInboxService.releaseHeld(workspace.id, nodes.Web)).toBe(1);
+    await agentInboxService.drain(workspace.id, nodes.Web);
+    expect(prompts.map(prompt => prompt.message).join('\n')).toContain('Pedido 970178 travou');
+    stored = await controlCenterRepository.findEnvelope(envelope.id);
+    expect(stored!.state).not.toBe('failed');
+  });
+
+  it('does not hold a Canvas agent that is not a bot', async () => {
+    const { workspace, nodes } = await team();
+    const waiting = vi.spyOn(botStatusService, 'waiting').mockResolvedValue(undefined);
+    vi.mocked(agentTerminalDeliveryService.deliver).mockImplementationOnce(async () => { throw new Error('BOT_PUBLIC_RUNTIME_UNVERIFIED'); });
+    const envelope = await agentInboxService.enqueue({ workspaceId: workspace.id, toNodeId: nodes.Mobile, kind: 'owner', content: 'Plain agent work' });
+    await agentInboxService.drain(workspace.id, nodes.Mobile);
+    expect((await controlCenterRepository.findEnvelope(envelope.id))!.metadata.heldUntil).toBeUndefined();
+    expect(waiting).not.toHaveBeenCalled();
+  });
 
   it('keeps a private external return address and a late answer without a Canvas sender', async () => {
     const { workspace, nodes } = await team(); session(nodes.Web).ready = false;
