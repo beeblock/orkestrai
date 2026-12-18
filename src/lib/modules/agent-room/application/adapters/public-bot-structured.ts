@@ -7,6 +7,7 @@ import { PUBLIC_REVIEW_VIOLATIONS, publicReviewViolation, type PublicReviewViola
 import { preparePublicWorker } from './public-bot-worker.js';
 import { BOT_COLLEAGUES } from '../../domain/bot-colleagues.js';
 import { botFailureKind, ownerFixableBotFailure } from '../../domain/bot-failure.js';
+import { botArtifactText } from '../../domain/bot-artifacts.js';
 import { normalizeUsageRoutingPolicy, parseUsageRoutingId } from '../../domain/usage-routing.js';
 
 type PublicProvider = 'claude' | 'codex';
@@ -375,10 +376,14 @@ export class BotStructuredDriver implements StructuredAgentDriver {
       reviewer = await preparePublicWorker(this.provider, options, reviewProxy, PUBLIC_REVIEW_INSTRUCTIONS);
       this.worker = this.factory(reviewer.options);
       const { botSafetyService } = await import('../services/BotSafetyService.js');
+      // Judge what the customer receives: approved file links leave the text and arrive
+      // as attachments, so the reviewer sees their names, never their workspace paths.
+      const attachments = [...(context.artifacts?.values() ?? [])];
+      const delivered = attachments.length ? `${botArtifactText(candidate, attachments)}\n\n[Attached files sent with this message: ${attachments.map(file => file.name).join(', ')}]` : candidate;
       const review = await measure(this.worker, { ...turn, prompt: JSON.stringify({ publicRole: context.policy.publicInstructions,
         publicKnowledge: context.policy.publicKnowledge, ownerProcedures: context.memory?.procedures ?? [], workflowIntent, colleagues: botSafetyService.consultedColleagues?.(context) ?? [],
         externalBots: botSafetyService.consultedExternal?.(context) ?? [],
-        evidence: [...(context.reviewEvidence?.values() ?? [])].slice(0, 5), quotedMessage: context.source.meta?.quote ?? null, customer: context.source.body, candidate }),
+        evidence: [...(context.reviewEvidence?.values() ?? [])].slice(0, 5), quotedMessage: context.source.meta?.quote ?? null, customer: context.source.body, candidate: delivered }),
         conversationKey: 'review', accepted: () => {}, output: () => {} });
       return parsePublicReview(review);
     } finally { reviewProxy.close(); await this.worker?.close(); this.worker = null; await reviewer?.close(); }
