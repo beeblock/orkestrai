@@ -22,6 +22,19 @@ export function ownerFixableBotFailure(code: string | undefined): boolean {
   if (!code) return false;
   return code === 'BOT_PUBLIC_RUNTIME_UNVERIFIED' || code === 'BOT_PUBLIC_MANAGED_SETTINGS_UNSUPPORTED' || ['quota', 'account'].includes(botFailureKind(code));
 }
+/**
+ * What a chat customer reads when their request fails. Owner-side causes (model
+ * account, limits, connection, safety review) stay in the app; the customer never
+ * reads the app's name, accounts or protection settings.
+ */
+export function botCustomerFailureText(kind: BotFailureKind, locale?: 'pt-BR' | 'en' | 'es'): string {
+  const options = locale ? { locale } : {};
+  switch (kind) {
+    case 'safety': return m['bots.customer_failure_safety']({}, options);
+    case 'quota': case 'account': case 'connection': case 'failed': return m['bots.customer_failure_unavailable']({}, options);
+    default: return botFailureText(kind, locale);
+  }
+}
 export function botFailureText(kind: BotFailureKind, locale?: 'pt-BR' | 'en' | 'es'): string {
   const options = locale ? { locale } : {};
   switch (kind) {

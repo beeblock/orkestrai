@@ -7142,5 +7142,7 @@
   "bots.waiting_notice_title": "Mensajes esperando al bot",
   "bots.waiting_notice_quota": "{bot} no respondió porque el modelo alcanzó un límite de uso. Los mensajes están guardados: cambia el modelo o la cuenta del bot y se responderán de inmediato, o espera a que se renueve el límite.",
   "bots.waiting_notice_account": "{bot} no respondió porque la cuenta del modelo necesita iniciar sesión de nuevo. Los mensajes están guardados y se responderán cuando la cuenta vuelva o cuando cambies el modelo del bot.",
-  "bots.waiting_notice_runtime": "{bot} no respondió porque la versión instalada del modelo no pasó la verificación de seguridad para conversaciones con clientes. Los mensajes están guardados: cambia el modelo del bot y se responderán de inmediato."
+  "bots.waiting_notice_runtime": "{bot} no respondió porque la versión instalada del modelo no pasó la verificación de seguridad para conversaciones con clientes. Los mensajes están guardados: cambia el modelo del bot y se responderán de inmediato.",
+  "bots.customer_failure_unavailable": "No pude completar esta solicitud ahora. Vamos a revisarla y te responderemos.",
+  "bots.customer_failure_safety": "No puedo responder a esta solicitud por aquí. Vamos a revisarla y te responderemos."
 }

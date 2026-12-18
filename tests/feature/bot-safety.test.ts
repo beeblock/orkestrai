@@ -292,6 +292,8 @@ describe('public bot security boundary', () => {
     const notice = (await channelRepository.find(f.workspace.id, String(source.meta.failureNoticeId)))!;
     expect(notice).toMatchObject({ replyToId: f.source.id, authorNodeId: f.bot.id, meta: { operationalFailure: { kind: 'quota' }, bindingId: f.binding.id } });
     expect(notice.body).not.toContain('DO_NOT_LEAK'); expect(notice.body).not.toContain('AGENT_USAGE_LIMIT');
+    // The customer never reads the owner's setup: no app name, account or protection settings.
+    expect(notice.body).not.toMatch(/Orkestrai|conta|account|cuenta|prote/i);
     expect((await channelRepository.list(f.workspace.id, `dm:${f.bot.id}`)).filter(row => row.authorKind === 'agent')).toHaveLength(1);
     expect(await f.service.approved(f.workspace.id, f.bot.id, f.source.id, notice.body, notice.id)).toMatchObject({ bindingId: f.binding.id, artifacts: [] });
     await expect(f.service.approved(f.workspace.id, f.bot.id, f.source.id, 'Arbitrary private output', notice.id)).rejects.toThrow('UNAPPROVED');

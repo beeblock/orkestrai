@@ -1,6 +1,6 @@
 import { botWorkflows, workflowCatalog } from '../../domain/bot-workflows.js';
 import { botResponseStyle } from '../../domain/bot-conversation-instructions.js';
-import { botFailureKindSchema, botFailureText } from '../../domain/bot-failure.js';
+import { botCustomerFailureText, botFailureKindSchema, botFailureText } from '../../domain/bot-failure.js';
 import { createHash } from 'node:crypto';
 import { botSafetySchema, type BotSafetySettings } from '../../contracts/schemas/bot-safety.schema.js';
 import { workspaceRepository } from '../../infrastructure/repositories/WorkspaceRepository.js';
@@ -700,7 +700,7 @@ export class BotSafetyService {
     const operational = object(saved?.meta.operationalFailure);
     const failure = botFailureKindSchema.safeParse(operational.kind);
     if (failure.success && saved?.authorKind === 'agent' && saved.authorNodeId === nodeId && saved.replyToId === sourceId
-      && saved.body === body && ['pt-BR', 'en', 'es'].some(locale => botFailureText(failure.data, locale as 'en') === body)) {
+      && saved.body === body && ['pt-BR', 'en', 'es'].some(locale => [botCustomerFailureText(failure.data, locale as 'en'), botFailureText(failure.data, locale as 'en')].includes(body))) {
       const binding = typeof saved.meta.bindingId === 'string' ? await channelBindingRepository.find(workspaceId, saved.meta.bindingId) : null;
       const node = await workspaceRepository.getNode(nodeId);
       const workspace = await workspaceRepository.getWorkspace(workspaceId);

@@ -7142,5 +7142,7 @@
   "bots.waiting_notice_title": "Messages waiting for the bot",
   "bots.waiting_notice_quota": "{bot} did not answer because its model reached a usage limit. The messages are kept: switch the bot's model or account and they will be answered right away, or wait for the limit to renew.",
   "bots.waiting_notice_account": "{bot} did not answer because its model account needs to sign in again. The messages are kept and will be answered when the account is back or when you switch the bot's model.",
-  "bots.waiting_notice_runtime": "{bot} did not answer because the installed model version did not pass the safety check for customer conversations. The messages are kept: switch the bot's model and they will be answered right away."
+  "bots.waiting_notice_runtime": "{bot} did not answer because the installed model version did not pass the safety check for customer conversations. The messages are kept: switch the bot's model and they will be answered right away.",
+  "bots.customer_failure_unavailable": "I could not complete this request right now. We will look into it and get back to you.",
+  "bots.customer_failure_safety": "I cannot answer this request here. We will look into it and get back to you."
 }

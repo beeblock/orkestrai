@@ -1,6 +1,6 @@
 import { Connection } from '@beeblock/svelar/database';
 import { uuidv7 } from '@beeblock/svelar/support';
-import { botFailureKind, botFailureText, type BotFailureKind } from '../../domain/bot-failure.js';
+import { botCustomerFailureText, botFailureKind, type BotFailureKind } from '../../domain/bot-failure.js';
 import { channelRepository } from '../../infrastructure/repositories/ChannelRepository.js';
 import { channelBindingRepository } from '../../infrastructure/repositories/ChannelBindingRepository.js';
 import { botDeliveryRepository } from '../../infrastructure/repositories/BotDeliveryRepository.js';
@@ -60,7 +60,7 @@ export class BotStatusService {
       if (!workspace || workspace.suspendedAt || !binding?.enabled || binding.nodeId !== nodeId || botSafetyService.bindingScope(binding) !== source.meta.bindingScope
         || node?.workspaceId !== workspaceId || !(node.payload as TerminalNodePayload).personalBot || binding.humanTakeoverAt) return null;
       const message = await channelRepository.save({ workspaceId, channel: source.channel, authorKind: 'agent', authorNodeId: nodeId, replyToId: sourceId,
-        body: botFailureText(kind, locale), meta: { bindingId: binding.id, ...(source.meta.simulation === true ? { simulation: true } : {}), operationalFailure: { kind, sourceId, bindingScope: source.meta.bindingScope } } }, uuidv7());
+        body: botCustomerFailureText(kind, locale), meta: { bindingId: binding.id, ...(source.meta.simulation === true ? { simulation: true } : {}), operationalFailure: { kind, sourceId, bindingScope: source.meta.bindingScope } } }, uuidv7());
       await channelRepository.mergeMeta(workspaceId, sourceId, { failureNoticeId: message.id, ...(failure ? { modelFailureKind: kind } : {}) });
       await botDeliveryRepository.create(workspaceId, nodeId, binding.id, message.id);
       return message;
