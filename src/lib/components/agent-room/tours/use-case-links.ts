@@ -2,6 +2,7 @@
 export const USE_CASE_TOUR_IDS: Record<string, string> = {
   'bot-test-as-customer': 'bot-test-as-customer',
   'bot-human-takeover': 'bot-human-takeover',
+  'bot-send-for-owner': 'bot-send-for-owner',
   'bot-business-hours': 'bot-business-hours',
   'canvas-bot-updates': 'canvas-bot-updates',
   'bot-presets': 'bot-presets',

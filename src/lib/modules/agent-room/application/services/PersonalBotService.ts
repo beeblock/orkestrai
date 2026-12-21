@@ -122,6 +122,13 @@ export class PersonalBotService {
         const { botWorkflowService } = await import('./BotWorkflowService.js');
         return botWorkflowService.startCurrent(workspaceId, input.nodeId, input.workflowId);
       }
+      case 'chat_targets':
+      case 'chat_send': {
+        // Only the bot itself, and only while it answers the owner's own request.
+        if (!dto.actorNodeId || dto.actorNodeId !== input.nodeId) throw new Error('BOT_ACTOR_MISMATCH');
+        const { botOwnerSendService } = await import('./BotOwnerSendService.js');
+        return input.command === 'chat_targets' ? botOwnerSendService.targets(workspaceId, input.nodeId) : botOwnerSendService.enqueue(workspaceId, input);
+      }
       case 'workflow_cancel': {
         await this.requireBot(workspaceId, input.nodeId);
         if (dto.actorNodeId && dto.actorNodeId !== input.nodeId) throw new Error('BOT_ACTOR_MISMATCH');

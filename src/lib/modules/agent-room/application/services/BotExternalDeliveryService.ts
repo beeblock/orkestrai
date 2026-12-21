@@ -85,6 +85,10 @@ export class BotExternalDeliveryService {
         const current = await channelBindingRepository.find(delivery!.workspaceId, binding.id);
         if (!current) throw new Error('BOT_PUBLIC_GRANT_REVOKED');
         await (await import('./BotNotificationService.js')).botNotificationService.approved(message, current);
+      } : message.meta.ownerSend ? async () => {
+        const current = await channelBindingRepository.find(delivery!.workspaceId, binding.id);
+        if (!current) throw new Error('BOT_PUBLIC_GRANT_REVOKED');
+        await (await import('./BotOwnerSendService.js')).botOwnerSendService.approved(message, current);
       } : typeof (message.meta.publicBotApproval as { workflowId?: unknown } | undefined)?.workflowId === 'string' ? async () => {
         if (!message.replyToId) throw new Error('BOT_PUBLIC_GRANT_REVOKED');
         await (await import('./BotSafetyService.js')).botSafetyService.approved(delivery!.workspaceId, delivery!.nodeId, message.replyToId, message.body, message.id);
@@ -93,13 +97,16 @@ export class BotExternalDeliveryService {
         await botDeliveryRepository.settle(delivery, 'cancelled'); return;
       }
       let approvedArtifacts: BotArtifact[] = [];
+      let mentions: string[] = [];
       try {
         const { botSafetyService } = await import('./BotSafetyService.js');
         const approval = humanReply ? botTakeoverService.approvedReply(message, binding) : message.meta.canvasNotification
           ? await (await import('./BotNotificationService.js')).botNotificationService.approved(message, binding)
+          : message.meta.ownerSend ? await (await import('./BotOwnerSendService.js')).botOwnerSendService.approved(message, binding)
           : message.replyToId ? await botSafetyService.approved(delivery.workspaceId, delivery.nodeId, message.replyToId, message.body, message.id)
           : (() => { throw new Error('BOT_PUBLIC_REPLY_UNAPPROVED'); })();
         approvedArtifacts = Array.isArray(approval.artifacts) ? approval.artifacts as BotArtifact[] : [];
+        mentions = 'mentions' in approval && Array.isArray(approval.mentions) ? approval.mentions : [];
       } catch (error) {
         // A temporary SQLite/read failure is not a security rejection and must
         // not discard an already reviewed customer reply.
@@ -146,8 +153,7 @@ export class BotExternalDeliveryService {
         const source = message.replyToId ? await channelRepository.find(delivery.workspaceId, message.replyToId) : null;
         const args = [delivery.workspaceId, delivery.nodeId, binding.id, message.body, delivery.id, artifacts, source ?? undefined] as const;
         if (humanReply) await whatsappBotService.send(...args, notificationGuard, 'user');
-        else if (notificationGuard) await whatsappBotService.send(...args, notificationGuard);
-        else await whatsappBotService.send(...args);
+        else await whatsappBotService.send(...args, notificationGuard, 'agent', mentions);
       } else if (binding.kind === 'telegram' || binding.kind === 'slack') {
         let index = 0;
         for (const part of channelTextChunks(botArtifactText(message.body, artifacts))) {

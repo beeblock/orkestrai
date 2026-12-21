@@ -53,14 +53,29 @@ export class BotWorkflowService {
   }
 
   async startCurrent(workspaceId: string, nodeId: string, workflowId: string) {
-    // The bot's one live native session and the request it is answering now.
+    const current = await this.currentOwnerRequest(workspaceId, nodeId);
+    if (!current) throw new Error('BOT_WORKFLOW_REQUEST_UNAVAILABLE');
+    return this.startPlan(current.source, nodeId, workflowId, current.executionId);
+  }
+
+  /**
+   * The request this bot's one live native session is answering now, when the
+   * owner sent it: in the app, or from a chat the server verified as the owner.
+   */
+  async currentOwnerRequest(workspaceId: string, nodeId: string): Promise<{ source: ChannelMessage; executionId: string } | null> {
     const request = ptySessionManager.structuredRequest(workspaceId, nodeId);
-    if (!request) throw new Error('BOT_WORKFLOW_REQUEST_UNAVAILABLE');
+    if (!request) return null;
     const lead = await controlCenterRepository.batchLead(request.messageId);
     const source = typeof lead?.metadata.channelMessageId === 'string' ? await channelRepository.find(workspaceId, lead.metadata.channelMessageId) : null;
-    if (lead?.toNodeId !== nodeId || !source || source.channel !== `dm:${nodeId}` || source.hiddenAt
-      || source.authorKind !== 'owner' && !(typeof source.meta.bindingId === 'string' && await botSafetyService.ownerSource(workspaceId, nodeId, source.meta.bindingId, source.id))) throw new Error('BOT_WORKFLOW_REQUEST_UNAVAILABLE');
-    return this.startPlan(source, nodeId, workflowId, request.messageId);
+    if (lead?.toNodeId !== nodeId || !source || !await this.ownerAuthored(workspaceId, nodeId, source)) return null;
+    return { source, executionId: request.messageId };
+  }
+
+  /** Revalidated later too: the message is still the owner's own request to this bot. */
+  async ownerAuthored(workspaceId: string, nodeId: string, source: ChannelMessage): Promise<boolean> {
+    if (source.workspaceId !== workspaceId || source.channel !== `dm:${nodeId}` || source.hiddenAt) return false;
+    return source.authorKind === 'owner'
+      || typeof source.meta.bindingId === 'string' && Boolean(await botSafetyService.ownerSource(workspaceId, nodeId, source.meta.bindingId, source.id));
   }
 
   async startPublic(turn: PublicBotTurn, workflowId: string, executionId: string) {

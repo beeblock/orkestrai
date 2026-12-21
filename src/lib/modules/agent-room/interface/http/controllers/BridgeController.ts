@@ -138,7 +138,8 @@ export class BridgeController extends Controller {
       // Knowledge list/search are reads; add/remove/reprocess keep the task gate.
       // Read-only service desk/usage reads need no task; agents receive them redacted.
       // A bot's own memory is conversational: the bot itself searches, saves and forgets without a task.
-      if (!['group_post', 'group_send', 'preset_list', 'owner_senders', 'notify', 'notification_status', 'workflow_list', 'workflow_start', 'export', 'knowledge_list', 'knowledge_search', 'service_requests', 'service_request', 'usage', 'memory_search', 'memory_save', 'memory_forget'].includes(dto.input.command)) {
+      // chat_targets/chat_send are authorized by the owner's current request, not by a card.
+      if (!['group_post', 'group_send', 'preset_list', 'owner_senders', 'notify', 'notification_status', 'workflow_list', 'workflow_start', 'chat_targets', 'chat_send', 'export', 'knowledge_list', 'knowledge_search', 'service_requests', 'service_request', 'usage', 'memory_search', 'memory_save', 'memory_forget'].includes(dto.input.command)) {
         const task = raw.taskId ? await taskBoardService.readOptional(workspace.id, raw.taskId) : null;
         if (!task || task.assigneeNodeId !== actor || task.status !== 'doing') return this.json({ error: 'BOT_ASSIGNED_TASK_REQUIRED' }, 403);
       }

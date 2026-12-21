@@ -7,6 +7,10 @@ pt-BR, English, and Spanish translations.
 
 ## Unreleased
 
+### Added
+
+- Ask a personal bot, in its Orkestrai chat or from the owner's verified WhatsApp, to send a message to someone in a chat it already serves ("tell Allan in the group that the report was analyzed"). The bot lists its enabled chats and the people who wrote in each, writes the message in its configured voice, tags the person with a real WhatsApp @mention in groups and sends it once; workspace file links go as attachments. The message joins that chat's conversation, so the bot has the context when the person answers. Only the owner's current request authorizes it: customers and other agents cannot, only the bot's enabled chats are reachable, only people seen in that group can be mentioned, and a paused or taken-over chat receives nothing. Agents reach it through `bot_command` `chat_targets` and `chat_send`.
+
 ### Fixed
 
 - Check every connected WhatsApp account once a minute with a server ping. A link that stops answering while it is still shown as connected (for example after the computer sleeps, or when the transport's own resume gives up) is rebuilt from its saved session, without a new QR code. Before, such a link silently received no messages until the app restarted.

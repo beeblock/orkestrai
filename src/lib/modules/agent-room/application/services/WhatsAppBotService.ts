@@ -868,7 +868,7 @@ export class WhatsAppBotService {
     return true;
   }
 
-  async send(workspaceId: string, nodeId: string, bindingId: string, body: string, messageId: string, artifacts: BotArtifact[] = [], source?: import('../../domain/channels.js').ChannelMessage, beforeDispatch?: () => Promise<void>, actor: 'agent' | 'user' = 'agent') {
+  async send(workspaceId: string, nodeId: string, bindingId: string, body: string, messageId: string, artifacts: BotArtifact[] = [], source?: import('../../domain/channels.js').ChannelMessage, beforeDispatch?: () => Promise<void>, actor: 'agent' | 'user' = 'agent', mentions: string[] = []) {
     const binding = await channelBindingRepository.find(workspaceId, bindingId);
     if (!binding?.enabled || binding.kind !== 'whatsapp' || binding.nodeId !== nodeId || !validJid(binding.externalChatId)) throw new Error('BOT_CONNECTION_UNAVAILABLE');
     const connection = await this.requireRoute(binding), link = await this.open(connection);
@@ -912,7 +912,7 @@ export class WhatsAppBotService {
       if (text) {
         const id = whatsAppOutputId(binding.id, messageId, 'text');
         await beforeDispatch?.();
-        const sent = await dispatch(binding.externalChatId, { text: text.slice(0, 60_000) }, { messageId: id, ...(quoted ? { quoted } : {}) });
+        const sent = await dispatch(binding.externalChatId, { text: text.slice(0, 60_000), ...(mentions.length ? { mentions: mentions.slice(0, 5) } : {}) }, { messageId: id, ...(quoted ? { quoted } : {}) });
         if (!sent?.key.id) throw new Error('WHATSAPP_DELIVERY_UNCONFIRMED');
         ids.push(sent.key.id); this.rememberSent(sent.key.id, binding.id);
       }

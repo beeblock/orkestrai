@@ -92,6 +92,10 @@ export const personalBotCommandSchema = z.discriminatedUnion('command', [
   z.object({ command: z.literal('business_hours_update'), nodeId: z.string().uuid(), revision: z.number().int().min(0), settings: botBusinessHoursSchema }).strict(),
   // Human takeover of one connected conversation. The bot stays silent there until released.
   z.object({ command: z.literal('conversation_takeover'), bindingId: z.string().uuid(), enabled: z.boolean() }).strict(),
+  // The bot itself, only while it answers the owner: send a new message to one of its own chats.
+  z.object({ command: z.literal('chat_targets'), nodeId: z.string().uuid() }).strict(),
+  z.object({ command: z.literal('chat_send'), nodeId: z.string().uuid(), messageId: z.string().uuid(), bindingId: z.string().uuid(),
+    body: z.string().trim().min(1).max(4_000), mention: z.array(z.string().trim().min(3).max(120)).max(5).default([]) }).strict(),
   // Owner-only (never through the agent bridge): read and answer a taken-over conversation.
   z.object({ command: z.literal('conversation_messages'), bindingId: z.string().uuid(), limit: z.number().int().min(1).max(100).default(60) }).strict(),
   z.object({ command: z.literal('conversation_reply'), bindingId: z.string().uuid(), body: z.string().trim().min(1).max(MAX_CHANNEL_BODY) }).strict(),
