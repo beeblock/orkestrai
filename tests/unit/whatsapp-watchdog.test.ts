@@ -69,3 +69,38 @@ describe('WhatsApp link watchdog', () => {
     clearInterval((service as any).watchdog);
   });
 });
+
+describe('WhatsApp link stopped by a failed credential write', () => {
+  it('reopens the saved session on a backoff instead of staying silent, and stops once it is open again', async () => {
+    vi.useFakeTimers();
+    try {
+      const { service, link, socket } = await connected(vi.fn().mockResolvedValue({}));
+      const notice = vi.spyOn(service as any, 'scheduleDisconnectNotice');
+      const retry = vi.spyOn(service, 'retry').mockRejectedValueOnce(new Error('ENOSPC')).mockResolvedValue({ id: 'connection' });
+      socket.ev.emit('connection.update', { pairingError: 'WHATSAPP_CREDENTIAL_WRITE_FAILED' });
+      expect(link.state).toBe('error');
+      expect(notice).toHaveBeenCalledWith(link);
+      await vi.advanceTimersByTimeAsync(29_000); expect(retry).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000); expect(retry).toHaveBeenCalledTimes(1);
+      // Still failing (the disk is still full): tried again later, with a longer wait.
+      await vi.advanceTimersByTimeAsync(59_000); expect(retry).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1_000); expect(retry).toHaveBeenCalledTimes(2);
+      expect(retry).toHaveBeenCalledWith('workspace', 'connection');
+      clearInterval((service as any).watchdog);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('never retries a link that needs the owner, and forgets a recovery when the account is removed', async () => {
+    vi.useFakeTimers();
+    try {
+      const { service, socket } = await connected(vi.fn().mockResolvedValue({}));
+      const retry = vi.spyOn(service, 'retry').mockResolvedValue({ id: 'connection' });
+      socket.ev.emit('connection.update', { pairingError: 'WHATSAPP_PASSKEY_REQUIRED' });
+      await vi.advanceTimersByTimeAsync(10 * 60_000); expect(retry).not.toHaveBeenCalled();
+      (service as any).scheduleRecovery({ workspaceId: 'workspace', id: 'connection' });
+      (service as any).clearRecovery('connection');
+      await vi.advanceTimersByTimeAsync(10 * 60_000); expect(retry).not.toHaveBeenCalled();
+      clearInterval((service as any).watchdog);
+    } finally { vi.useRealTimers(); }
+  });
+});

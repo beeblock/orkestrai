@@ -61,6 +61,8 @@ type ExternalWait = {
 export class WhatsAppBotService {
   private links = new Map<string, Link>();
   private watchdog: ReturnType<typeof setInterval> | null = null;
+  /** Links stopped by a failed credential write (a full disk, a locked store), retried until they reopen. */
+  private recoveries = new Map<string, { timer: ReturnType<typeof setTimeout> | null; attempts: number }>();
   private groupNames = new WeakMap<Link, Map<string, { epoch: number; pending: boolean; retryAt: number }>>();
   /** One open question per account and chat, so an unquoted reply can never answer the wrong customer. */
   private externalWaits = new Map<string, ExternalWait>();
@@ -295,11 +297,16 @@ export class WhatsAppBotService {
       if ('pairingError' in update && ['WHATSAPP_PASSKEY_REQUIRED', 'WHATSAPP_CREDENTIAL_WRITE_FAILED'].includes(String(update.pairingError))) {
         link.epoch++; link.state = 'error'; link.qr = null; link.error = String(update.pairingError);
         if (link.retry) clearTimeout(link.retry); link.retry = null;
+        // A failed write is usually temporary (a full disk). The saved session is
+        // reopened on a backoff instead of leaving the account silent until restart;
+        // the owner is told if it stays down. A passkey needs the owner instead.
+        if (update.pairingError === 'WHATSAPP_CREDENTIAL_WRITE_FAILED') { this.scheduleDisconnectNotice(link); this.scheduleRecovery(link.connection); }
         this.changed(link.connection.workspaceId); return;
       }
       if (update.qr) { this.linkEvent(link, 'qr'); link.qr = update.qr.slice(0, 4096); link.state = 'qr'; }
       if (update.connection === 'open') {
         this.linkEvent(link, 'open'); link.qr = null; link.state = 'connected'; link.error = null; link.attempts = 0; void this.drain(link);
+        this.clearRecovery(link.connection.id);
         void this.markRelink(link.connection, false).catch(() => { console.warn('WHATSAPP_ROUTE_STATUS_FAILED'); });
         void this.resolveConnectionNotice(link.connection, link).catch(() => { console.warn('WHATSAPP_CONNECTION_NOTICE_FAILED'); });
         void socket.groupFetchAllParticipating().then(groups => {
@@ -354,6 +361,22 @@ export class WhatsAppBotService {
       await Promise.resolve(socket.end(undefined)).catch(() => undefined);
       this.changed(link.connection.workspaceId);
     } finally { link.pinging = false; }
+  }
+  private scheduleRecovery(connection: BotConnection) {
+    const current = this.recoveries.get(connection.id) ?? { timer: null, attempts: 0 };
+    if (current.timer) return;
+    const wait = Math.min(5 * 60_000, 30_000 * 2 ** Math.min(4, current.attempts++));
+    current.timer = setTimeout(() => {
+      current.timer = null;
+      void this.retry(connection.workspaceId, connection.id).catch(() => { if (this.recoveries.get(connection.id) === current) this.scheduleRecovery(connection); });
+    }, wait);
+    current.timer.unref?.();
+    this.recoveries.set(connection.id, current);
+  }
+  private clearRecovery(id: string) {
+    const current = this.recoveries.get(id);
+    if (current?.timer) clearTimeout(current.timer);
+    this.recoveries.delete(id);
   }
   private reconnect(link: Link) {
     if (link.retry || link.stopped || !link.connection.enabled) return;
@@ -667,6 +690,8 @@ export class WhatsAppBotService {
     return this.withLifecycle(id, () => this.disconnectOnce(workspaceId, id));
   }
   private async disconnectOnce(workspaceId: string, id: string) {
+    // A removed account is never reopened by a pending recovery.
+    this.clearRecovery(id);
     const connection = await botConnectionRepository.find(workspaceId, id);
     if (!connection) throw new Error('BOT_CONNECTION_NOT_FOUND');
     await botOwnerMessageService.revoke(workspaceId, id);
