@@ -46,11 +46,15 @@ export class DesktopSecretService {
       return null;
     }
     const requestId = randomUUID();
+    // Reads fail fast while an OS unlock prompt waits. A write follows a
+    // successful read, so only a busy computer delays it; event-loop stalls of
+    // several seconds were measured under memory pressure.
+    const wait = options?.allowInteractiveUnlock ? 120_000 : type === 'orkestrai:secret:set' ? 30_000 : 5_000;
     return new Promise<string | null>((resolve, reject) => {
       const timer = setTimeout(() => {
         pending.delete(requestId);
         reject(new Error(options?.allowInteractiveUnlock ? 'SECURE_STORAGE_UNLOCK_TIMEOUT' : 'Secure credential request timed out.'));
-      }, options?.allowInteractiveUnlock ? 120_000 : 5_000);
+      }, wait);
       timer.unref?.();
       pending.set(requestId, { resolve, reject, timer });
       process.send?.({ type, requestId, key, ...(value === undefined ? {} : { value }) });

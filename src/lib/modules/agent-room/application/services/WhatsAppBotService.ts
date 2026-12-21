@@ -900,10 +900,19 @@ export class WhatsAppBotService {
       const { botArtifactText } = await import('../../domain/bot-artifacts.js');
       const text = formatWhatsAppText(botArtifactText(body, artifacts));
       const ids: string[] = [];
+      const dispatch = async (...args: Parameters<WhatsAppTransport['sendMessage']>) => {
+        try { return await link.socket!.sendMessage(...args); } catch (error) {
+          // The transport refuses a link whose session stopped before writing
+          // anything. While no part of this reply left, it can wait and be
+          // sent once the account reopens, instead of being marked uncertain.
+          if (!ids.length && error instanceof Error && error.message === 'WHATSAPP_CONNECTION_STALE') throw new Error('WHATSAPP_NOT_CONNECTED');
+          throw error;
+        }
+      };
       if (text) {
         const id = whatsAppOutputId(binding.id, messageId, 'text');
         await beforeDispatch?.();
-        const sent = await link.socket!.sendMessage(binding.externalChatId, { text: text.slice(0, 60_000) }, { messageId: id, ...(quoted ? { quoted } : {}) });
+        const sent = await dispatch(binding.externalChatId, { text: text.slice(0, 60_000) }, { messageId: id, ...(quoted ? { quoted } : {}) });
         if (!sent?.key.id) throw new Error('WHATSAPP_DELIVERY_UNCONFIRMED');
         ids.push(sent.key.id); this.rememberSent(sent.key.id, binding.id);
       }
@@ -914,7 +923,7 @@ export class WhatsAppBotService {
           ? { image: file.bytes, mimetype: file.mimeType, caption: file.name }
           : { document: file.bytes, mimetype: file.mimeType, fileName: file.name };
         await beforeDispatch?.();
-        const receipt = await link.socket!.sendMessage(binding.externalChatId, payload, { messageId: fileId, ...(quoted ? { quoted } : {}) });
+        const receipt = await dispatch(binding.externalChatId, payload, { messageId: fileId, ...(quoted ? { quoted } : {}) });
         if (!receipt?.key.id) throw new Error('WHATSAPP_DELIVERY_UNCONFIRMED');
         ids.push(receipt.key.id); this.rememberSent(receipt.key.id, binding.id);
       }

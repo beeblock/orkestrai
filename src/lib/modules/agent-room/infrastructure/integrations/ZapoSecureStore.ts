@@ -62,6 +62,8 @@ export class ZapoSecureStore {
       appState: 'vault', privacyToken: 'vault', messages: 'none', threads: 'none', contacts: 'memory',
     }, memory: { limits: { contacts: 1_000, groupMetadataGroups: 1_000, deviceListUsers: 1_000, retryOutboundMessages: 64, retryInboundCounters: 128 } } });
   }
+  /** Waits before each repeated vault write; a write is retried once per entry. */
+  static writeRetryMs: readonly number[] = [2_000, 5_000];
   static key(workspaceId: string, connectionId: string) { return `automation:whatsapp:zapo:${workspaceId}:${connectionId}`; }
   static async exists(workspaceId: string, connectionId: string, vault: Vault = desktopSecretService, options?: SecretRequestOptions) {
     return Boolean(await vault.get(this.key(workspaceId, connectionId), options));
@@ -99,15 +101,30 @@ export class ZapoSecureStore {
     if (this.durable >= target) return Promise.resolve();
     const run = this.tail.then(async () => {
       if (this.failure) throw this.failure;
-      if (this.durable >= target) return;
-      const generation = this.generation;
-      const image = this.db.serialize();
-      if (image.byteLength > MAX_DATABASE_BYTES) throw new Error('WHATSAPP_AUTH_TOO_LARGE');
-      const compressed = await compress(image, { level: 1 });
-      const value = JSON.stringify({ version: 1, database: compressed.toString('base64') });
-      if (Buffer.byteLength(value) > MAX_SNAPSHOT_BYTES) throw new Error('WHATSAPP_AUTH_TOO_LARGE');
-      await this.vault.set(this.key, value, this.durable ? undefined : this.initialOptions);
-      this.durable = generation;
+      for (let attempt = 0; ; attempt++) {
+        if (this.durable >= target) return;
+        const generation = this.generation;
+        const image = this.db.serialize();
+        if (image.byteLength > MAX_DATABASE_BYTES) throw new Error('WHATSAPP_AUTH_TOO_LARGE');
+        const compressed = await compress(image, { level: 1 });
+        const value = JSON.stringify({ version: 1, database: compressed.toString('base64') });
+        if (Buffer.byteLength(value) > MAX_SNAPSHOT_BYTES) throw new Error('WHATSAPP_AUTH_TOO_LARGE');
+        const interactive = !this.durable && this.initialOptions?.allowInteractiveUnlock;
+        try {
+          await this.vault.set(this.key, value, this.durable ? undefined : this.initialOptions);
+          this.durable = generation;
+          return;
+        } catch (error) {
+          // A busy computer can hold the encrypted write past its timeout. The
+          // caller still waits (keys are never acknowledged before they are
+          // durable), but one slow write must not end the WhatsApp session.
+          // Each attempt saves the newest state; the vault discards a
+          // superseded write that finishes late.
+          const wait = ZapoSecureStore.writeRetryMs[attempt];
+          if (wait === undefined || interactive || this.closed) throw error;
+          await new Promise(resolve => setTimeout(resolve, wait));
+        }
+      }
     });
     this.tail = run.catch(error => { this.failure = error; });
     return run;

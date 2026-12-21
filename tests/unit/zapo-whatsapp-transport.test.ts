@@ -101,8 +101,12 @@ describe('Zapo WhatsApp transport on the official local protocol server', () => 
     const auth = await ZapoSecureStore.open('workspace', 'failed', vault);
     stop.push(() => auth.close());
     const session = auth.store.session('failed'); await session.preKey.getPreKeyById(1);
-    vault.set.mockRejectedValueOnce(new Error('Simulated encrypted vault failure'));
-    await expect(session.preKey.putPreKey({ keyId: 2, keyPair: { pubKey: new Uint8Array(32), privKey: new Uint8Array(32) } })).rejects.toThrow();
+    // The store retries a failed encrypted write; a vault that keeps failing ends the session.
+    const retries = ZapoSecureStore.writeRetryMs; ZapoSecureStore.writeRetryMs = [1, 1];
+    try {
+      vault.set.mockRejectedValue(new Error('Simulated encrypted vault failure'));
+      await expect(session.preKey.putPreKey({ keyId: 2, keyPair: { pubKey: new Uint8Array(32), privKey: new Uint8Array(32) } })).rejects.toThrow();
+    } finally { ZapoSecureStore.writeRetryMs = retries; }
     const transport = new ZapoWhatsAppTransport(auth, 'failed', undefined, raw => { vi.spyOn(raw, 'connect').mockRejectedValue(new Error('Simulated key persistence failure')); });
     stop.push(() => transport.close());
     const updates = vi.fn();

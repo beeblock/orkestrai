@@ -138,6 +138,21 @@ describe('Canvas to native bot to external owner chat', () => {
     expect((await botDeliveryRepository.find(f.input.messageId))?.state).toBe('accepted');
   });
 
+  it('requeues a reply the transport refused before any part left, and keeps a later failure uncertain', async () => {
+    const f = await fixture(); await f.notify();
+    f.send.mockRejectedValueOnce(new Error('WHATSAPP_CONNECTION_STALE'));
+    await new BotExternalDeliveryService().flush();
+    expect((await botDeliveryRepository.find(f.input.messageId))?.state).toBe('queued');
+    await new BotExternalDeliveryService().flush();
+    expect((await botDeliveryRepository.find(f.input.messageId))?.state).toBe('accepted');
+    expect(f.send).toHaveBeenCalledTimes(2);
+    expect(f.send.mock.calls[0][2].messageId).toBe(f.send.mock.calls[1][2].messageId);
+
+    const second = { messageId: uuidv7(), body: 'Second report' }; await f.notify(second);
+    f.send.mockRejectedValueOnce(new Error('query timeout (1.2-3) after 15000ms'));
+    await new BotExternalDeliveryService().flush();
+    expect((await botDeliveryRepository.find(second.messageId))?.state).toBe('uncertain');
+  });
   it('keeps uncertain WhatsApp dispatches from being repeated after Core recovery', async () => {
     const f = await fixture(); await f.notify();
     await botDeliveryRepository.claim((await botDeliveryRepository.find(f.input.messageId))!);
