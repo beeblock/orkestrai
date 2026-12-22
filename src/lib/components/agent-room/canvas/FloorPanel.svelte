@@ -307,7 +307,7 @@
 
         <div class="mt-2 flex items-center justify-between gap-2 border-t border-[var(--app-border)] pt-2 text-ui-xs">
           <span class={!item.git.available ? 'text-[var(--app-text-muted)]' : item.git.dirty ? 'text-[var(--app-warning)]' : 'text-[var(--app-success)]'}>
-            {item.git.available ? (item.git.dirty ? m['floor.changed_files']({ count: item.git.changedFiles }) : m['floor.clean_worktree']()) : m['floor.git_unavailable']()}
+            {item.git.available ? (item.git.dirty ? m['floor.changed_files']({ count: item.git.changedFiles }) : m['floor.clean_worktree']()) : item.git.missing ? m['floor.folder_missing']() : m['floor.git_unavailable']()}
           </span>
           {#if item.git.ahead || item.git.behind}
             <span class="text-[var(--app-text-muted)]">↑{item.git.ahead} ↓{item.git.behind}</span>

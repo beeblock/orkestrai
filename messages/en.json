@@ -2143,6 +2143,7 @@
   "floor.in_progress": "in progress",
   "floor.changed_files": "{count} changed files",
   "floor.clean_worktree": "Clean worktree",
+  "floor.folder_missing": "Folder deleted from disk; delete the Floor to clear it",
   "floor.ready_to_land": "Ready to review and land",
   "floor.git_unavailable": "Git unavailable",
   "floor.no_commits": "No commits",

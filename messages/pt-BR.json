@@ -2143,6 +2143,7 @@
   "floor.in_progress": "em andamento",
   "floor.changed_files": "{count} arquivos alterados",
   "floor.clean_worktree": "Worktree limpa",
+  "floor.folder_missing": "Pasta excluída do disco; exclua o andar para tirá-lo da lista",
   "floor.ready_to_land": "Pronto para revisar e aterrissar",
   "floor.git_unavailable": "Git indisponível",
   "floor.no_commits": "Sem commits",

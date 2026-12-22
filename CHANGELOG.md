@@ -26,6 +26,7 @@ pt-BR, English, and Spanish translations.
 - Show chat customers a neutral notice when a request fails ("I could not complete this request right now. We will look into it and get back to you."). The notice no longer names the app, the model account, usage limits or the bot's protection settings; the owner keeps the detailed reason in the app.
 - Deliver a Canvas agent's report to the bot or agent that created the task even when the agent marks the card done before replying. A closed task still cannot dispatch new work.
 - Fix owner-requested bot workflows, in the app or from an owner-verified chat, which always failed with `BOT_WORKFLOW_REQUEST_UNAVAILABLE` because the current request was looked up with the wrong key.
+- Clear a Floor whose folder was deleted outside Orkestrai. Its record stayed active, so the Floor panel kept showing it, and removing or archiving it was refused because the missing checkout could not be inspected. When the project folder is reachable and only the Floor's own folder is gone, removal and archiving now drop the record, prune Git's stale worktree entry and keep the branch with its commits; Floors with pending cards, live terminals or a leadership role are still kept. The panel shows such a Floor as deleted from disk, and `floor_audit` reports it with `missing: true`.
 
 ## 0.59.1 - 2026-12-09
 

@@ -237,6 +237,52 @@ describe('FloorService', () => {
     expect((await AgentFloor.find(floor.id))?.getAttribute('status')).toBe('archived');
   });
 
+  it('clears a floor whose folder was deleted outside Orkestrai, keeping its branch and any assigned work', async () => {
+    const dir = makeRepo();
+    const workspace = await workspaceRepository.createWorkspace({ name: 'ws', workingDir: dir });
+    const archived = await floorService.create(workspace.id, { name: 'unmerged' });
+    writeFileSync(join(archived.path, 'app.ts'), 'const v = 2;\n');
+    git(archived.path, ['commit', '-am', 'trabalho do andar']);
+    const pruned = await floorService.create(workspace.id, { name: 'pruned' });
+    const busy = await floorService.create(workspace.id, { name: 'busy' });
+    const worker = await workspaceRepository.createNode({ workspaceId: workspace.id, type: 'terminal', title: 'Worker', floorId: busy.id, payload: { provider: 'codex' } });
+    await taskBoardService.create(workspace.id, { title: 'Em andamento', assigneeNodeId: worker.id, dispatch: false });
+    // Deleted by hand: two still registered in Git, one Git no longer knows.
+    for (const floor of [archived, busy]) rmSync(floor.path, { recursive: true, force: true });
+    git(dir, ['worktree', 'remove', '--force', pruned.path]);
+
+    const overview = await floorOverviewService.get(workspace.id);
+    expect(overview.floors.map((item) => item.git.missing)).toEqual([true, true, true]);
+    const audit = await floorService.audit(workspace.id);
+    expect(audit.map(({ missing, safeToRemove, blockers }) => ({ missing, safeToRemove, blockers }))).toEqual([
+      { missing: true, safeToRemove: true, blockers: [] },
+      { missing: true, safeToRemove: true, blockers: [] },
+      { missing: true, safeToRemove: false, blockers: ['pending_tasks'] },
+    ]);
+
+    expect((await floorService.cleanup(workspace.id, [{ floorId: archived.id, revision: audit[0].revision, archive: true }]))[0]).toMatchObject({ removed: true });
+    expect(await floorService.remove(pruned.id)).toEqual({ removed: true });
+    await expect(floorService.remove(busy.id)).rejects.toThrow('pending_tasks');
+    expect((await AgentFloor.find(archived.id))?.getAttribute('status')).toBe('archived');
+    expect((await AgentFloor.find(pruned.id))?.getAttribute('status')).toBe('deleted');
+    expect((await floorService.list(workspace.id)).map((floor) => floor.id)).toEqual([busy.id]);
+    expect(git(dir, ['worktree', 'list'])).not.toContain('unmerged');
+    expect(git(dir, ['log', '-1', '--format=%s', 'orkestrai/unmerged']).trim()).toBe('trabalho do andar');
+  });
+
+  it('keeps a floor whose project folder is unreachable instead of treating it as deleted', async () => {
+    const dir = makeRepo();
+    const workspace = await workspaceRepository.createWorkspace({ name: 'ws', workingDir: dir });
+    const floor = await floorService.create(workspace.id, { name: 'offline' });
+    const moved = `${dir}-unmounted`;
+    repos.push(moved);
+    execFileSync('mv', [dir, moved]);
+    const [audit] = await floorService.audit(workspace.id).catch(() => [null]);
+    expect(audit?.safeToRemove ?? false).toBe(false);
+    await expect(floorService.remove(floor.id)).rejects.toThrow();
+    expect((await AgentFloor.find(floor.id))?.getAttribute('status')).toBe('active');
+  });
+
   it('keeps a floor that brings back content main had before the floor started', async () => {
     const dir = makeRepo();
     writeFileSync(join(dir, 'app.ts'), 'const v = 2;\n');

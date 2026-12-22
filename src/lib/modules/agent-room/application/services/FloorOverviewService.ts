@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { lstat } from 'node:fs/promises';
 import type { CanvasNode, Floor, TerminalNodePayload, Workspace } from '../../domain/types.js';
 import { workspaceRepository } from '../../infrastructure/repositories/WorkspaceRepository.js';
 import { ptySessionManager } from '../../infrastructure/pty/PtySessionManager.ts';
@@ -31,6 +32,8 @@ export type WorktreeOverview = {
   lastCommitAt: string | null;
   lastCommitTitle: string | null;
   available: boolean;
+  /** The folder was deleted outside Orkestrai; removing the Floor clears the record. */
+  missing: boolean;
 };
 
 export type FloorOverview = {
@@ -101,11 +104,13 @@ async function worktreeOverview(workspace: Workspace, path: string): Promise<Wor
       lastCommitAt: lastCommitAt || null,
       lastCommitTitle: lastCommitTitle || null,
       available: true,
+      missing: false,
     };
   } catch {
     return {
       branch: '', dirty: false, changedFiles: 0, ahead: 0, behind: 0,
       lastCommitAt: null, lastCommitTitle: null, available: false,
+      missing: await lstat(path).then(() => false, (error: NodeJS.ErrnoException) => error.code === 'ENOENT'),
     };
   }
 }
