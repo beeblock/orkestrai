@@ -13,6 +13,7 @@ pt-BR, English, and Spanish translations.
 
 ### Fixed
 
+- Give the customer-reply reviewer only the attachments the reply actually includes, rather than every file available from the workflow. Omitted files are no longer presented to the reviewer as sent.
 - Check every connected WhatsApp account once a minute with a server ping. A link that stops answering while it is still shown as connected (for example after the computer sleeps, or when the transport's own resume gives up) is rebuilt from its saved session, without a new QR code. Before, such a link silently received no messages until the app restarted.
 - Reopen a WhatsApp account whose saved session could not be written (for example when the disk filled up) on a backoff from 30 seconds to 5 minutes, and notify the owner if it stays down. Before, the account stopped receiving messages until it was reconnected by hand.
 - Keep a WhatsApp account running when saving its session is slow. On an overloaded computer the encrypted write could take longer than its 5-second limit, and that one timeout stopped the account until it was reconnected by hand. Session writes now wait up to 30 seconds and are retried twice, each time with the newest state, before the account stops. Keys are still never acknowledged before they are saved.

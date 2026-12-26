@@ -15,6 +15,10 @@ Team mutations now authorize the session actor against the exact target team in 
 
 The review additionally makes denied API-key form submissions return HTTP 403 instead of HTTP 500, with a regression proving the other user's key remains valid. Team and key-denial messages use translated catalogs in both applications. No live accounts, team roles or keys are changed by validation.
 
+## Attachment evidence review
+
+Two new regressions reproduced an output-review discrepancy: a reply without a file link was described as carrying an attachment, and a reply linking one file was described as carrying every available workflow file. The reviewer now uses the same explicit, approved links as delivery, reports no attachments when links are omitted, and leaves unapproved paths visible to rejection. The public reply and artifact authorization checks are unchanged.
+
 ## Dependency remediation
 
 The fresh audit identified newly published findings beyond the two existing, disabled SvelteKit remote-function features. Update Axios, MySQL, Parse5, CSS-What, DomUtils, Protocol Buffers, Semver and Vite to fixed releases, retaining the existing major versions where available.
@@ -32,7 +36,8 @@ Revalidate the existing exact-source framework/path/Picomatch guards for 0.60.0 
 
 - Initial bot-delivery branch checks: 222 focused tests passed, one opt-in native check skipped.
 - Combined authorization, dependency compatibility, patch integrity, release and documentation checks: 92 passed.
+- Attachment evidence: the original case passed and both new regressions failed against the previous code. After correction, all 111 focused runtime, fallback, workflow, safety, external-delivery and catalog tests passed.
 - Website: 83 tests passed and production build passed.
-- Full application suite, real local runtime checks, production build, exact-source CI and packaged release gates are recorded in the release execution evidence before publication.
+- The first local full run was interrupted without a complete verdict when the attachment-evidence discrepancy was found; it is not claimed as passed. Final-source full-suite and browser CI, local runtime checks, production build and packaged release gates remain required before publication.
 
 Validation uses isolated homes, SQLite fixtures and a dedicated Redis instance. Runtime probes use local fake inference, not paid endpoints or owner credentials. The desktop app and its live WhatsApp sessions are not restarted or replaced by this release request.

@@ -41,4 +41,33 @@ describe('approved result files in a customer reply', () => {
     expect(state.approve).toHaveBeenCalledWith(expect.anything(), reply, 'turn-id');
     await driver.close();
   });
+
+  it('does not tell the reviewer an available file was attached when the reply omitted its link', async () => {
+    const reply = 'Recebemos seu pedido e vamos investigar.';
+    const prompts: string[] = [];
+    const driver = new BotStructuredDriver('codex', options, () => ({ run: async (input: StructuredTurn) => {
+      prompts.push(input.prompt); return prompts.length === 1 ? reply : '{"allow":true}';
+    }, close: async () => {} }));
+    await expect(driver.run(turn())).resolves.toBe(reply);
+    const candidate = JSON.parse(prompts[1]).candidate;
+    expect(candidate).toContain('[No files are attached to this message.]');
+    expect(candidate).not.toContain('produtos-sem-endereco.csv');
+    await driver.close();
+  });
+
+  it('lists only linked approved attachments when the workflow returned more files', async () => {
+    const context = await state.begin();
+    const other = 'generated/bot-workflows/another-result.pdf';
+    context.artifacts.set(other, { path: other, name: 'another-result.pdf', mimeType: 'application/pdf', image: false });
+    const reply = `Segue a lista.\n[CSV](${path})`;
+    const prompts: string[] = [];
+    const driver = new BotStructuredDriver('codex', options, () => ({ run: async (input: StructuredTurn) => {
+      prompts.push(input.prompt); return prompts.length === 1 ? reply : '{"allow":true}';
+    }, close: async () => {} }));
+    await expect(driver.run(turn())).resolves.toBe(reply);
+    const candidate = JSON.parse(prompts[1]).candidate;
+    expect(candidate).toContain('[Attached files sent with this message: produtos-sem-endereco.csv]');
+    expect(candidate).not.toContain('another-result.pdf');
+    await driver.close();
+  });
 });
