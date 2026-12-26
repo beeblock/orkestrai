@@ -1,5 +1,5 @@
 import type { Actions, PageServerLoad } from './$types';
-import { fail } from '@sveltejs/kit';
+import { fail, redirect } from '@sveltejs/kit';
 import { superValidate } from 'sveltekit-superforms';
 import { zod } from 'sveltekit-superforms/adapters';
 import { User } from '$lib/modules/auth/domain/models/User.js';
@@ -66,6 +66,8 @@ function failure(result: any, status = 400) {
 
 export const load: PageServerLoad = async (event) => {
   const user = event.locals.user;
+  // Page loads run in parallel with the layout guard, so this load checks for itself.
+  if (user?.role !== 'admin') throw redirect(302, '/dashboard');
 
   // Fetch all users
   const users = await User.query().get();

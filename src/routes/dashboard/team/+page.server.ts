@@ -1,5 +1,6 @@
 import type { Actions, PageServerLoad } from './$types';
-import { fail } from '@sveltejs/kit';
+import { fail, redirect } from '@sveltejs/kit';
+import { AuthorizationError } from '@beeblock/svelar/auth';
 import { superValidate } from 'sveltekit-superforms';
 import { zod } from 'sveltekit-superforms/adapters';
 import { Teams } from '@beeblock/svelar/teams';
@@ -36,8 +37,19 @@ async function authorize(dto: { authorize(event: any): boolean | Promise<boolean
   return null;
 }
 
+function actorId(event: { locals: unknown }): string | number {
+  return (event.locals as any).user.id;
+}
+
+function actionFailure(err: any, fallback: string) {
+  if (err instanceof AuthorizationError) return fail(403, { error: 'Only team owners and admins can do this.' });
+  return fail(500, { error: err.message || fallback });
+}
+
 export const load: PageServerLoad = async ({ locals }) => {
   const user = locals.user as any;
+  // Page loads run in parallel with the layout guard, so this load checks for itself.
+  if (!user) throw redirect(302, '/login');
 
   let teams: any[] = [];
   try {
@@ -58,15 +70,19 @@ export const load: PageServerLoad = async ({ locals }) => {
   const currentTeam = teams[0] ?? null;
   let members: any[] = [];
   let invitations: any[] = [];
+  let canManage = false;
 
   if (currentTeam) {
+    try { canManage = await Teams.hasRole(currentTeam.id, user.id, 'owner') || await Teams.hasRole(currentTeam.id, user.id, 'admin'); } catch {}
     try { members = await Teams.getMembers(currentTeam.id); } catch {}
-    try { invitations = await Teams.getPendingInvitations(currentTeam.id); } catch {}
+    // Members do not manage invitations, so they do not receive them.
+    if (canManage) try { invitations = await Teams.getPendingInvitations(currentTeam.id); } catch {}
   }
 
   return {
     user: { id: user.id, name: user.name, email: user.email },
     team: currentTeam ? { id: currentTeam.id, name: currentTeam.name, slug: currentTeam.slug } : null,
+    canManage,
     members: members.map((m: any) => ({ id: m.id, userId: m.userId, role: m.role, joinedAt: m.joinedAt })),
     invitations: invitations.map((i: any) => ({ id: i.id, email: i.email, role: i.role, createdAt: i.createdAt, expiresAt: i.expiresAt })),
     inviteForm: await superValidate({ teamId: currentTeam?.id ?? '', role: 'member' }, zod(inviteTeamMemberRequest.rules()), { id: 'invite-team-member' }),
@@ -86,10 +102,10 @@ export const actions: Actions = {
     if (!validated.valid) return fail(422, { inviteForm: validated });
     const dto = inviteTeamMemberRequest.passedValidation(validated.data);
     try {
-      await inviteTeamMemberAction.run(dto);
+      await inviteTeamMemberAction.run({ actorId: actorId(event), dto });
       return { success: true, inviteForm: validated, invited: dto.email };
     } catch (err: any) {
-      return fail(500, { error: err.message || 'Failed to send invitation' });
+      return actionFailure(err, 'Failed to send invitation');
     }
   },
 
@@ -100,10 +116,10 @@ export const actions: Actions = {
     const validated = await superValidate(form, zod(updateTeamMemberRoleRequest.rules()), { id: 'update-team-role' });
     if (!validated.valid) return fail(422, { updateRoleForm: validated });
     try {
-      await updateTeamMemberRoleAction.run(updateTeamMemberRoleRequest.passedValidation(validated.data));
+      await updateTeamMemberRoleAction.run({ actorId: actorId(event), dto: updateTeamMemberRoleRequest.passedValidation(validated.data) });
       return { success: true };
     } catch (err: any) {
-      return fail(500, { error: err.message || 'Failed to update role' });
+      return actionFailure(err, 'Failed to update role');
     }
   },
 
@@ -114,10 +130,10 @@ export const actions: Actions = {
     const validated = await superValidate(form, zod(removeTeamMemberRequest.rules()), { id: 'remove-team-member' });
     if (!validated.valid) return fail(422, { removeMemberForm: validated });
     try {
-      await removeTeamMemberAction.run(removeTeamMemberRequest.passedValidation(validated.data));
+      await removeTeamMemberAction.run({ actorId: actorId(event), dto: removeTeamMemberRequest.passedValidation(validated.data) });
       return { success: true, removed: true };
     } catch (err: any) {
-      return fail(500, { error: err.message || 'Failed to remove member' });
+      return actionFailure(err, 'Failed to remove member');
     }
   },
 
@@ -128,10 +144,10 @@ export const actions: Actions = {
     const validated = await superValidate(form, zod(cancelTeamInvitationRequest.rules()), { id: 'cancel-team-invitation' });
     if (!validated.valid) return fail(422, { cancelInvitationForm: validated });
     try {
-      await cancelTeamInvitationAction.run(cancelTeamInvitationRequest.passedValidation(validated.data));
+      await cancelTeamInvitationAction.run({ actorId: actorId(event), dto: cancelTeamInvitationRequest.passedValidation(validated.data) });
       return { success: true, cancelled: true };
     } catch (err: any) {
-      return fail(500, { error: err.message || 'Failed to cancel invitation' });
+      return actionFailure(err, 'Failed to cancel invitation');
     }
   },
 
@@ -142,10 +158,10 @@ export const actions: Actions = {
     const validated = await superValidate(form, zod(updateTeamRequest.rules()), { id: 'update-team' });
     if (!validated.valid) return fail(422, { updateTeamForm: validated });
     try {
-      await updateTeamAction.run(updateTeamRequest.passedValidation(validated.data));
+      await updateTeamAction.run({ actorId: actorId(event), dto: updateTeamRequest.passedValidation(validated.data) });
       return { success: true, updateTeamForm: validated, updated: true };
     } catch (err: any) {
-      return fail(500, { error: err.message || 'Failed to update team' });
+      return actionFailure(err, 'Failed to update team');
     }
   },
 };

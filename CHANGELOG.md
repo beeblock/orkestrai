@@ -5,6 +5,12 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
+## 0.59.2 - Unreleased
+
+### Security
+
+- Strengthen server-side permission checks for team management, administration and API keys.
+
 ## 0.59.1 - 2026-12-09
 
 ### Fixed

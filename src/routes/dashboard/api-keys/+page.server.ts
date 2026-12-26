@@ -64,7 +64,7 @@ export const actions: Actions = {
     const validated = await superValidate(form, zod(revokeApiKeyRequest.rules()), { id: 'revoke-api-key' });
     if (!validated.valid) return fail(422, { revokeKeyForm: validated });
     try {
-      await revokeApiKeyAction.run(revokeApiKeyRequest.passedValidation(validated.data));
+      await revokeApiKeyAction.run({ userId: (event.locals as any).user.id, dto: revokeApiKeyRequest.passedValidation(validated.data) });
       return { success: true, revoked: true };
     } catch (err: any) {
       return fail(500, { error: err.message || 'Failed to revoke key' });
