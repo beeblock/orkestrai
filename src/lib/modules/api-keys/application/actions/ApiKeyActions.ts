@@ -1,4 +1,5 @@
 import { Action } from '@beeblock/svelar/actions';
+import { AuthorizationError } from '@beeblock/svelar/auth';
 import { ApiKeys } from '@beeblock/svelar/api-keys';
 import type { CreateApiKeyDto, RevokeApiKeyDto } from '$lib/modules/api-keys/application/dto/ApiKeyDtos.js';
 
@@ -12,8 +13,10 @@ export class CreateApiKeyAction extends Action<{ userId: number; dto: CreateApiK
   }
 }
 
-export class RevokeApiKeyAction extends Action<RevokeApiKeyDto, void> {
-  async execute(dto: RevokeApiKeyDto): Promise<void> {
+export class RevokeApiKeyAction extends Action<{ userId: number; dto: RevokeApiKeyDto }, void> {
+  async execute({ userId, dto }: { userId: number; dto: RevokeApiKeyDto }): Promise<void> {
+    const owned = (await ApiKeys.listForUser(userId)).some((key) => String(key.id) === dto.keyId);
+    if (!owned) throw new AuthorizationError();
     await ApiKeys.revoke(dto.keyId);
   }
 }

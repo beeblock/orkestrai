@@ -1,0 +1,14 @@
+diff --git a/node_modules/domutils/dist/index.js b/node_modules/domutils/dist/index.js
+===================================================================
+--- a/node_modules/domutils/dist/index.js
++++ b/node_modules/domutils/dist/index.js
+@@ -4,5 +4,7 @@
+ export * from "./manipulation.js";
+ export * from "./querying.js";
+ export * from "./stringify.js";
+ export * from "./traversal.js";
+-//# sourceMappingURL=index.js.map
+\ No newline at end of file
++//# sourceMappingURL=index.js.map
++// Preserve the adapter predicate used by existing Cheerio/CSSselect consumers.
++export { isTag } from 'domhandler';

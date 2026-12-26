@@ -7145,5 +7145,7 @@
   "bots.waiting_notice_account": "{bot} no respondió porque la cuenta del modelo necesita iniciar sesión de nuevo. Los mensajes están guardados y se responderán cuando la cuenta vuelva o cuando cambies el modelo del bot.",
   "bots.waiting_notice_runtime": "{bot} no respondió porque la versión instalada del modelo no pasó la verificación de seguridad para conversaciones con clientes. Los mensajes están guardados: cambia el modelo del bot y se responderán de inmediato.",
   "bots.customer_failure_unavailable": "No pude completar esta solicitud ahora. Vamos a revisarla y te responderemos.",
-  "bots.customer_failure_safety": "No puedo responder a esta solicitud por aquí. Vamos a revisarla y te responderemos."
+  "bots.customer_failure_safety": "No puedo responder a esta solicitud por aquí. Vamos a revisarla y te responderemos.",
+  "account.team_manage_denied": "Solo los propietarios y administradores del equipo pueden hacer esto.",
+  "account.api_key_revoke_denied": "Solo puedes revocar tus propias claves de API."
 }

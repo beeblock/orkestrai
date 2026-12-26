@@ -5,7 +5,7 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
-## Unreleased
+## 0.60.0 - 2026-12-26
 
 ### Added
 
@@ -27,6 +27,11 @@ pt-BR, English, and Spanish translations.
 - Deliver a Canvas agent's report to the bot or agent that created the task even when the agent marks the card done before replying. A closed task still cannot dispatch new work.
 - Fix owner-requested bot workflows, in the app or from an owner-verified chat, which always failed with `BOT_WORKFLOW_REQUEST_UNAVAILABLE` because the current request was looked up with the wrong key.
 - Clear a Floor whose folder was deleted outside Orkestrai. Its record stayed active, so the Floor panel kept showing it, and removing or archiving it was refused because the missing checkout could not be inspected. When the project folder is reachable and only the Floor's own folder is gone, removal and archiving now drop the record, prune Git's stale worktree entry and keep the branch with its commits; Floors with pending cards, live terminals or a leadership role are still kept. The panel shows such a Floor as deleted from disk, and `floor_audit` reports it with `missing: true`.
+
+### Security
+
+- Strengthen server-side permission checks for team management, administration and API keys.
+- Update the vulnerable HTTP client, HTML parsers, database driver, version parser, Protocol Buffers runtime and Vite development server to fixed releases. Keep the existing BullMQ queue API with a hash-verified adapter to the fixed cron parser; retain the disabled SvelteKit remote-functions guard under a new, release-specific review.
 
 ## 0.59.1 - 2026-12-09
 

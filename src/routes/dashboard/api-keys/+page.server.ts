@@ -3,6 +3,8 @@ import { fail } from '@sveltejs/kit';
 import { superValidate } from 'sveltekit-superforms';
 import { zod } from 'sveltekit-superforms/adapters';
 import { ApiKeys } from '@beeblock/svelar/api-keys';
+import { AuthorizationError } from '@beeblock/svelar/auth';
+import * as m from '$lib/paraglide/messages.js';
 import { CreateApiKeyAction, RevokeApiKeyAction } from '$lib/modules/api-keys/application/actions/ApiKeyActions.js';
 import { CreateApiKeyRequest, RevokeApiKeyRequest } from '$lib/modules/api-keys/interface/http/requests/ApiKeyRequests.js';
 
@@ -64,9 +66,10 @@ export const actions: Actions = {
     const validated = await superValidate(form, zod(revokeApiKeyRequest.rules()), { id: 'revoke-api-key' });
     if (!validated.valid) return fail(422, { revokeKeyForm: validated });
     try {
-      await revokeApiKeyAction.run(revokeApiKeyRequest.passedValidation(validated.data));
+      await revokeApiKeyAction.run({ userId: (event.locals as any).user.id, dto: revokeApiKeyRequest.passedValidation(validated.data) });
       return { success: true, revoked: true };
     } catch (err: any) {
+      if (err instanceof AuthorizationError) return fail(403, { error: m['account.api_key_revoke_denied']() });
       return fail(500, { error: err.message || 'Failed to revoke key' });
     }
   },

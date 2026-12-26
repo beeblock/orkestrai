@@ -144,6 +144,36 @@
       "file": "node_modules/node-gyp/lib/install.js",
       "before": "f0a0017fec48692a8eb8922b6eaff8d12f4a4eb1af4e42f23efa3e8797dff2c3",
       "after": "5088912079dc07ac47ee0b12caa716aa5909f2d10fcb1c317bf134ca6b0bea5e"
+    },
+    {
+      "patch": "bullmq+5.81.5.patch",
+      "file": "node_modules/bullmq/dist/cjs/classes/repeat.js",
+      "before": "4c1f93967c38e14e0252b034f05709ef910b2e404a549873c02e95f84e1750a1",
+      "after": "2174d581d4f963fbd40b50514d54fc7e671bebeb211e9e84a1a0b09a09b40db5"
+    },
+    {
+      "patch": "bullmq+5.81.5.patch",
+      "file": "node_modules/bullmq/dist/cjs/classes/job-scheduler.js",
+      "before": "75d9997f884efef1164a070dc1bb879c13297a603f2bcc0cf1eee713456cc07a",
+      "after": "d5165163d8a38dd593f3952fa763d90dfc2a1df7e077bef16d02909f67caac04"
+    },
+    {
+      "patch": "bullmq+5.81.5.patch",
+      "file": "node_modules/bullmq/dist/esm/classes/repeat.js",
+      "before": "1c9c1d17b0240c19a9773bc5adf1147e9e11fd21b724683a502b9d5c1429a796",
+      "after": "0617193240fc56b5d5320743a3de4ae5e3cb0856cc0c2ad8928c28a7ec0a9e08"
+    },
+    {
+      "patch": "bullmq+5.81.5.patch",
+      "file": "node_modules/bullmq/dist/esm/classes/job-scheduler.js",
+      "before": "a56e0c64eb5764511a708d8a44109af91eddfda98d7ce2d9905fcadea10de799",
+      "after": "3acdee43b6e74f576d295dd2e28c3ad962ee69cd87cbacc58c5774f9b421868e"
+    },
+    {
+      "patch": "domutils+4.1.2.patch",
+      "file": "node_modules/domutils/dist/index.js",
+      "before": "8833c2c735d646f1e60989bad8a9fb7fcfc482bafd0333a44b19763b112bc8fa",
+      "after": "e95c5a9419350e54058ef2f5e323ea400d3e9857297bf427b6c6b6e786ecf170"
     }
   ]
 }

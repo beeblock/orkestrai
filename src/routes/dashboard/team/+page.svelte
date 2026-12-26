@@ -80,7 +80,7 @@
                 disabled={$updatingTeam}
                 class="flex-1"
               />
-              <Button type="submit" disabled={$updatingTeam}>{$updatingTeam ? 'Saving...' : 'Save'}</Button>
+              {#if data.canManage}<Button type="submit" disabled={$updatingTeam}>{$updatingTeam ? 'Saving...' : 'Save'}</Button>{/if}
             </div>
             {#if $teamErrors.name}<p class="mt-1 text-xs text-destructive">{$teamErrors.name[0]}</p>{/if}
           </div>
@@ -88,6 +88,7 @@
       </CardContent>
     </Card>
 
+    {#if data.canManage}
     <Card>
       <CardHeader>
         <CardTitle>Invite Member</CardTitle>
@@ -134,6 +135,7 @@
         {/if}
       </CardContent>
     </Card>
+    {/if}
 
     <Card>
       <CardHeader>
@@ -155,7 +157,7 @@
                   <Badge variant={member.role === 'owner' ? 'destructive' : 'default'}>
                     {member.role.charAt(0).toUpperCase() + member.role.slice(1)}
                   </Badge>
-                  {#if member.role !== 'owner' && member.userId != data.user.id}
+                  {#if data.canManage && member.role !== 'owner' && member.userId != data.user.id}
                     <form method="POST" action="?/removeMember" use:enhance novalidate>
                       <input type="hidden" name="teamId" value={data.team.id} />
                       <input type="hidden" name="userId" value={member.userId} />
