@@ -10,6 +10,7 @@ pt-BR, English, and Spanish translations.
 ### Fixed
 
 - Stop rereading unchanged agent conversations while waiting for replies. The inbox sweep parsed every conversation again every 1.5 seconds, and with more than a hundred pending replies one sweep could take seconds of CPU. Conversations are now read again only after they change.
+- Keep the app responsive in workspaces with a long history. Every 15 seconds the agent supervisor read the whole message and activity history once per open card, which froze terminals, Canvas and chat for up to a few seconds. Those reads now use dedicated indexes.
 
 ## 0.60.0 - 2026-12-26
 
