@@ -3,7 +3,7 @@ import { appendFile, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/pro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as files from '$lib/modules/agent-room/infrastructure/transcript/TranscriptFiles.js';
-import { findPromptInTranscript, findReplyToPrompt, latestTurnBoundary } from '$lib/modules/agent-room/infrastructure/transcript/AgentTranscript.js';
+import { findPromptInTranscript, findReplyToPrompt, latestTurnBoundary, latestTurnComplete } from '$lib/modules/agent-room/infrastructure/transcript/AgentTranscript.js';
 
 async function fixture(posixCwd: boolean, size = 30, replySize = 0, provider: 'claude' | 'codex' = 'claude') {
   const home = await mkdtemp(join(tmpdir(), 'orkestrai-team-throughput-'));
@@ -43,6 +43,41 @@ describe('transcript throughput for a 30-agent team', () => {
     try {
       await sweep();
       reads.mockClear();
+      await sweep();
+      expect(reads).not.toHaveBeenCalled();
+    } finally { reads.mockRestore(); await rm(f.home, { recursive: true, force: true }); }
+  });
+
+  it.each(runtimes)('reads a finished turn again only after its conversation changed (%s, WSL: %s)', async (provider, posixCwd) => {
+    const f = await fixture(posixCwd, 30, 0, provider);
+    const reads = vi.spyOn(files, 'transcriptTail');
+    const sweep = async () => {
+      for (const agent of f.agents) expect(await latestTurnComplete(provider, f.cwd, agent.id, f.options)).toBe(true);
+    };
+    try {
+      await sweep(); reads.mockClear();
+      await sweep();
+      expect(reads).not.toHaveBeenCalled();
+      const agent = f.agents[0];
+      const next = provider === 'claude'
+        ? { type: 'user', timestamp: new Date(f.at + 100).toISOString(), message: { content: 'Next task' } }
+        : { type: 'event_msg', timestamp: new Date(f.at + 100).toISOString(), payload: { type: 'task_started' } };
+      await appendFile(f.path(agent), JSON.stringify(next) + '\n');
+      expect(await latestTurnComplete(provider, f.cwd, agent.id, f.options)).toBe(false);
+      expect(reads).toHaveBeenCalledTimes(1);
+    } finally { reads.mockRestore(); await rm(f.home, { recursive: true, force: true }); }
+  });
+
+  it('keeps a whole round of pending replies cached when each one checks several conversations', async () => {
+    const f = await fixture(false, 10);
+    const reads = vi.spyOn(files, 'transcriptTail');
+    const sweep = async () => {
+      for (let index = 0; index < 40; index++) {
+        expect(await findReplyToPrompt('claude', f.cwd, f.agents[index % 10].id, `Unanswered question ${index}`, f.at - 1000, f.options)).toBeNull();
+      }
+    };
+    try {
+      await sweep(); reads.mockClear();
       await sweep();
       expect(reads).not.toHaveBeenCalled();
     } finally { reads.mockRestore(); await rm(f.home, { recursive: true, force: true }); }

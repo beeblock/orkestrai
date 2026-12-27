@@ -5,6 +5,12 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
+## 0.60.1 - Unreleased
+
+### Fixed
+
+- Stop rereading unchanged agent conversations while waiting for replies. The inbox sweep parsed every conversation again every 1.5 seconds, and with more than a hundred pending replies one sweep could take seconds of CPU. Conversations are now read again only after they change.
+
 ## 0.60.0 - 2026-12-26
 
 ### Added

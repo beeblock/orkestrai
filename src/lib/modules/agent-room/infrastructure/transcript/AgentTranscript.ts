@@ -29,6 +29,11 @@ import { findTranscriptFile, recentTranscriptFiles, transcriptRevision, transcri
 const TAIL_BYTES = 512 * 1024;
 const MATCH_TAIL_BYTES = 4 * 1024 * 1024;
 
+/** The inbox sweep visits every pending reply in turn, against several recent
+ * conversations each. A cache smaller than one round evicts every entry just
+ * before it is needed again, and every sweep then reads all files anew. */
+const RESULT_CACHE_ENTRIES = 4_096;
+
 /** Parsed results only: enough entries for large teams, with a separate byte
  * ceiling so large replies cannot grow the cache with the team indefinitely. */
 class TranscriptResultCache<T> {
@@ -74,7 +79,7 @@ class TranscriptResultCache<T> {
   }
 
   private trim(): void {
-    while (this.entries.size > 128 || this.bytes > 16 * 1024 * 1024) this.remove(this.entries.keys().next().value!);
+    while (this.entries.size > RESULT_CACHE_ENTRIES || this.bytes > 16 * 1024 * 1024) this.remove(this.entries.keys().next().value!);
   }
 }
 
@@ -1484,13 +1489,21 @@ export async function conversationHandoffTurn(
     complete: turn.complete, coverage: 'latest_bounded_turn' };
 }
 
+const turnCompleteCache = new TranscriptResultCache<boolean>(() => 8);
+
 /** Bound to this PTY's conversation and host-visible home (including WSL). */
 export async function latestTurnComplete(
   provider: string, cwd: string, sessionId: string | null, options: TranscriptLookupOptions = {},
 ): Promise<boolean | null> {
   try {
-    const tail = await conversationTail(provider, cwd, sessionId, options);
-    return tail ? parseLatestTurnComplete(tail.storage, tail.text, options.processStartedAt) : null;
+    const file = await conversationFile(provider, cwd, sessionId, options);
+    const revision = file ? await transcriptRevision(file.path, 0) : null;
+    if (!file || !revision) return null;
+    const key = JSON.stringify([file.storage, file.path, options.processStartedAt ?? null]);
+    return await turnCompleteCache.read(key, revision, async () => {
+      const text = await transcriptTail(file.path, TAIL_BYTES);
+      return { value: text ? parseLatestTurnComplete(file.storage, text, options.processStartedAt) : null, cacheable: text !== null };
+    });
   } catch {
     return null;
   }
