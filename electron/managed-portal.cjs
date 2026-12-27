@@ -7,6 +7,7 @@ const { portalPresentation } = require('./portal-presentation.cjs');
 const MAX_RESULT_CHARS = 500_000;
 const { INIT_SCRIPT, SNAPSHOT_SCRIPT } = require('./portal-dom.cjs');
 const WORLD = 734;
+const REST_AFTER_MS = 30_000;
 
 async function boundedNative(operation, timeoutMs = 5000, onTimeout) {
   let timer;
@@ -48,6 +49,7 @@ function createManagedPortalExecutor({ WebContentsView, View, BrowserWindow, ses
       parentBindings.delete(parent);
     }
     if (!parent.isDestroyed()) parent.contentView.removeChildView(managed.clip);
+    managed.lastParent = parent;
     managed.parent = null;
   }
 
@@ -102,6 +104,7 @@ function createManagedPortalExecutor({ WebContentsView, View, BrowserWindow, ses
     if (managed.disposal) return managed.disposal;
     managed.disposed = true;
     managed.visible = false;
+    clearTimeout(managed.restTimer);
     managed.clip.setVisible(false);
     detachParent(managed);
     managed.cleanup?.();
@@ -123,9 +126,64 @@ function createManagedPortalExecutor({ WebContentsView, View, BrowserWindow, ses
     return boundedNative(operation, 5000, () => { tab.pendingWorld = operation; });
   }
 
+  // Portal pages keep running at full speed while hidden, so agents can work on
+  // them. Left alone, a page nobody looks at keeps decoding its videos and
+  // animations forever. After a while off screen and unused it goes to rest, as
+  // a background browser tab does, and wakes before it is shown or used again.
+  function onScreen(managed) {
+    return Boolean(managed.parent && managed.geometry && managed.visible);
+  }
+
+  function restLater(managed) {
+    clearTimeout(managed.restTimer);
+    if (managed.disposed || managed.resting) return;
+    managed.restTimer = setTimeout(() => {
+      if (managed.disposed || managed.resting || managed.uses || onScreen(managed)) return;
+      if ([...managed.tabs.values()].some(tab => tab.window.webContents.isDevToolsOpened?.())) { restLater(managed); return; }
+      setResting(managed, true);
+    }, REST_AFTER_MS);
+    managed.restTimer.unref?.();
+  }
+
+  // Chromium tells a page that it was hidden or shown only when throttling is on
+  // at that moment, and only inside a window. Showing and hiding the surface in
+  // one tick delivers it without painting anything.
+  function setResting(managed, resting) {
+    if (Boolean(managed.resting) === resting) return;
+    managed.resting = resting;
+    const tabs = [...managed.tabs.values()].filter(tab => !tab.closing && !tab.capturing && !tab.window.isDestroyed());
+    const window = managed.parent ?? managed.lastParent;
+    const attached = Boolean(managed.parent);
+    const usable = window && !window.isDestroyed();
+    if (usable && !attached) window.contentView.addChildView(managed.clip, 0);
+    if (resting) for (const tab of tabs) tab.window.webContents.setBackgroundThrottling(true);
+    for (const tab of tabs) tab.view.setVisible(true);
+    managed.clip.setVisible(true);
+    if (!resting) for (const tab of tabs) tab.window.webContents.setBackgroundThrottling(false);
+    managed.clip.setVisible(false);
+    for (const tab of tabs) tab.view.setVisible(Boolean(tab.presented));
+    if (usable && !attached) window.contentView.removeChildView(managed.clip);
+  }
+
+  async function whileInUse(managed, operation) {
+    managed.uses = (managed.uses ?? 0) + 1;
+    clearTimeout(managed.restTimer);
+    setResting(managed, false);
+    try { return await operation(); } finally {
+      managed.uses--;
+      if (!managed.uses && !onScreen(managed)) restLater(managed);
+    }
+  }
+
   function layout(managed) {
     if (managed.disposed) return;
-    if (!managed.parent || !managed.geometry || !managed.visible) { managed.clip.setVisible(false); return; }
+    if (!onScreen(managed)) {
+      managed.clip.setVisible(false);
+      if (!managed.uses) restLater(managed);
+      return;
+    }
+    clearTimeout(managed.restTimer);
+    setResting(managed, false);
     // DOM transforms and native View geometry cannot be committed atomically.
     // The renderer presents its cached page during motion without changing the
     // session or revoking the agent's access to the visible Portal.
@@ -630,107 +688,111 @@ function createManagedPortalExecutor({ WebContentsView, View, BrowserWindow, ses
       const managed = await getManaged(request);
       if (managed.profile.paused || managed.pauseLocked) throw new Error('Portal control is paused by the user.');
       if (managed.profile.allowBackground !== true && (!managed.parent?.isVisible() || !managed.visible)) throw new Error('Open this Portal or explicitly enable background control.');
-      let tab = activeTab(managed);
-      let result;
-      switch (request.action) {
-        case 'navigate':
-          await load(tab, String(request.args.url), request.timeoutMs);
-          result = { navigated: publicPortalUrl(tab.window.webContents.getURL()) };
-          break;
-        case 'tabs': {
-          const operation = request.args.operation;
-          if (operation === 'new') tab = await createTab(managed, String(request.args.url), true);
-          if (operation === 'activate') {
-            if (!managed.tabs.has(request.args.tabId)) throw new Error('Portal tab not found.');
-            managed.activeTabId = request.args.tabId;
-          }
-          if (operation === 'close') {
-            if (managed.tabs.size <= 1) throw new Error('A Portal must keep at least one tab.');
-            const closing = managed.tabs.get(request.args.tabId);
-            if (!closing) throw new Error('Portal tab not found.');
-            await closeTab(closing);
-            if (managed.activeTabId === request.args.tabId) managed.activeTabId = managed.tabs.keys().next().value;
-          }
-          result = state(managed).tabs;
-          break;
-        }
-        case 'snapshot': result = { url: publicPortalUrl(tab.window.webContents.getURL()), title: tab.window.webContents.getTitle(), elements: await ensureSnapshot(tab) }; break;
-        case 'click': result = await world(tab, `globalThis.__orkestraiControlledPortal.act(${JSON.stringify(request.args.ref)}, 'click', {})`); break;
-        case 'type': {
-          result = await world(tab, `globalThis.__orkestraiControlledPortal.act(${JSON.stringify(request.args.ref)}, 'type', ${JSON.stringify(request.args)})`);
-          if (request.args.submit) tab.window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'ENTER' }), tab.window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'ENTER' });
-          break;
-        }
-        case 'select': result = await world(tab, `globalThis.__orkestraiControlledPortal.act(${JSON.stringify(request.args.ref)}, 'select', ${JSON.stringify(request.args)})`); break;
-        case 'upload': {
-          const marker = crypto.randomUUID();
-          await withRef(tab, request.args.ref, `if (el.type !== 'file') throw new Error('Not a file input'); el.setAttribute('data-orkestrai-upload', ${JSON.stringify(marker)});`);
-          const selector = `[data-orkestrai-upload="${marker}"]`;
-          const dbg = tab.window.webContents.debugger;
-          const owned = !dbg.isAttached();
-          if (owned) dbg.attach('1.3');
-          try {
-          const { root } = await dbg.sendCommand('DOM.getDocument', { depth: -1, pierce: true });
-          const { nodeId } = await dbg.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector });
-          if (!nodeId) throw new Error('Upload element reference is stale.');
-          await dbg.sendCommand('DOM.setFileInputFiles', { nodeId, files: request.args.paths });
-          } finally {
-            await world(tab, `document.querySelector(${JSON.stringify(selector)})?.removeAttribute('data-orkestrai-upload')`).catch(() => {});
-            if (owned && dbg.isAttached()) dbg.detach();
-          }
-          result = { uploaded: request.args.paths.map((file) => path.basename(file)) };
-          break;
-        }
-        case 'download': {
-          const directory = String(request.args.downloadDirectory);
-          fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-          result = await new Promise((resolve, reject) => {
-            const portalSession = tab.window.webContents.session;
-            let activeItem;
-            const timer = setTimeout(() => { portalSession.removeListener('will-download', listener); activeItem?.cancel(); reject(new Error('Portal download timed out.')); }, request.timeoutMs);
-            const listener = (_event, item, source) => {
-              if (source?.id !== tab.window.webContents.id) return;
-              if (activeItem) { item.cancel(); return; }
-              activeItem = item;
-              const safeName = path.basename(String(request.args.filename || item.getFilename())).slice(0, 255);
-              const savePath = path.join(directory, safeName);
-              if (!safeName || ['.', '..'].includes(safeName) || fs.existsSync(savePath)) {
-                item.cancel(); clearTimeout(timer); portalSession.removeListener('will-download', listener);
-                reject(new Error('Portal download cannot overwrite an existing file.')); return;
-              }
-              item.setSavePath(savePath);
-              item.once('done', (_doneEvent, status) => {
-                clearTimeout(timer); portalSession.removeListener('will-download', listener);
-                status === 'completed' ? resolve({ path: savePath, status }) : reject(new Error(`Download ${status}.`));
-              });
-            };
-            portalSession.on('will-download', listener);
-            void withRef(tab, request.args.ref, `el.click(); return true;`).catch((error) => { clearTimeout(timer); portalSession.removeListener('will-download', listener); activeItem?.cancel(); reject(error); });
-          });
-          break;
-        }
-        case 'wait': result = await waitFor(tab, request.args, request.timeoutMs); break;
-        case 'screenshot': {
-          result = await capturePage(tab, undefined, undefined, true);
-          if (result.dataUrl.length > 28_000_000) throw new Error('Portal screenshot exceeds the 20 MB capture limit.');
-          break;
-        }
-        case 'extract': {
-          result = await world(tab, `globalThis.__orkestraiControlledPortal.extract(${JSON.stringify(request.args)})`);
-          break;
-        }
-        case 'dom': result = await world(tab, 'globalThis.__orkestraiControlledPortal.safeDom()'); break;
-        case 'eval': throw new Error('Arbitrary scripts are disabled for managed agent control. Use typed Portal tools.');
-        default: throw new Error('Unsupported managed Portal action.');
-      }
-      if (managed.disposed) throw new Error('Portal closed before the result could be confirmed.');
-      layout(managed);
-      onState?.(managed.workspaceId, managed.nodeId, state(managed));
-      return { ok: true, result: request.action === 'screenshot' ? result : bounded(result), state: state(managed) };
+      return await whileInUse(managed, () => perform(managed, request));
     } catch (error) {
       if (request.action === 'type' && request.args.passwordOrigin) return { ok: false, error: 'Portal password entry could not be confirmed. Take another snapshot before retrying.' };
       return { ok: false, error: /^Portal |^Open this Portal|^Protected |^Navigation host|^Arbitrary /.test(error.message || '') ? publicError(error) : 'Portal action could not be confirmed.' };
     }
+  }
+
+  async function perform(managed, request) {
+    let tab = activeTab(managed);
+    let result;
+    switch (request.action) {
+      case 'navigate':
+        await load(tab, String(request.args.url), request.timeoutMs);
+        result = { navigated: publicPortalUrl(tab.window.webContents.getURL()) };
+        break;
+      case 'tabs': {
+        const operation = request.args.operation;
+        if (operation === 'new') tab = await createTab(managed, String(request.args.url), true);
+        if (operation === 'activate') {
+          if (!managed.tabs.has(request.args.tabId)) throw new Error('Portal tab not found.');
+          managed.activeTabId = request.args.tabId;
+        }
+        if (operation === 'close') {
+          if (managed.tabs.size <= 1) throw new Error('A Portal must keep at least one tab.');
+          const closing = managed.tabs.get(request.args.tabId);
+          if (!closing) throw new Error('Portal tab not found.');
+          await closeTab(closing);
+          if (managed.activeTabId === request.args.tabId) managed.activeTabId = managed.tabs.keys().next().value;
+        }
+        result = state(managed).tabs;
+        break;
+      }
+      case 'snapshot': result = { url: publicPortalUrl(tab.window.webContents.getURL()), title: tab.window.webContents.getTitle(), elements: await ensureSnapshot(tab) }; break;
+      case 'click': result = await world(tab, `globalThis.__orkestraiControlledPortal.act(${JSON.stringify(request.args.ref)}, 'click', {})`); break;
+      case 'type': {
+        result = await world(tab, `globalThis.__orkestraiControlledPortal.act(${JSON.stringify(request.args.ref)}, 'type', ${JSON.stringify(request.args)})`);
+        if (request.args.submit) tab.window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'ENTER' }), tab.window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'ENTER' });
+        break;
+      }
+      case 'select': result = await world(tab, `globalThis.__orkestraiControlledPortal.act(${JSON.stringify(request.args.ref)}, 'select', ${JSON.stringify(request.args)})`); break;
+      case 'upload': {
+        const marker = crypto.randomUUID();
+        await withRef(tab, request.args.ref, `if (el.type !== 'file') throw new Error('Not a file input'); el.setAttribute('data-orkestrai-upload', ${JSON.stringify(marker)});`);
+        const selector = `[data-orkestrai-upload="${marker}"]`;
+        const dbg = tab.window.webContents.debugger;
+        const owned = !dbg.isAttached();
+        if (owned) dbg.attach('1.3');
+        try {
+        const { root } = await dbg.sendCommand('DOM.getDocument', { depth: -1, pierce: true });
+        const { nodeId } = await dbg.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector });
+        if (!nodeId) throw new Error('Upload element reference is stale.');
+        await dbg.sendCommand('DOM.setFileInputFiles', { nodeId, files: request.args.paths });
+        } finally {
+          await world(tab, `document.querySelector(${JSON.stringify(selector)})?.removeAttribute('data-orkestrai-upload')`).catch(() => {});
+          if (owned && dbg.isAttached()) dbg.detach();
+        }
+        result = { uploaded: request.args.paths.map((file) => path.basename(file)) };
+        break;
+      }
+      case 'download': {
+        const directory = String(request.args.downloadDirectory);
+        fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+        result = await new Promise((resolve, reject) => {
+          const portalSession = tab.window.webContents.session;
+          let activeItem;
+          const timer = setTimeout(() => { portalSession.removeListener('will-download', listener); activeItem?.cancel(); reject(new Error('Portal download timed out.')); }, request.timeoutMs);
+          const listener = (_event, item, source) => {
+            if (source?.id !== tab.window.webContents.id) return;
+            if (activeItem) { item.cancel(); return; }
+            activeItem = item;
+            const safeName = path.basename(String(request.args.filename || item.getFilename())).slice(0, 255);
+            const savePath = path.join(directory, safeName);
+            if (!safeName || ['.', '..'].includes(safeName) || fs.existsSync(savePath)) {
+              item.cancel(); clearTimeout(timer); portalSession.removeListener('will-download', listener);
+              reject(new Error('Portal download cannot overwrite an existing file.')); return;
+            }
+            item.setSavePath(savePath);
+            item.once('done', (_doneEvent, status) => {
+              clearTimeout(timer); portalSession.removeListener('will-download', listener);
+              status === 'completed' ? resolve({ path: savePath, status }) : reject(new Error(`Download ${status}.`));
+            });
+          };
+          portalSession.on('will-download', listener);
+          void withRef(tab, request.args.ref, `el.click(); return true;`).catch((error) => { clearTimeout(timer); portalSession.removeListener('will-download', listener); activeItem?.cancel(); reject(error); });
+        });
+        break;
+      }
+      case 'wait': result = await waitFor(tab, request.args, request.timeoutMs); break;
+      case 'screenshot': {
+        result = await capturePage(tab, undefined, undefined, true);
+        if (result.dataUrl.length > 28_000_000) throw new Error('Portal screenshot exceeds the 20 MB capture limit.');
+        break;
+      }
+      case 'extract': {
+        result = await world(tab, `globalThis.__orkestraiControlledPortal.extract(${JSON.stringify(request.args)})`);
+        break;
+      }
+      case 'dom': result = await world(tab, 'globalThis.__orkestraiControlledPortal.safeDom()'); break;
+      case 'eval': throw new Error('Arbitrary scripts are disabled for managed agent control. Use typed Portal tools.');
+      default: throw new Error('Unsupported managed Portal action.');
+    }
+    if (managed.disposed) throw new Error('Portal closed before the result could be confirmed.');
+    layout(managed);
+    onState?.(managed.workspaceId, managed.nodeId, state(managed));
+    return { ok: true, result: request.action === 'screenshot' ? result : bounded(result), state: state(managed) };
   }
 
   async function surface(request, parent, lease) {
@@ -757,11 +819,17 @@ function createManagedPortalExecutor({ WebContentsView, View, BrowserWindow, ses
 
   async function inspect(request) {
     const managed = await getManaged(request); const tab = activeTab(managed);
-    return { ...state(managed), element: request.args.ref ? await world(tab, `globalThis.__orkestraiControlledPortal.inspect(${JSON.stringify(request.args.ref)})`) : null };
+    return whileInUse(managed, async () => ({ ...state(managed), element: request.args.ref ? await world(tab, `globalThis.__orkestraiControlledPortal.inspect(${JSON.stringify(request.args.ref)})`) : null }));
   }
 
   async function userCommand(request, method, args) {
-    const managed = await getManaged(request); const tab = activeTab(managed);
+    const managed = await getManaged(request);
+    if (method === 'close') { await dispose(managed); return null; }
+    return whileInUse(managed, () => performUserCommand(managed, method, args));
+  }
+
+  async function performUserCommand(managed, method, args) {
+    const tab = activeTab(managed);
     if (method === 'navigate') { await load(tab, args.url, 30000); return state(managed); }
     if (method === 'inspectScript') { requireOpen(tab); return nativeOperation(tab, tab.window.webContents.executeJavaScript(String(args.code), true)); }
     if (method === 'capture') return (await capturePage(tab, args.rect)).dataUrl;
@@ -782,9 +850,6 @@ function createManagedPortalExecutor({ WebContentsView, View, BrowserWindow, ses
     if (method === 'activate') {
       if (!managed.tabs.has(args.tabId)) throw new Error('Portal tab not found.');
       managed.activeTabId = args.tabId; layout(managed); return state(managed);
-    }
-    if (method === 'close') {
-      await dispose(managed); return null;
     }
     throw new Error('Unsupported Portal surface operation.');
   }

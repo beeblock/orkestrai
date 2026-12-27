@@ -528,6 +528,41 @@ describe('embedded Portal surface lifecycle', () => {
     expect((await executor.inspect(request)).webContentsId).toBe(contents.id);
     expect(ContentsView.instances).toHaveLength(1);
   });
+  it('rests a Portal nobody sees or uses, and wakes it before showing or using it', async () => {
+    const { executor, parent, request, lease, contents } = await setup();
+    const background = { ...request, profile: { ...request.profile, allowBackground: true } };
+    const geometry = { bounds: { x: 0, y: 0, width: 800, height: 600 }, clip: { x: 0, y: 0, width: 800, height: 600 }, zoom: 1, visible: true };
+    const throttling = contents.setBackgroundThrottling;
+    vi.useFakeTimers();
+    try {
+      executor.setGeometry(request.workspaceId, request.nodeId, geometry, lease);
+      await vi.advanceTimersByTimeAsync(120_000);
+      executor.setGeometry(request.workspaceId, request.nodeId, { ...geometry, moving: true }, lease);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(throttling).not.toHaveBeenCalled();
+
+      executor.setGeometry(request.workspaceId, request.nodeId, { ...geometry, visible: false }, lease);
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect((await executor.execute(background)).ok).toBe(true);
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(throttling).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(throttling.mock.calls).toEqual([[true]]);
+
+      expect((await executor.execute(background)).ok).toBe(true);
+      expect(throttling).toHaveBeenLastCalledWith(false);
+      executor.detach(request.workspaceId, request.nodeId, lease);
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(throttling).toHaveBeenLastCalledWith(true);
+      expect(parent.contentView.children.size).toBe(0);
+
+      await executor.surface(request, parent, lease);
+      executor.setGeometry(request.workspaceId, request.nodeId, geometry, lease);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(throttling).toHaveBeenLastCalledWith(false);
+      expect([...parent.contentView.children][0].visible).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
   it('moves the clipping surface without blinking the active tab or repeatedly resetting its zoom', async () => {
     const { executor, request, lease, contents } = await setup();
     const view = ContentsView.instances[0];
