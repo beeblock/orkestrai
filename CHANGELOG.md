@@ -11,7 +11,7 @@ pt-BR, English, and Spanish translations.
 
 - Stop rereading unchanged agent conversations while waiting for replies. The inbox sweep parsed every conversation again every 1.5 seconds, and with more than a hundred pending replies one sweep could take seconds of CPU. Conversations are now read again only after they change.
 - Keep the app responsive in workspaces with a long history. Every 15 seconds the agent supervisor read the whole message and activity history once per open card, which froze terminals, Canvas and chat for up to a few seconds. Those reads now use dedicated indexes.
-- Put a Portal to rest after 30 seconds off screen and unused, as a browser does with a background tab. Pages with looping videos kept decoding them at full cost in every open workspace. The Portal wakes before it is shown or before an agent uses it, without reloading the page.
+- Put a Portal to rest after 30 seconds off screen and unused, as a browser does with a background tab. Pages with looping videos kept decoding them at full cost in every open workspace. The Portal wakes before it is shown or before an agent uses it, without reloading the page. Canvas layout changes do not postpone the idle deadline, and hiding or minimizing the window also starts the idle period.
 
 ## 0.60.0 - 2026-12-26
 

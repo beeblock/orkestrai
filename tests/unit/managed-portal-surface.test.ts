@@ -563,6 +563,40 @@ describe('embedded Portal surface lifecycle', () => {
       expect([...parent.contentView.children][0].visible).toBe(true);
     } finally { vi.useRealTimers(); }
   });
+  it('rests after the original idle deadline even while hidden geometry keeps changing', async () => {
+    const { executor, request, lease, contents } = await setup();
+    vi.useFakeTimers();
+    try {
+      for (let step = 0; step < 4; step++) {
+        executor.setGeometry(request.workspaceId, request.nodeId, {
+          bounds: { x: -1000 - step, y: 0, width: 800, height: 600 },
+          clip: { x: 0, y: 0, width: 0, height: 0 }, zoom: 1, visible: false,
+        }, lease);
+        await vi.advanceTimersByTimeAsync(10_000);
+      }
+      expect(contents.setBackgroundThrottling.mock.calls).toEqual([[true]]);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each(['hide', 'minimize'])('rests after the owner window %s event and wakes when restored', async event => {
+    const { executor, parent, contents } = await setup();
+    const visible = vi.spyOn(parent, 'isVisible');
+    const minimized = vi.fn(() => false);
+    Object.assign(parent, { isMinimized: minimized });
+    vi.useFakeTimers();
+    try {
+      if (event === 'hide') visible.mockReturnValue(false);
+      else minimized.mockReturnValue(true);
+      parent.emit(event);
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(contents.setBackgroundThrottling).toHaveBeenLastCalledWith(true);
+      visible.mockReturnValue(true); minimized.mockReturnValue(false);
+      parent.emit(event === 'hide' ? 'show' : 'restore');
+      expect(contents.setBackgroundThrottling).toHaveBeenLastCalledWith(false);
+      expect([...parent.contentView.children][0].visible).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('moves the clipping surface without blinking the active tab or repeatedly resetting its zoom', async () => {
     const { executor, request, lease, contents } = await setup();
     const view = ContentsView.instances[0];

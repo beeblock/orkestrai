@@ -8,6 +8,7 @@ const MAX_RESULT_CHARS = 500_000;
 const { INIT_SCRIPT, SNAPSHOT_SCRIPT } = require('./portal-dom.cjs');
 const WORLD = 734;
 const REST_AFTER_MS = 30_000;
+const PARENT_VISIBILITY_EVENTS = ['hide', 'show', 'minimize', 'restore'];
 
 async function boundedNative(operation, timeoutMs = 5000, onTimeout) {
   let timer;
@@ -46,6 +47,7 @@ function createManagedPortalExecutor({ WebContentsView, View, BrowserWindow, ses
     binding?.portals.delete(managed);
     if (binding && !binding.portals.size) {
       parent.removeListener('closed', binding.onClosed);
+      for (const event of PARENT_VISIBILITY_EVENTS) parent.removeListener(event, binding.onVisibilityChange);
       parentBindings.delete(parent);
     }
     if (!parent.isDestroyed()) parent.contentView.removeChildView(managed.clip);
@@ -60,17 +62,23 @@ function createManagedPortalExecutor({ WebContentsView, View, BrowserWindow, ses
     let binding = parentBindings.get(parent);
     if (!binding) {
       const portals = new Set();
+      const onVisibilityChange = () => {
+        for (const portal of portals) if (portal.parent === parent) layout(portal);
+      };
       const onClosed = () => {
         for (const portal of portals) if (portal.parent === parent) {
           portal.parent = null;
           portal.visible = false;
+          restLater(portal);
         }
         portals.clear();
+        for (const event of PARENT_VISIBILITY_EVENTS) parent.removeListener(event, onVisibilityChange);
         parentBindings.delete(parent);
       };
-      binding = { portals, onClosed };
+      binding = { portals, onClosed, onVisibilityChange };
       parentBindings.set(parent, binding);
       parent.once('closed', onClosed);
+      for (const event of PARENT_VISIBILITY_EVENTS) parent.on(event, onVisibilityChange);
     }
     binding.portals.add(managed);
   }
@@ -104,7 +112,7 @@ function createManagedPortalExecutor({ WebContentsView, View, BrowserWindow, ses
     if (managed.disposal) return managed.disposal;
     managed.disposed = true;
     managed.visible = false;
-    clearTimeout(managed.restTimer);
+    cancelRest(managed);
     managed.clip.setVisible(false);
     detachParent(managed);
     managed.cleanup?.();
@@ -131,13 +139,20 @@ function createManagedPortalExecutor({ WebContentsView, View, BrowserWindow, ses
   // animations forever. After a while off screen and unused it goes to rest, as
   // a background browser tab does, and wakes before it is shown or used again.
   function onScreen(managed) {
-    return Boolean(managed.parent && managed.geometry && managed.visible);
+    return Boolean(managed.parent && !managed.parent.isDestroyed() && managed.parent.isVisible()
+      && !managed.parent.isMinimized?.() && managed.geometry && managed.visible);
+  }
+
+  function cancelRest(managed) {
+    clearTimeout(managed.restTimer);
+    managed.restTimer = undefined;
   }
 
   function restLater(managed) {
-    clearTimeout(managed.restTimer);
-    if (managed.disposed || managed.resting) return;
+    // Geometry changes do not count as use of a hidden page.
+    if (managed.disposed || managed.resting || managed.restTimer) return;
     managed.restTimer = setTimeout(() => {
+      managed.restTimer = undefined;
       if (managed.disposed || managed.resting || managed.uses || onScreen(managed)) return;
       if ([...managed.tabs.values()].some(tab => tab.window.webContents.isDevToolsOpened?.())) { restLater(managed); return; }
       setResting(managed, true);
@@ -167,7 +182,7 @@ function createManagedPortalExecutor({ WebContentsView, View, BrowserWindow, ses
 
   async function whileInUse(managed, operation) {
     managed.uses = (managed.uses ?? 0) + 1;
-    clearTimeout(managed.restTimer);
+    cancelRest(managed);
     setResting(managed, false);
     try { return await operation(); } finally {
       managed.uses--;
@@ -182,7 +197,7 @@ function createManagedPortalExecutor({ WebContentsView, View, BrowserWindow, ses
       if (!managed.uses) restLater(managed);
       return;
     }
-    clearTimeout(managed.restTimer);
+    cancelRest(managed);
     setResting(managed, false);
     // DOM transforms and native View geometry cannot be committed atomically.
     // The renderer presents its cached page during motion without changing the
