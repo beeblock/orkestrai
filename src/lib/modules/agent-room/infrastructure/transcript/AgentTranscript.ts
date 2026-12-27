@@ -56,6 +56,9 @@ class TranscriptResultCache<T> {
       if (this.entries.get(key) === entry) {
         if (!result.cacheable) this.remove(key);
         else {
+          // V8 substrings can keep an entire transcript alive. Own the parsed
+          // value so the byte budget measures retained strings, not just slices.
+          result.value = structuredClone(result.value);
           const bytes = key.length * 2 + this.measure(result.value);
           this.bytes += bytes - entry.bytes;
           entry.bytes = bytes;
@@ -63,7 +66,7 @@ class TranscriptResultCache<T> {
         }
       }
       return result.value;
-    }, error => {
+    }).catch(error => {
       if (this.entries.get(key) === entry) this.remove(key);
       throw error;
     });
