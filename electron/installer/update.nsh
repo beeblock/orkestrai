@@ -9,18 +9,23 @@
       SetSilent normal
     ${EndIf}
   !macroend
-  Function orkestraiSkipUpdatedFinish
-    ${If} ${isUpdated}
-      ${If} ${isForceRun}
-        !insertmacro StartApp
-      ${EndIf}
-      Abort
-    ${EndIf}
-  FunctionEnd
-  Function orkestraiStartApp
-    !insertmacro StartApp
-  FunctionEnd
   !macro customFinishPage
+    Function orkestraiStartApp
+      ${If} ${isUpdated}
+        StrCpy $1 "--updated"
+      ${Else}
+        StrCpy $1 ""
+      ${EndIf}
+      ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"
+    FunctionEnd
+    Function orkestraiSkipUpdatedFinish
+      ${If} ${isUpdated}
+        ${If} ${isForceRun}
+          Call orkestraiStartApp
+        ${EndIf}
+        Abort
+      ${EndIf}
+    FunctionEnd
     !define MUI_PAGE_CUSTOMFUNCTION_PRE orkestraiSkipUpdatedFinish
     !define MUI_FINISHPAGE_RUN
     !define MUI_FINISHPAGE_RUN_FUNCTION orkestraiStartApp
@@ -66,7 +71,11 @@
   !macro customUnInstall
     ${IfNot} ${isUpdated}
       ${GetParent} "$INSTDIR" $0
-      RMDir /r "$0\.orkestrai-launcher"
+      ; Only our three known files; never remove additional user files.
+      Delete "$0\.orkestrai-launcher\OrkestraiLauncher.exe"
+      Delete "$0\.orkestrai-launcher\launch.ini"
+      Delete "$0\.orkestrai-launcher\pending"
+      RMDir "$0\.orkestrai-launcher"
     ${EndIf}
   !macroend
 !endif

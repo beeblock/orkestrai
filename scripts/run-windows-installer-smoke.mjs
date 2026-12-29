@@ -144,9 +144,13 @@ export async function verifyWindowsInstaller(installer, unpacked, previousInstal
     const uninstaller = join(installed, 'Uninstall Orkestrai.exe');
     try {
       if (await stat(uninstaller).catch(error => { if (error.code === 'ENOENT') return null; throw error; })) {
+        const unrelatedLauncherFile = join(root, '.orkestrai-launcher/user-owned.txt');
+        const launcherExists = await stat(dirname(launcher)).catch(() => null);
+        if (launcherExists) await writeFile(unrelatedLauncherFile, 'keep-unrelated-file');
         const cleanup = join(root, 'cleanup.exe');
         await copyFile(uninstaller, cleanup);
         await run(cleanup, ['/S', '/KEEP_APP_DATA', '/currentuser', `_?=${installed}`], env);
+        if (launcherExists) assert.equal(await readFile(unrelatedLauncherFile, 'utf8'), 'keep-unrelated-file');
       }
     } finally {
       await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });

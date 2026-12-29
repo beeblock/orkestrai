@@ -27,7 +27,7 @@ Section
   ${EndIf}
   ${GetParameters} $args
   ; The normal installer owns this mutex until it exits, including extraction.
-  System::Call 'kernel32::OpenMutex(i0x100000,i0,t"${INSTALL_MUTEX}") p.r0'
+  System::Call 'kernel32::OpenMutex(i0x100001,i0,t"${INSTALL_MUTEX}") p.r0'
   ${If} $0 P<> 0
   ${AndIf} ${FileExists} "$EXEDIR\pending"
     System::Call 'kernel32::WaitForSingleObject(pr0,i0) i.r1'

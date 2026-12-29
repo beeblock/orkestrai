@@ -804,6 +804,9 @@ launcher beside, outside, the replaced install directory. The installer writes a
 pending marker before removing files and clears it after installation succeeds.
 While pending and the installer mutex is held, a launch explains that installation
 is ongoing. If interrupted, the remaining marker prompts a repair installation.
+Uninstall removes only the launcher's three known files and keeps any other
+files in that directory. A fast compile of the pinned builder's actual templates
+catches installer/uninstaller integration errors before the full application build.
 The normal app's data directory is never removed. Starting the executable directly
 inside a partially replaced installation is not a supported launch path; the stable
 launcher protects desktop/Start menu shortcuts. No installer can guarantee recovery

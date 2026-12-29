@@ -85,6 +85,9 @@ jobs:
           npm install --global "npm@${{ env.NPM_VERSION }}"
           npm run install:dependencies
 
+      - name: Compile Windows installer templates before the application build
+        run: node scripts/validate-windows-installer-template.mjs
+
       - name: Verify native desktop command transport
         run: npm test -- --run tests/unit/computer-native-adapters.test.ts tests/unit/computer-native-runner.test.ts tests/unit/knowledge-extraction.test.ts tests/unit/knowledge-runtime.test.ts tests/unit/production-bundle.test.ts tests/unit/orkestrai-cli-inbox.test.ts tests/unit/external-messages.test.ts tests/unit/agent-terminal-delivery.test.ts tests/unit/agent-transcript.test.ts tests/unit/transcript-team-throughput.test.ts tests/unit/queue-health-check.test.ts tests/unit/zod-size-validation.test.ts tests/unit/electron-adventure-window.test.ts tests/unit/agent-path.test.ts tests/unit/package-ripgrep-runtime.test.ts tests/unit/updater-install-policy.test.ts tests/unit/updater-cache-contract.test.ts tests/unit/electron-diagnostics.test.ts
 
