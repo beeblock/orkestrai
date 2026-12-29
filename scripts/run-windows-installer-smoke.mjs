@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { copyFile, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -57,7 +57,9 @@ async function sha256(file) {
 }
 
 async function run(command, args, env = installerChildEnvironment()) {
+  const started = Date.now();
   const result = await execute(command, args, { env, windowsHide: true, timeout: 240_000, maxBuffer: 2 * 1024 * 1024 });
+  console.log(`Completed ${command.split(/[\\/]/).pop()} in ${Math.round((Date.now() - started) / 1000)}s`);
   if (result.stdout.trim()) console.log(result.stdout.trim());
   return result;
 }
@@ -74,6 +76,10 @@ export async function verifyWindowsInstaller(installer, unpacked, previousInstal
   const root = await mkdtemp(join(process.env.RUNNER_TEMP, 'orkestrai-installer-'));
   const installed = join(root, 'App with spaces');
   const executable = join(installed, 'Orkestrai.exe');
+  const launcher = join(root, '.orkestrai-launcher/OrkestraiLauncher.exe');
+  const pending = join(root, '.orkestrai-launcher/pending');
+  const ownerData = join(root, 'preserved-owner-data.txt');
+  await writeFile(ownerData, 'owner-data-must-survive');
   const appRoot = join(installed, 'resources/app');
   const env = { ...installerChildEnvironment(), TMP: root, TEMP: root };
   // NSIS /D must be the last argument, just as in the pinned NsisUpdater.
@@ -88,13 +94,40 @@ export async function verifyWindowsInstaller(installer, unpacked, previousInstal
     }
     const shortcuts = await execute(powershell, ['-NoProfile', '-NonInteractive', '-Command',
       "$ErrorActionPreference='Stop'; $wsh=New-Object -ComObject WScript.Shell; $count=0; foreach($folder in @('DesktopDirectory','Programs')){ $link=Join-Path ([Environment]::GetFolderPath($folder)) 'Orkestrai.lnk'; if(Test-Path -LiteralPath $link){ $target=$wsh.CreateShortcut($link).TargetPath; if($target -ine $env:ORKESTRAI_INSTALLER_QA_EXECUTABLE){throw 'Shortcut points to a different executable'}; if(!(Test-Path -LiteralPath $target)){throw 'Shortcut target is missing'}; $count++ }}; if($count -lt 1){throw 'No installed shortcut found'}; Write-Output ('Verified {0} shortcut(s)' -f $count)"],
-    { env: { ...env, ORKESTRAI_INSTALLER_QA_EXECUTABLE: executable }, windowsHide: true, timeout: 30_000 });
+    { env: { ...env, ORKESTRAI_INSTALLER_QA_EXECUTABLE: launcher }, windowsHide: true, timeout: 30_000 });
     console.log(shortcuts.stdout.trim());
   };
+  let busyApp;
   try {
     await install(previousInstaller ?? installer, false);
     assert.ok((await stat(executable)).size > 0, 'The initial NSIS installation did not create its executable');
-    await install(installer, true);
+    // Keep the installed Electron executable open while the updater starts.
+    // This exercises NSIS file locks and process shutdown, with no owner data.
+    busyApp = spawn(executable, ['-e', 'setInterval(() => {}, 1000)'], {
+      env: { ...env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true, stdio: 'ignore',
+    });
+    await new Promise(done => setTimeout(done, 1500));
+    assert.equal(busyApp.exitCode, null, 'Installed Electron must still be running at upgrade start');
+    const upgrading = install(installer, true);
+    upgrading.catch(() => {});
+    // Observe the real destructive replacement, then try reopening via its stable target.
+    let observedGuard = false;
+    for (let attempt = 0; attempt < 600; attempt++) {
+      if (await stat(pending).catch(() => null)) {
+        try { await run(launcher, ['--diagnose'], env); }
+        catch (error) { if (error.code === 75) { observedGuard = true; break; } throw error; }
+      }
+      await new Promise(done => setTimeout(done, 100));
+    }
+    await upgrading;
+    assert.ok(observedGuard, 'Reopening during actual NSIS replacement must report installing');
+    assert.equal(await readFile(ownerData, 'utf8'), 'owner-data-must-survive');
+    await run(launcher, ['--diagnose'], env);
+    // An interrupted replacement must not launch an incomplete application.
+    await writeFile(pending, 'simulated-interrupted-replacement');
+    await assert.rejects(run(launcher, ['--diagnose'], env), error => error.code === 76);
+    await rm(pending);
+    await run(launcher, ['--diagnose'], env);
     await verifyFiles();
     // Execute the installed payload, not win-unpacked. The smoke runner
     // isolates all home/data paths and verifies migrations, UI assets and PTYs.
@@ -105,6 +138,7 @@ export async function verifyWindowsInstaller(installer, unpacked, previousInstal
     }
     console.log(`NSIS install, upgrade, shortcuts and repeated startup passed: ${packageJson.version}`);
   } finally {
+    if (busyApp && busyApp.exitCode === null) busyApp.kill();
     const uninstaller = join(installed, 'Uninstall Orkestrai.exe');
     try {
       if (await stat(uninstaller).catch(error => { if (error.code === 'ENOENT') return null; throw error; })) {

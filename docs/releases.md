@@ -783,3 +783,33 @@ process; the adapter collects completed compiler graphs before beginning its
 own bundling. Runtime processes do not receive that flag. CI also disables
 large build core dumps, which prolonged the failed job and consumed disk.
 The same source must still pass exact-commit CI, startup and browser gates.
+
+## Portable voice setup and visible Windows updates in 0.60.3
+
+Voice model extraction runs in an isolated JavaScript worker, using the pinned
+bzip2 decoder and tar reader. No OS tar/bzip2/Git/Python is needed. Cached model
+archives are rehashed before reuse; extraction failure retains verified archives
+and removes private staging. Required model files (including ONNX external weights)
+are checked before writing `.complete`. Runtime archives are checksum-pinned,
+extract only the real Node binary, and Windows reuses its packaged CLI Node.
+Fresh Windows/macOS/Linux CI downloads both models, extracts with an empty PATH,
+and performs actual recognition and Portuguese TTS from those files.
+
+Explicit Windows updates now invoke visible NSIS. Even an older client's silent
+`--updated` call is switched to a progress window. Shortcuts point to a small native
+launcher beside, outside, the replaced install directory. The installer writes a
+pending marker before removing files and clears it after installation succeeds.
+While pending and the installer mutex is held, a launch explains that installation
+is ongoing. If interrupted, the remaining marker prompts a repair installation.
+The normal app's data directory is never removed. Starting the executable directly
+inside a partially replaced installation is not a supported launch path; the stable
+launcher protects desktop/Start menu shortcuts. No installer can guarantee recovery
+from disk failure, antivirus quarantine or a user deleting application files.
+
+Installed-package QA runs the preceding public installer, keeps its Electron
+executable running while applying the update, tries the launcher during actual
+replacement, verifies interrupted-install refusal, checks executable/runtime hashes
+and shortcut targets, and starts the installed Core twice. Phase timings are logged.
+Dependency source maps are removed only from staged packages, never source or type
+declarations. The full unit/feature suite is partitioned across four isolated CI
+hosts; all shards and existing browser/native/signature gates remain mandatory.

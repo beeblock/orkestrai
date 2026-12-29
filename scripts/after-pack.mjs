@@ -7,6 +7,8 @@ import { packageComputerRuntime } from './package-computer-runtime.mjs';
 import { packageKnowledgeRuntime } from './package-knowledge-runtime.mjs';
 import { packageSqliteRuntime } from './package-sqlite-runtime.mjs';
 import { packageVoiceRuntime } from './package-voice-runtime.mjs';
+import { trimPackageSourceMaps } from './trim-package-source-maps.mjs';
+import { packageWindowsLauncher } from './package-windows-launcher.mjs';
 import { packageRipgrepRuntime } from './package-ripgrep-runtime.mjs';
 
 const NODE_VERSION = 'v24.12.0';
@@ -45,7 +47,12 @@ export default async function afterPack(context) {
   await packageKnowledgeRuntime(context);
   await packageRipgrepRuntime(context);
   await packageVoiceRuntime(context);
+  const resources = context.electronPlatformName === 'darwin'
+    ? join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents/Resources/app/node_modules')
+    : join(context.appOutDir, 'resources/app/node_modules');
+  console.log(`Removed ${await trimPackageSourceMaps(resources)} development source maps from the installer payload`);
   if (context.electronPlatformName !== 'win32') return;
+  await packageWindowsLauncher(context);
   const archivePath = await verifiedArchive(context.packager.projectDir);
   const staging = await mkdtemp(join(tmpdir(), 'orkestrai-cli-runtime-'));
   try {

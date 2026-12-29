@@ -35,6 +35,7 @@
   let status = $state<UpdatePayload['status'] | null>(null);
   let version = $state('');
   let percent = $state(0);
+  let installing = $state(false);
   let dialogOpen = $state(false);
   let failed = $state(false);
   let plannedManualUpdate = $state(false);
@@ -62,6 +63,7 @@
         dialogOpen = true;
       }
       if (payload.status === 'error') {
+        installing = false;
         // Falha na troca automatica: oferece download manual em vez de insistir.
         failed = true;
         plannedManualUpdate = false;
@@ -81,7 +83,11 @@
   function install() {
     dialogOpen = false;
     const desktop = (window as unknown as { orkestraiDesktop?: DesktopBridge }).orkestraiDesktop;
-    void desktop?.installUpdate?.();
+    if (installing) return;
+    installing = true;
+    void desktop?.installUpdate?.().catch(() => {
+      installing = false; failed = true; plannedManualUpdate = false; dialogOpen = true;
+    });
   }
 
   function downloadManually() {
@@ -91,14 +97,14 @@
   }
 </script>
 
-{#if status === 'downloading'}
+{#if status === 'downloading' || installing}
   <!-- Pilula flutuante; quando ha toasts no canto, desliza para o lado deles. -->
   <div class="update-progress" role="status">
     <span class="update-progress-head">
       <Download size={13} class="update-progress-icon" aria-hidden="true" />
-      <span class="update-progress-label">{m['update.downloading']({ percent })}</span>
+      <span class="update-progress-label">{installing ? m['update.installing']() : m['update.downloading']({ percent })}</span>
     </span>
-    <Progress value={percent} max={100} class="update-progress-bar" aria-label={m['update.downloading']({ percent })} />
+    <Progress value={installing ? undefined : percent} max={100} class="update-progress-bar" aria-label={installing ? m['update.installing']() : m['update.downloading']({ percent })} />
   </div>
 {/if}
 

@@ -58,3 +58,11 @@ it('extracts only node.exe from a runtime ZIP without external executables', asy
     required: ['node.exe'], sha256: createHash('sha256').update(bytes).digest('hex') }, directory);
   expect((await readdir(join(directory, 'runtime'))).sort()).toEqual(['.complete', 'node.exe']);
 });
+it('skips official Node npm/corepack symlinks while extracting only the runtime binary', async () => {
+  directory = await mkdtemp(join(tmpdir(), 'voz-node-'));
+  const bytes = await readFile(resolve('tests/fixtures/voice/runtime.tar.gz'));
+  await writeFile(join(directory, 'node.tar.gz'), bytes);
+  await installVoiceArchive({ id: 'node', dir: 'runtime', format: 'gz', onlyFile: 'runtime/bin/node',
+    required: ['bin/node'], sha256: createHash('sha256').update(bytes).digest('hex') }, directory);
+  expect(await readdir(join(directory, 'runtime/bin'))).toEqual(['node']);
+});

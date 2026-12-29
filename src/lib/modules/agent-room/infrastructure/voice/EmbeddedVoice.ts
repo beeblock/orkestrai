@@ -379,7 +379,8 @@ export function pcm16ToWav(pcm16: Buffer, sampleRate: number): Buffer {
 /** Modelos presentes no cache (para o app saber se precisa confirmar download). */
 export function embeddedModelsReady(): boolean {
   const root = voiceModelsDir();
-  return existsSync(join(root, PARAKEET.dir, '.complete')) && existsSync(join(root, SUPERTONIC.dir, '.complete'));
+  return existsSync(join(root, PARAKEET.dir, '.complete')) && existsSync(join(root, SUPERTONIC.dir, '.complete'))
+    && (!process.versions.electron || Boolean(bundledVoiceNode()));
 }
 
 /** Tamanho atual dos modelos em disco (bytes; 0 se nao baixados). */

@@ -99,7 +99,7 @@ describe('voiceNodeArchive', () => {
     expect(win?.url).toContain('node-v24.12.0-win-x64.zip');
     expect(win?.bin).toBe('node-v24.12.0-win-x64/node.exe');
     const linux = voiceNodeArchive('linux', 'x64');
-    expect(linux?.url).toContain('node-v24.12.0-linux-x64.tar.xz');
+    expect(linux?.url).toContain('node-v24.12.0-linux-x64.tar.gz');
     expect(voiceNodeArchive('freebsd', 'x64')).toBeNull();
   });
 });

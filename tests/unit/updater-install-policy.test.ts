@@ -7,7 +7,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 const require = createRequire(import.meta.url);
 const { BaseUpdater } = require('electron-updater/out/BaseUpdater.js');
-const { applyUpdateInstallPolicy, createUpdaterLogger } = require('../../electron/update-policy.cjs');
+const { applyUpdateInstallPolicy, installVerifiedUpdate, createUpdaterLogger } = require('../../electron/update-policy.cjs');
 const { createDiagnosticsLogger } = require('../../electron/diagnostics.cjs');
 const directories: string[] = [];
 afterEach(async () => { await Promise.all(directories.splice(0).map(directory => rm(directory, { recursive: true, force: true }))); });
@@ -73,4 +73,10 @@ it('persists updater stages in the bounded diagnostics log and redacts credentia
   expect(contents).toContain('[ERROR] [updater] Installer failed');
   expect(contents).not.toContain('private-example-token');
   expect(contents).not.toContain('private-password');
+});
+
+it.each([['win32', false], ['linux', true], ['darwin', true]])('shows the installer during an explicit %s update', (platform, silent) => {
+  const updater = { quitAndInstall: vi.fn() };
+  installVerifiedUpdate(updater, { platform });
+  expect(updater.quitAndInstall).toHaveBeenCalledExactlyOnceWith(silent, true);
 });

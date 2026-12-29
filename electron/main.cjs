@@ -14,7 +14,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const net = require('node:net');
-const { canInstallUpdatesAutomaticallyAsync, applyUpdateInstallPolicy, createUpdaterLogger } = require('./update-policy.cjs');
+const { canInstallUpdatesAutomaticallyAsync, applyUpdateInstallPolicy, installVerifiedUpdate, createUpdaterLogger } = require('./update-policy.cjs');
 const { latestPublicRelease, checkWithFallback } = require('./update-discovery.cjs');
 const { createDiagnosticsLogger } = require('./diagnostics.cjs');
 const { createRuntimeDiagnostics } = require('./runtime-diagnostics.cjs');
@@ -1187,8 +1187,7 @@ ipcMain.handle('orkestrai:update-check', async () => {
 ipcMain.handle('orkestrai:update-state', () => latestUpdateState);
 
 ipcMain.handle('orkestrai:update-install', () => {
-  // Install silently and relaunch after the verified update replaces this build.
-  if (automaticUpdateInstallSupported) autoUpdater?.quitAndInstall(true, true);
+  if (automaticUpdateInstallSupported && autoUpdater) installVerifiedUpdate(autoUpdater);
 });
 
 ipcMain.handle('orkestrai:app-version', () => app.getVersion());

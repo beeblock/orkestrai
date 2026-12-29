@@ -90,8 +90,13 @@ describe('tested portable production bundle', () => {
     expect(browserDownload.uses).toBe('actions/download-artifact@v8');
     expect(browserDownload.with['digest-mismatch']).toBe('error');
     expect(browsers.steps.some((step: { run?: string }) => step.run?.includes('production-bundle.mjs verify'))).toBe(true);
+    const units = ci.jobs['unit-tests'];
+    expect(units.strategy.matrix.shard).toEqual([1, 2, 3, 4]);
+    expect(units.strategy['fail-fast']).toBe(false);
+    expect(units.steps.find((step: { name: string }) => step.name === 'Run complete unit and feature shard').run).toBe('npm test -- --maxWorkers=2 --testTimeout=20000 --exclude tests/unit/knowledge-runtime.test.ts --shard=${{ matrix.shard }}/4');
+    expect(ci.jobs.verify.steps.some((step: { run?: string }) => step.run?.includes('tests/unit/knowledge-runtime.test.ts'))).toBe(true);
     const promotion = ci.jobs['production-bundle'];
-    expect([...promotion.needs].sort()).toEqual(['verify', 'browser-tests', 'windows-native', 'windows-codex-soak', 'relay-container', 'secrets'].sort());
+    expect([...promotion.needs].sort()).toEqual(['verify', 'browser-tests', 'windows-native', 'windows-codex-soak', 'relay-container', 'secrets', 'voice-first-setup', 'unit-tests'].sort());
     expect(promotion.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main'");
     expect(promotion.if).not.toMatch(/always|cancelled/);
     const steps = promotion.steps;

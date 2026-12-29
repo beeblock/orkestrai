@@ -12,10 +12,12 @@ const { archive, staging, directory, format, onlyFile } = workerData;
 function validate(path, type = 'File') {
   const parts = path.replace(/\/$/, '').split('/');
   if (!path || /[\\:\x00-\x1f]/.test(path) || parts.some(p => !p || p === '.' || p === '..') ||
-      parts[0] !== directory || !['File', 'OldFile', 'Directory'].includes(type)) {
+      parts[0] !== directory) {
     throw new Error(`Unsafe voice archive entry: ${path.slice(0, 160)}`);
   }
-  return !onlyFile || path === onlyFile;
+  if (onlyFile && path !== onlyFile) return false;
+  if (!['File', 'OldFile', 'Directory'].includes(type)) throw new Error(`Unsafe voice archive entry type: ${type}`);
+  return true;
 }
 try {
   if (format === 'zip') {

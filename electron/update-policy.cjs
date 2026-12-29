@@ -50,6 +50,11 @@ function applyUpdateInstallPolicy(updater, { platform = process.platform, suppor
   updater.autoInstallOnAppQuit = supported && platform !== 'win32';
 }
 
+function installVerifiedUpdate(updater, { platform = process.platform } = {}) {
+  // Windows must show NSIS's progress page while the Electron app is closed.
+  updater.quitAndInstall(platform !== 'win32', true);
+}
+
 function createUpdaterLogger(write) {
   return Object.fromEntries(['info', 'warn', 'error', 'debug'].map(level => [level,
     (...values) => write(level === 'debug' ? 'info' : level, 'updater', ...values),
@@ -70,4 +75,4 @@ async function canInstallUpdatesAutomaticallyAsync({
   } catch { return false; }
 }
 
-module.exports = { canInstallUpdatesAutomatically, canInstallUpdatesAutomaticallyAsync, isNewerVersion, macBundlePath, applyUpdateInstallPolicy, createUpdaterLogger };
+module.exports = { canInstallUpdatesAutomatically, canInstallUpdatesAutomaticallyAsync, isNewerVersion, macBundlePath, applyUpdateInstallPolicy, installVerifiedUpdate, createUpdaterLogger };

@@ -38,10 +38,10 @@ export function extractVoiceArchive(options) {
     let settled = false;
     // Progress resets the deadline: slow HDDs must not fail at a fixed 5 minutes.
     const timer = setTimeout(() => finish(new Error('Voice extraction stopped making progress for 10 minutes')), 10 * 60_000);
-    function finish(error) {
+    async function finish(error) {
       if (settled) return;
       settled = true; clearTimeout(timer);
-      void worker.terminate();
+      await worker.terminate();
       if (error) reject(error); else resolvePromise();
     }
     worker.on('message', message => {
