@@ -62,7 +62,14 @@ async function ensureVoiceNode(onProgress?: (percent: number) => void): Promise<
   if (bundledVoiceNode()) return;
   const def = voiceNodeArchive(process.platform, process.arch);
   if (!def) throw new Error('No embedded voice runtime is available for this platform.');
-  await installVoiceArchive(def, join(voiceModelsDir(), 'runtime'), { onProgress });
+  try {
+    await installVoiceArchive(def, join(voiceModelsDir(), 'runtime'), { onProgress });
+  } catch (error) {
+    // Preserve the documented real-Node fallback when the runtime host is unavailable.
+    resolvedNode = undefined;
+    if (!resolveVoiceNode()) throw error;
+    return;
+  }
   // A previous failed lookup must not hide a newly installed runtime.
   resolvedNode = undefined;
 }
@@ -226,7 +233,8 @@ function resolveVoiceNode(): string | undefined {
   }
   for (const candidate of candidates) {
     try {
-      execFileSync(candidate, ['--version'], { timeout: 5_000, stdio: 'pipe' });
+      const version = execFileSync(candidate, ['-p', '!process.versions.electron && typeof require("node:os").availableParallelism === "function" ? process.versions.node : ""'], { timeout: 5_000, stdio: 'pipe' }).toString().trim();
+      if (!/^\d+\.\d+\.\d+$/.test(version)) continue;
       resolvedNode = candidate;
       return candidate;
     } catch {
@@ -380,7 +388,7 @@ export function pcm16ToWav(pcm16: Buffer, sampleRate: number): Buffer {
 export function embeddedModelsReady(): boolean {
   const root = voiceModelsDir();
   return existsSync(join(root, PARAKEET.dir, '.complete')) && existsSync(join(root, SUPERTONIC.dir, '.complete'))
-    && (!process.versions.electron || Boolean(bundledVoiceNode()));
+    && (!process.versions.electron || Boolean(bundledVoiceNode()) || typeof resolvedNode === 'string');
 }
 
 /** Tamanho atual dos modelos em disco (bytes; 0 se nao baixados). */

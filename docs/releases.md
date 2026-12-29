@@ -792,6 +792,9 @@ archives are rehashed before reuse; extraction failure retains verified archives
 and removes private staging. Required model files (including ONNX external weights)
 are checked before writing `.complete`. Runtime archives are checksum-pinned,
 extract only the real Node binary, and Windows reuses its packaged CLI Node.
+If a standalone-runtime download is unavailable, an existing system Node remains
+a fallback after checking that it is real Node (not Electron) and supports the
+worker API. Setup reports an error if neither runtime is usable.
 Fresh Windows/macOS/Linux CI downloads both models, extracts with an empty PATH,
 and performs actual recognition and Portuguese TTS from those files. Installed
 Windows QA additionally exercises the compiled Core download/status/transcription/
