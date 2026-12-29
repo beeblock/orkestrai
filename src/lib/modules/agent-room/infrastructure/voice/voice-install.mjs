@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { access, lstat, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
+import { access, lstat, mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -67,7 +67,11 @@ export async function installVoiceArchive(def, root, { onProgress, onExtracting 
     onProgress?.(0);
     await downloadVoiceFile(def.url, archive, onProgress, def.sha256);
   }
-  const staging = await mkdtemp(join(root, '.extract-'));
+  // A process crash cannot run finally. Reclaim this model's previous private
+  // staging directory on retry instead of accumulating another gigabyte.
+  const staging = join(root, `.${def.id}.extracting`);
+  await rm(staging, { recursive: true, force: true });
+  await mkdir(staging, { mode: 0o700 });
   try {
     onExtracting?.();
     await extractVoiceArchive({ archive, staging, directory: def.dir, format: def.format || 'bz2', onlyFile: def.onlyFile });

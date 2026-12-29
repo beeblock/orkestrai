@@ -6,6 +6,7 @@ import { copyFile, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promis
 import { dirname, join, resolve, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { smokePackagedVoice } from './smoke-packaged-voice-setup.mjs';
 
 const execute = promisify(execFile);
 const project = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -136,6 +137,7 @@ export async function verifyWindowsInstaller(installer, unpacked, previousInstal
       await verifyFiles();
       console.log(`Installed Windows startup ${launch}/2 passed`);
     }
+    await smokePackagedVoice(executable, appRoot);
     console.log(`NSIS install, upgrade, shortcuts and repeated startup passed: ${packageJson.version}`);
   } finally {
     if (busyApp && busyApp.exitCode === null) busyApp.kill();

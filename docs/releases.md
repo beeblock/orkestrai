@@ -793,7 +793,10 @@ and removes private staging. Required model files (including ONNX external weigh
 are checked before writing `.complete`. Runtime archives are checksum-pinned,
 extract only the real Node binary, and Windows reuses its packaged CLI Node.
 Fresh Windows/macOS/Linux CI downloads both models, extracts with an empty PATH,
-and performs actual recognition and Portuguese TTS from those files.
+and performs actual recognition and Portuguese TTS from those files. Installed
+Windows QA additionally exercises the compiled Core download/status/transcription/
+speech HTTP endpoints from fresh application data. Interrupted extraction staging
+is reclaimed on the next attempt instead of accumulating model-sized directories.
 
 Explicit Windows updates now invoke visible NSIS. Even an older client's silent
 `--updated` call is switched to a progress window. Shortcuts point to a small native

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, readdir, rm, writeFile, access } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -65,4 +65,14 @@ it('skips official Node npm/corepack symlinks while extracting only the runtime 
   await installVoiceArchive({ id: 'node', dir: 'runtime', format: 'gz', onlyFile: 'runtime/bin/node',
     required: ['bin/node'], sha256: createHash('sha256').update(bytes).digest('hex') }, directory);
   expect(await readdir(join(directory, 'runtime/bin'))).toEqual(['node']);
+});
+
+it('reclaims only its own incomplete extraction after a process crash before retrying', async () => {
+  const { def } = await fixture('good');
+  await mkdir(join(directory, '.test.extracting'));
+  await writeFile(join(directory, '.test.extracting/abandoned-partial-model'), 'stale');
+  await writeFile(join(directory, 'unrelated-user-file'), 'keep');
+  await installVoiceArchive(def, directory);
+  expect((await readdir(directory)).sort()).toEqual(['model', 'unrelated-user-file']);
+  expect(await readFile(join(directory, 'unrelated-user-file'), 'utf8')).toBe('keep');
 });

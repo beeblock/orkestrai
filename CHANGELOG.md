@@ -9,7 +9,7 @@ pt-BR, English, and Spanish translations.
 
 ### Fixed
 
-- Extract voice models with the bundled JavaScript bzip2/tar reader in an isolated worker, without requiring Windows tar, bzip2, Git or Python. Verify cached archives, retain a valid download after extraction failure and mark models complete only after required model files and external weights are present.
+- Extract voice models with the bundled JavaScript bzip2/tar reader in an isolated worker, without requiring Windows tar, bzip2, Git or Python. Verify cached archives, reclaim interrupted extraction staging on retry, retain a valid download after extraction failure and mark models complete only after required model files and external weights are present.
 - Extract the pinned standalone voice runtime without OS archive tools and reuse the real Node runtime already included in Windows installations. Runtime failures are reported instead of claiming voice is ready.
 - Exercise a fresh download, extraction, real transcription and speech synthesis on Windows, macOS and Linux before publication, including paths with spaces and accents and no archive tools in PATH.
 - Show the Windows update installer's progress instead of installing silently. Stable shortcuts remain available during replacement and refuse to start a partial installation; interrupted replacements display repair guidance without touching workspace data.
