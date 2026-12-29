@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PARAKEET, SUPERTONIC } from './voice-models.mjs';
 import {
   embeddedTtsVoice,
   DEFAULT_EMBEDDED_TTS_SPEED,
@@ -19,22 +20,6 @@ const execFileAsync = promisify(execFile);
  * Os modelos sao baixados UMA vez do GitHub/HF para o diretorio de dados do app
  * e ficam em cache — o padrao do app. O sidecar Docker vira opcao avancada.
  */
-
-const PARAKEET = {
-  id: 'parakeet-tdt-v3-int8',
-  url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2',
-  dir: 'sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8',
-  sizeMb: 487,
-  sha256: '5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf',
-};
-
-const SUPERTONIC = {
-  id: 'sherpa-onnx-supertonic-3-tts-int8-2026-05-11',
-  url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2',
-  dir: 'sherpa-onnx-supertonic-3-tts-int8-2026-05-11',
-  sizeMb: 129,
-  sha256: '82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427',
-};
 
 const LEGACY_KOKORO_DIR = 'kokoro-multi-lang-v1_0';
 
@@ -70,7 +55,7 @@ function bundledVoiceNode(): string | null {
   return existsSync(bin) ? bin : null;
 }
 
-type ModelDef = typeof PARAKEET;
+type ModelDef = { id: string; url: string; dir: string; sha256: string };
 
 /** Diretorio de modelos (userData no empacotado; storage/voice em dev). */
 export function voiceModelsDir(): string {

@@ -13,6 +13,19 @@ atualização ficam em `beeblock/orkestrai`. O repositório público legado
 `beeblock/orkestrai-releases` é preservado somente como ponte para instalações
 que ainda consultam o feed antigo.
 
+## Modelos de voz fixados
+
+`node scripts/validate-voice-model-downloads.mjs` consulta somente os metadados
+oficiais dos dois arquivos de voz e exige o ID do asset, nome, estado, tamanho,
+URL e SHA-256 revisados em `infrastructure/voice/voice-models.mjs`. O CI roda
+essa checagem antes dos testes/build; não baixa os pesos nem aprende hashes.
+Uma troca ou remoção upstream bloqueia a release até revisar o arquivo real.
+O teste de biblioteca nativa empacotada não substitui essa verificação.
+
+Em 25/12/2026 o fornecedor substituiu o arquivo Parakeet no mesmo endereço.
+A 0.60.2 fixa o novo asset depois de conferir o download completo e mantém
+a verificação de bytes no app. Modelos completos já instalados são preservados.
+
 ## Indisponibilidade temporária do feed
 
 A checagem repete uma falha temporária do feed uma vez e pode consultar a API pública oficial de releases do GitHub para descobrir a versão mais recente. A resposta é limitada e validada (versão estável, origem e instalador compatível). Se o feed estiver indisponível e houver uma versão nova, o app oferece a página oficial de download. Essa consulta não baixa nem instala arquivos, não substitui manifests ou SHA-512 e não contorna assinatura ou política de instalação. Se ambas as fontes falharem, a checagem continua informando erro.

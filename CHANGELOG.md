@@ -5,6 +5,15 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
+## 0.60.2 - 2026-12-29
+
+### Fixed
+
+- Restore embedded voice setup after the upstream Parakeet archive was replaced at the same download URL on December 25. Pin the reviewed replacement and keep verifying every downloaded byte against its SHA-256; do not accept new checksums automatically.
+- Check the exact identity, size and SHA-256 of both upstream voice model assets in CI before release. A missing or changed asset now blocks publication instead of leaving a successful native-library smoke test to hide a broken first download.
+- Preserve already installed voice models and their completion markers. Existing users do not have to download their models again, and corrupt downloads remain rejected and removed.
+- Re-review the existing exact dependency mitigations for 0.60.2 through December 31, 2026 UTC. Older review windows remain unchanged and any other moderate-or-higher advisory still blocks publication; these are application mitigations, not upstream fixes.
+
 ## 0.60.1 - 2026-12-27
 
 ### Fixed

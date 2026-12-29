@@ -166,6 +166,11 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
+      - name: Verify pinned voice model downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/validate-voice-model-downloads.mjs
+
       - name: Install dependencies
         run: |
           npm install --global "npm@$NPM_VERSION"
