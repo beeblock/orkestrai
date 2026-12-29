@@ -5,6 +5,14 @@ oldest. Public GitHub Release notes are generated directly from the matching
 version section in this file. In-app and website changelogs provide equivalent
 pt-BR, English, and Spanish translations.
 
+## Unreleased
+
+### Fixed
+
+- Extract voice models with the bundled JavaScript bzip2/tar reader in an isolated worker, without requiring Windows tar, bzip2, Git or Python. Verify cached archives, retain a valid download after extraction failure and mark models complete only after required model files and external weights are present.
+- Extract the pinned standalone voice runtime without OS archive tools and reuse the real Node runtime already included in Windows installations. Runtime failures are reported instead of claiming voice is ready.
+- Exercise a fresh download, extraction, real transcription and speech synthesis on Windows, macOS and Linux before publication, including paths with spaces and accents and no archive tools in PATH.
+
 ## 0.60.2 - 2026-12-29
 
 ### Fixed

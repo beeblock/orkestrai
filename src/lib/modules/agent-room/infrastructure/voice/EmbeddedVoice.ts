@@ -1,18 +1,16 @@
-import { execFile, execFileSync, fork, type ChildProcess } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { promisify } from 'node:util';
-import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs';
+import { execFileSync, fork, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, rmSync, statfsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { PARAKEET, SUPERTONIC } from './voice-models.mjs';
+import { installVoiceArchive } from './voice-install.mjs';
+import { voiceNodeArchive } from './voice-runtime-models.mjs';
+export { voiceNodeArchive } from './voice-runtime-models.mjs';
 import {
   embeddedTtsVoice,
   DEFAULT_EMBEDDED_TTS_SPEED,
   DEFAULT_EMBEDDED_TTS_VOICE,
   normalizeEmbeddedTtsSpeed,
 } from '../../domain/voice.js';
-
-/** tar assincrono — execFileSync congelava o servidor (e o progresso) na extracao. */
-const execFileAsync = promisify(execFile);
 
 /**
  * Voz EMBARCADA (sem Docker, sem Python): STT Parakeet-TDT v3 e TTS
@@ -30,32 +28,20 @@ const LEGACY_KOKORO_DIR = 'kokoro-multi-lang-v1_0';
  */
 const VOICE_NODE = { sizeMb: 50 };
 
-/** Runtime Node por plataforma (null = sem pacote; cai no Node do sistema). */
-export function voiceNodeArchive(platform: string, arch: string): { url: string; dir: string; bin: string } | null {
-  const version = 'v24.12.0';
-  const files: Record<string, string> = {
-    'darwin-arm64': `node-${version}-darwin-arm64.tar.gz`,
-    'darwin-x64': `node-${version}-darwin-x64.tar.gz`,
-    'linux-x64': `node-${version}-linux-x64.tar.xz`,
-    'linux-arm64': `node-${version}-linux-arm64.tar.xz`,
-    'win32-x64': `node-${version}-win-x64.zip`,
-  };
-  const file = files[`${platform}-${arch}`];
-  if (!file) return null;
-  const dir = file.replace(/\.(tar\.gz|tar\.xz|zip)$/, '');
-  const bin = platform === 'win32' ? `${dir}/node.exe` : `${dir}/bin/node`;
-  return { url: `https://nodejs.org/dist/${version}/${file}`, dir, bin };
-}
-
 /** Node embarcado ja extraido (null se ainda nao baixado). */
 function bundledVoiceNode(): string | null {
+  if (process.platform === 'win32') {
+    // The Windows CLI already ships real Node. Share it instead of downloading twice.
+    const packaged = join(process.cwd(), '..', 'orkestrai-cli-runtime', 'node.exe');
+    if (existsSync(packaged)) return packaged;
+  }
   const def = voiceNodeArchive(process.platform, process.arch);
   if (!def) return null;
   const bin = join(voiceModelsDir(), 'runtime', def.bin);
   return existsSync(bin) ? bin : null;
 }
 
-type ModelDef = { id: string; url: string; dir: string; sha256: string };
+type ModelDef = { id: string; url: string; dir: string; sha256: string; required: readonly string[] };
 
 /** Diretorio de modelos (userData no empacotado; storage/voice em dev). */
 export function voiceModelsDir(): string {
@@ -65,87 +51,20 @@ export function voiceModelsDir(): string {
   return dir;
 }
 
-async function downloadFile(
-  url: string,
-  dest: string,
-  onProgress?: (percent: number) => void,
-  expectedSha256?: string
-): Promise<void> {
-  const response = await fetch(url, { redirect: 'follow' });
-  if (!response.ok || !response.body) throw new Error(`Falha ao baixar ${url} (HTTP ${response.status}).`);
-  const total = Number(response.headers.get('content-length') ?? 0);
-  const tmp = `${dest}.part`;
-  const out = createWriteStream(tmp);
-  const hash = expectedSha256 ? createHash('sha256') : null;
-  let received = 0;
-  try {
-    const reader = response.body.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      received += value.byteLength;
-      hash?.update(value);
-      if (total > 0) onProgress?.(Math.round((received / total) * 100));
-      if (!out.write(value)) {
-        await new Promise<void>((resolvePromise) => out.once('drain', resolvePromise));
-      }
-    }
-  } finally {
-    await new Promise<void>((resolvePromise) => out.end(resolvePromise));
-  }
-  const actualSha256 = hash?.digest('hex');
-  if (expectedSha256 && actualSha256 !== expectedSha256) {
-    rmSync(tmp, { force: true });
-    throw new Error(`O download de ${url} falhou na verificacao de integridade.`);
-  }
-  renameSync(tmp, dest);
-}
-
 async function ensureModel(def: ModelDef, onProgress?: (percent: number) => void): Promise<string> {
-  const root = voiceModelsDir();
-  const target = join(root, def.dir);
-  const marker = join(target, '.complete');
-  if (existsSync(marker)) return target;
-
-  const archive = join(root, `${def.id}.tar.bz2`);
-  if (!existsSync(archive)) {
-    onProgress?.(0);
-    await downloadFile(def.url, archive, onProgress, def.sha256);
-  }
-  // Extrai com o tar do sistema (bsdtar no mac, GNU no linux, tar.exe no Win10+).
-  // ASYNC: a versao sync congelava o servidor e a modal de progresso parava.
-  mkdirSync(target, { recursive: true });
-  downloadState.stage = 'extracting';
-  try {
-    await execFileAsync('tar', ['xjf', archive, '-C', root], { timeout: 300_000 });
-  } catch (error) {
-    rmSync(target, { recursive: true, force: true });
-    throw new Error(`Falha ao extrair ${def.id}: ${error instanceof Error ? error.message.split('\n')[0] : error}`);
-  }
-  if (!existsSync(target)) throw new Error(`Extracao de ${def.id} nao produziu ${def.dir}.`);
-  writeFileSync(marker, new Date().toISOString());
-  rmSync(archive, { force: true });
-  return target;
+  return installVoiceArchive(def, voiceModelsDir(), {
+    onProgress,
+    onExtracting: () => { downloadState.stage = 'extracting'; },
+  });
 }
 
-/** Baixa e extrai o runtime Node standalone (best-effort: falha cai no Node do sistema). */
 async function ensureVoiceNode(onProgress?: (percent: number) => void): Promise<void> {
   if (bundledVoiceNode()) return;
   const def = voiceNodeArchive(process.platform, process.arch);
-  if (!def) return;
-  const root = join(voiceModelsDir(), 'runtime');
-  mkdirSync(root, { recursive: true });
-  const archive = join(root, 'node-runtime.download');
-  onProgress?.(0);
-  await downloadFile(def.url, archive, onProgress);
-  try {
-    // bsdtar/GNU tar auto-detectam gz/xz/zip ao extrair. Async — nao congela o servidor.
-    downloadState.stage = 'runtime';
-    await execFileAsync('tar', ['xf', archive, '-C', root], { timeout: 120_000 });
-  } finally {
-    rmSync(archive, { force: true });
-  }
-  if (!bundledVoiceNode()) throw new Error(`Extracao do runtime nao produziu ${def.bin}.`);
+  if (!def) throw new Error('No embedded voice runtime is available for this platform.');
+  await installVoiceArchive(def, join(voiceModelsDir(), 'runtime'), { onProgress });
+  // A previous failed lookup must not hide a newly installed runtime.
+  resolvedNode = undefined;
 }
 
 // -- Download orquestrado (compartilhado entre STT/TTS e o endpoint de status) --
@@ -208,14 +127,10 @@ export function ensureEmbeddedModels(): Promise<void> {
         downloadState.percent = weighted(PARAKEET.sizeMb, SUPERTONIC.sizeMb, percent);
       });
       if (runtimeMb > 0) {
-        try {
-          await ensureVoiceNode((percent) => {
-            downloadState.stage = 'runtime';
-            downloadState.percent = weighted(PARAKEET.sizeMb + SUPERTONIC.sizeMb, VOICE_NODE.sizeMb, percent);
-          });
-        } catch {
-          // Sem runtime embarcado: speakWav cai no Node do sistema (se houver).
-        }
+        await ensureVoiceNode((percent) => {
+          downloadState.stage = 'runtime';
+          downloadState.percent = weighted(PARAKEET.sizeMb + SUPERTONIC.sizeMb, VOICE_NODE.sizeMb, percent);
+        });
       }
       // O modelo antigo so e removido depois que o substituto esta completo.
       rmSync(join(voiceModelsDir(), LEGACY_KOKORO_DIR), { recursive: true, force: true });

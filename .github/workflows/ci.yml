@@ -29,6 +29,8 @@ env:
   NODE_OPTIONS: '--max-old-space-size=6144'
 
 jobs:
+  voice-first-setup:
+    uses: ./.github/workflows/voice-first-setup.yml
   windows-codex-soak:
     if: github.event_name == 'push' || github.event_name == 'pull_request' || inputs.windows_codex_soak
     uses: ./.github/workflows/windows-codex-soak.yml
@@ -282,7 +284,7 @@ jobs:
 
   production-bundle:
     name: Publish tested production bundle
-    needs: [verify, browser-tests, windows-native, windows-codex-soak, relay-container, secrets]
+    needs: [verify, browser-tests, windows-native, windows-codex-soak, relay-container, secrets, voice-first-setup]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
