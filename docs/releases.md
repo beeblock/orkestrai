@@ -822,3 +822,9 @@ and shortcut targets, and starts the installed Core twice. Phase timings are log
 Dependency source maps are removed only from staged packages, never source or type
 declarations. The full unit/feature suite is partitioned across four isolated CI
 hosts; all shards and existing browser/native/signature gates remain mandatory.
+
+The Windows transport job has a 25-minute outer budget after a cold runner reached
+the previous 15-minute limit while tests were still passing. Per-test deadlines
+and explicit responsiveness assertions are unchanged; no test is skipped or
+accepted on failure. This prevents rerunning the entire successful prefix merely
+because setup and module transforms consumed the job budget.

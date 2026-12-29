@@ -66,7 +66,9 @@ jobs:
   windows-native:
     name: Verify Windows desktop transport
     runs-on: windows-latest
-    timeout-minutes: 15
+    # Cold module transforms and native template compilation share this budget.
+    # Individual latency and per-test deadlines remain unchanged.
+    timeout-minutes: 25
     steps:
       - name: Checkout source
         uses: actions/checkout@v7
